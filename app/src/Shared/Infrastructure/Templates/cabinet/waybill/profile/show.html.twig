@@ -14,7 +14,7 @@
             <div class="p-3 rounded-3 bg-body-tertiary">
                 <div class="pv-sec">Водитель</div>
                 <div class="kv-grid">
-                    <div class="kvi"><span class="k">ФИО</span><span class="v">{{ profile.driverDetails.fullName }}</span></div>
+                    <div class="kvi"><span class="k">ФИО</span><span class="v">{{ profile.driverDetails.fullName.fullString() }}</span></div>
                     <div class="kvi"><span class="k">Водительское удостоверение</span><span class="v">{{ profile.driverDetails.licenseNumber.formatted() }}</span></div>
                     <div class="kvi"><span class="k">Дата выдачи</span><span class="v">{{ profile.driverDetails.licenseIssuedAt|date('d.m.Y') }}</span></div>
                     <div class="kvi"><span class="k">СНИЛС</span><span class="v">{{ profile.driverDetails.snils.formatted() }}</span></div>

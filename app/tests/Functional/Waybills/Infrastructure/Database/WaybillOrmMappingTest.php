@@ -9,6 +9,7 @@ use App\Shared\Domain\Aggregate\ValueObject\PositiveNumber;
 use App\Shared\Domain\Security\AuthUserFetcherInterface;
 use App\Shared\Domain\Security\AuthUserInterface;
 use App\Shared\Domain\ValueObject\DateTimeInterval;
+use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000001;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000002;
@@ -130,18 +131,18 @@ final class WaybillOrmMappingTest extends KernelTestCase
         self::assertSame($to->format('U.uP'), $loaded->period()->to()->format('U.uP'));
         self::assertSame($to->getTimezone()->getName(), $loaded->period()->to()->getTimezone()->getName());
         self::assertFalse($loaded->hasRoute());
-        self::assertSame('Водитель', $loaded->driver()?->fullName);
+        self::assertSame('Водитель', $loaded->driver()?->fullName->lastName->value);
 
         $loaded->vehicle()->rename('Изменённая модель');
         $loaded->vehicle()->driver()?->changeDriverDetails($this->details('Изменённый водитель'));
         self::assertSame('Изменённая модель', $loaded->vehicleModel());
-        self::assertSame('Изменённый водитель', $loaded->driver()->fullName);
+        self::assertSame('Изменённый водитель', $loaded->driver()->fullName->lastName->value);
         $this->em->flush();
         $this->em->clear();
         $loaded = $this->em->find(Waybill::class, $id);
         self::assertInstanceOf(Waybill::class, $loaded);
         self::assertSame('Изменённая модель', $loaded->vehicleModel());
-        self::assertSame('Изменённый водитель', $loaded->driver()->fullName);
+        self::assertSame('Изменённый водитель', $loaded->driver()->fullName->lastName->value);
     }
 
     public function test_repository_saves_and_reloads_incomplete_draft_and_rewrites_trip_chain(): void
@@ -178,7 +179,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
         self::assertSame(2, (int) $this->connection->fetchOne('SELECT version FROM waybills_waybill WHERE id = ?', [$id]));
         self::assertSame((string) $back->id, $this->connection->fetchOne('SELECT previous_id FROM waybills_route_log WHERE id = ?', [$lastId]));
         self::assertTrue($this->em->contains($loadedDriver));
-        self::assertSame('Несохранённое изменение', $loadedDriver->getDriverDetails()->fullName);
+        self::assertSame('Несохранённое изменение', $loadedDriver->getDriverDetails()->fullName->lastName->value);
         $reloadedLast = $this->em->find(RouteLog::class, Uuid::fromString($lastId));
         self::assertInstanceOf(RouteLog::class, $reloadedLast);
         self::assertNotSame($oldLast, $reloadedLast);
@@ -189,7 +190,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
         self::assertInstanceOf(Waybill::class, $loaded);
         self::assertSame([(string) $first->id, (string) $out->id, (string) $back->id, $lastId], array_map(static fn (RouteLog $trip): string => (string) $trip->id, $loaded->trips()));
         self::assertSame(7, $loaded->route()->distance());
-        self::assertSame('Несохранённое изменение', $loaded->driver()?->fullName);
+        self::assertSame('Несохранённое изменение', $loaded->driver()?->fullName->lastName->value);
         self::assertSame(107, (int) $this->connection->fetchOne('SELECT odometer_end FROM waybills_waybill WHERE id = ?', [$id]));
         self::assertNull($this->connection->fetchOne('SELECT fuel FROM waybills_waybill WHERE id = ?', [$id]));
     }
@@ -444,7 +445,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $result = $repository->findByFilter(new WaybillFilter(driverOwnerId: 'other-owner'));
         self::assertSame(1, $result->total);
         self::assertSame($draft->getId(), $result->items[0]->getId());
-        self::assertSame('Другой водитель', $draft->driver()?->fullName);
+        self::assertSame('Другой водитель', $draft->driver()?->fullName->lastName->value);
     }
 
     public function test_filter_matches_locked_state_and_period_overlap(): void
@@ -734,7 +735,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
         self::assertSame([FuelType::Ai92], $loaded->vehicleFuelTypes());
         self::assertSame('АИ-95', $loaded->fuel()->type());
         self::assertSame(8, $loaded->vehicleConsumptionRate()?->value());
-        self::assertSame('Водитель', $loaded->driver()?->fullName);
+        self::assertSame('Водитель', $loaded->driver()?->fullName->lastName->value);
         self::assertSame('Europe/Berlin', $loaded->driver()->licenseIssuedAt->getTimezone()->getName());
         self::assertSame('База', $loaded->base()?->toString());
         self::assertSame('Новая модель', $loaded->vehicle()->getModel());
@@ -902,7 +903,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
 
     private function details(string $name): DriverDetails
     {
-        return new DriverDetails($name, '1234567890', new \DateTimeImmutable('2020-07-01 10:00:00.123456', new \DateTimeZone('Europe/Berlin')), '11223344595');
+        return new DriverDetails(FullName::of($name, 'Иван'), '1234567890', new \DateTimeImmutable('2020-07-01 10:00:00.123456', new \DateTimeZone('Europe/Berlin')), '11223344595');
     }
 
     /** @param class-string<AbstractMigration> $migrationClass */

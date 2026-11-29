@@ -8,6 +8,7 @@ use App\Shared\Application\Command\CommandBusInterface;
 use App\Shared\Application\Query\QueryBusInterface;
 use App\Shared\Domain\Aggregate\ValueObject\Email;
 use App\Shared\Domain\Security\AuthUserInterface;
+use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Shared\Infrastructure\Exception\ForbiddenException;
 use App\Tests\Support\AuthenticatesActorTrait;
@@ -67,7 +68,7 @@ final class DriverProfileUseCasesTest extends KernelTestCase
         $this->em->refresh($profile);
         self::assertSame($this->owner, $profile->getOwnerId());
         self::assertSame('2020-02-01T12:34:56.123456+03:00', $profile->getDriverDetails()->licenseIssuedAt->format('Y-m-d\TH:i:s.uP'));
-        self::assertSame('Водитель', $profile->getDriverDetails()->fullName);
+        self::assertSame('Водитель', $profile->getDriverDetails()->fullName->lastName->value);
         self::assertSame('1234567890', $profile->getDriverDetails()->licenseNumber->value());
         self::assertSame('11223344595', $profile->getDriverDetails()->snils->value());
         self::assertSame('База', $profile->getBase()->name);
@@ -85,7 +86,7 @@ final class DriverProfileUseCasesTest extends KernelTestCase
         $this->em->clear();
         $updated = $this->profiles->findOneById($result->id);
         self::assertNotNull($updated);
-        self::assertSame('Новое имя', $updated->getDriverDetails()->fullName);
+        self::assertSame('Новое имя', $updated->getDriverDetails()->fullName->lastName->value);
         self::assertSame('Клиент', $updated->getBase()->name);
         self::assertSame('База', $updated->getDestinations()[0]->location->name);
         self::assertSame(7, $updated->getDestinations()[0]->distance);
@@ -109,11 +110,11 @@ final class DriverProfileUseCasesTest extends KernelTestCase
         $profile = $this->profiles->findOneById($result->id);
         self::assertNotNull($profile);
         self::assertSame($this->owner, $profile->getOwnerId());
-        self::assertSame('Менеджер', $profile->getDriverDetails()->fullName);
+        self::assertSame('Менеджер', $profile->getDriverDetails()->fullName->lastName->value);
         $this->authenticateAsSystem();
         $this->commands->execute(new UpdateDriverProfileCommand(Uuid::fromString($result->id), $this->details('Система'), $this->route()));
         $this->em->clear();
-        self::assertSame('Система', $this->profiles->findOneById($result->id)?->getDriverDetails()->fullName);
+        self::assertSame('Система', $this->profiles->findOneById($result->id)?->getDriverDetails()->fullName->lastName->value);
     }
 
     public function test_second_profile_is_rejected_by_database(): void
@@ -144,7 +145,7 @@ final class DriverProfileUseCasesTest extends KernelTestCase
         $this->em->clear();
         $profile = $this->profiles->findOneById($result->id);
         self::assertNotNull($profile);
-        self::assertSame('Изменено', $profile->getDriverDetails()->fullName);
+        self::assertSame('Изменено', $profile->getDriverDetails()->fullName->lastName->value);
         self::assertSame($this->owner, $profile->getOwnerId());
     }
 
@@ -174,7 +175,7 @@ final class DriverProfileUseCasesTest extends KernelTestCase
 
     private function details(string $name = 'Водитель'): DriverDetails
     {
-        return new DriverDetails($name, '1234567890', new \DateTimeImmutable('2020-02-01T12:34:56.123456+03:00'), '11223344595');
+        return new DriverDetails(FullName::of($name, 'Иван'), '1234567890', new \DateTimeImmutable('2020-02-01T12:34:56.123456+03:00'), '11223344595');
     }
 
     private function route(): RouteSettings

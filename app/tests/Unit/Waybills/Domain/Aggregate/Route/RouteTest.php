@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Waybills\Domain\Aggregate\Route;
 
 use App\Shared\Domain\ValueObject\DateTimeInterval;
+use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
@@ -607,7 +608,7 @@ final class RouteTest extends TestCase
         if (null === $this->linkedVehicle) {
             $base = new Location('А');
             $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), $base, 0, BigDecimal::zero());
-            $driver = new DriverProfile(Uuid::v7(), 'owner', new DriverDetails('Водитель', '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), $base);
+            $driver = new DriverProfile(Uuid::v7(), 'owner', new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), $base);
             $vehicle->enter($driver);
             $this->linkedVehicle = $vehicle;
         }

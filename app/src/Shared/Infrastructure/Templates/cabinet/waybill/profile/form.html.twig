@@ -15,7 +15,20 @@
                 {% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
                 <section id="driver-details" class="p-3 mb-3 rounded-3 bg-body-tertiary fsec" data-form-scrollspy-target="section">
                     <h6 class="fw-semibold mb-3">Водитель</h6>
-                    <div class="mb-3"><label class="form-label" for="driver-name">ФИО</label><input class="form-control" id="driver-name" name="fullName" value="{{ data.fullName|default('') }}"></div>
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-4">
+                            <label class="form-label" for="driver-last-name">Фамилия <span class="text-danger">*</span></label>
+                            <input class="form-control" id="driver-last-name" name="lastName" value="{{ data.lastName|default('') }}" required maxlength="100" placeholder="Например, Иванов" pattern="[A-Za-zА-Яа-яЁё '\-]+" title="Только буквы, дефис, пробел и апостроф">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="driver-first-name">Имя <span class="text-danger">*</span></label>
+                            <input class="form-control" id="driver-first-name" name="firstName" value="{{ data.firstName|default('') }}" required maxlength="100" placeholder="Например, Иван" pattern="[A-Za-zА-Яа-яЁё '\-]+" title="Только буквы, дефис, пробел и апостроф">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="driver-middle-name">Отчество</label>
+                            <input class="form-control" id="driver-middle-name" name="middleName" value="{{ data.middleName|default('') }}" maxlength="100" placeholder="Необязательно" pattern="[A-Za-zА-Яа-яЁё '\-]+" title="Только буквы, дефис, пробел и апостроф">
+                        </div>
+                    </div>
                     <div class="mb-3"><label class="form-label" for="driver-license">Серия и номер водительского удостоверения</label><input class="form-control" id="driver-license" name="licenseNumber" value="{{ data.licenseNumber|default('') }}" placeholder="99 12 123456" data-controller="driver-license-mask" data-action="beforeinput->driver-license-mask#beforeInput input->driver-license-mask#format"></div>
                     <div class="mb-3"><label class="form-label" for="driver-license-date">Дата выдачи удостоверения</label><input class="form-control" type="date" id="driver-license-date" name="licenseIssuedAt" value="{{ data.licenseIssuedAt|default('') }}"></div>
                     <div class="mb-3"><label class="form-label" for="driver-snils">СНИЛС</label><input class="form-control" id="driver-snils" name="snils" value="{{ data.snils|default('') }}" inputmode="numeric" placeholder="000-000-000 00" data-controller="snils-mask" data-action="beforeinput->snils-mask#beforeInput input->snils-mask#format"></div>

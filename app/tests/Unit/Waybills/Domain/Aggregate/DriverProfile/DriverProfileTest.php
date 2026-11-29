@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Waybills\Domain\Aggregate\DriverProfile;
 
+use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
@@ -66,6 +67,6 @@ final class DriverProfileTest extends TestCase
 
     private function details(): DriverDetails
     {
-        return new DriverDetails('Иванов Иван', '00 00 000000', new \DateTimeImmutable('2020-01-01'), '000-000-000 00');
+        return new DriverDetails(FullName::of('Иванов', 'Иван'), '00 00 000000', new \DateTimeImmutable('2020-01-01'), '000-000-000 00');
     }
 }

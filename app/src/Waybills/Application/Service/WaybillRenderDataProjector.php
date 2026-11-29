@@ -46,8 +46,8 @@ final readonly class WaybillRenderDataProjector
             'vehicle_model' => new TextValue($waybill->vehicleModel()),
             'vehicle_type' => new TextValue(''),
             'registration_number' => new TextValue($waybill->vehicleRegistrationNumber()->formatted()),
-            'driver_name' => new TextValue($driver->fullName ?? ''),
-            'driver_short_name' => new TextValue(null === $driver ? '' : $this->shortName($driver->fullName)),
+            'driver_name' => new TextValue($driver?->fullName->fullString() ?? ''),
+            'driver_short_name' => new TextValue($driver?->fullName->short() ?? ''),
             'license_number' => new TextValue($driver?->licenseNumber->formatted() ?? ''),
             'license_date' => new TextValue($driver?->licenseIssuedAt->format('d.m.Y') ?? ''),
             'snils' => new TextValue($driver?->snils->formatted() ?? ''),
@@ -64,17 +64,6 @@ final readonly class WaybillRenderDataProjector
             'fuel_excess' => new TextValue($this->positiveDifference($consumed, $byNorm)),
             'routes' => new RepeatValue($routes),
         ]);
-    }
-
-    private function shortName(string $fullName): string
-    {
-        $parts = preg_split('/\s+/u', trim($fullName)) ?: [];
-        $name = array_shift($parts) ?? '';
-        foreach ($parts as $part) {
-            $name .= ' '.mb_strtoupper(mb_substr($part, 0, 1)).'.';
-        }
-
-        return $name;
     }
 
     private function destination(string $location, ?string $enterprise): string

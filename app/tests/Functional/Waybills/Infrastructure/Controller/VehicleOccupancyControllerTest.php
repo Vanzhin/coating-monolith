@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Functional\Waybills\Infrastructure\Controller;
 
+use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000001;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000002;
@@ -70,7 +71,7 @@ final class VehicleOccupancyControllerTest extends WebTestCase
         foreach ([$this->first, $this->second] as $user) {
             $em->persist($user);
             $em->persist(new DriverProfile(
-                Uuid::v7(), $user->getUlid(), new DriverDetails('Водитель', '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'),
+                Uuid::v7(), $user->getUlid(), new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'),
                 new Location('База'),
             ));
         }

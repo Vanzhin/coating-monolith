@@ -9,6 +9,7 @@ use App\Shared\Domain\Aggregate\Collection\StringCollection;
 use App\Shared\Domain\Security\AuthUserFetcherInterface;
 use App\Shared\Domain\Security\AuthUserInterface;
 use App\Shared\Domain\ValueObject\DateTimeInterval;
+use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000001;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000002;
@@ -98,7 +99,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
         $this->firstManager = new EntityManager($this->first, $config);
         $this->secondManager = new EntityManager($this->second, $config);
         $this->vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), new Location('База'), 100, BigDecimal::of(30));
-        $driver = new DriverProfile(Uuid::v7(), 'owner', new DriverDetails('Водитель', '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), new Location('База'));
+        $driver = new DriverProfile(Uuid::v7(), 'owner', new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), new Location('База'));
         $this->vehicle->enter($driver);
         $this->firstManager->persist($driver);
         $this->firstManager->persist($this->vehicle);
@@ -302,7 +303,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
 
     public function test_driver_change_rechecks_authorization_after_the_vehicle_lock(): void
     {
-        $newDriver = new DriverProfile(Uuid::v7(), 'other', new DriverDetails('Новый водитель', '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), new Location('База'));
+        $newDriver = new DriverProfile(Uuid::v7(), 'other', new DriverDetails(FullName::of('Новый', 'водитель'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), new Location('База'));
         $this->firstManager->persist($newDriver);
         $this->firstManager->flush();
         $draft = $this->draft($this->vehicle, 1);

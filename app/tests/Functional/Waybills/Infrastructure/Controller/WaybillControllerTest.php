@@ -7,6 +7,7 @@ namespace App\Tests\Functional\Waybills\Infrastructure\Controller;
 use App\Shared\Domain\Audit\TrackedClassRepositoryInterface;
 use App\Shared\Domain\Security\AuthUserFetcherInterface;
 use App\Shared\Domain\ValueObject\DateTimeInterval;
+use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Audit\CachedAuditPolicy;
 use App\Shared\Infrastructure\Database\DBAL\ExactDateTimeType;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000000;
@@ -86,7 +87,7 @@ final class WaybillControllerTest extends WebTestCase
         (new \ReflectionProperty($user, 'isActive'))->setValue($user, true);
         $this->connection->executeStatement("INSERT INTO pg_temp.user_user (ulid, email, password, roles, is_active) VALUES (?, ?, 'test', '[\"ROLE_ADMIN\"]', true)", [$user->getUlid(), 'waybill-web@example.com']);
         $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), new Location('Россия', 'База'), 100, BigDecimal::of('30.00000000000000000001'), null, FuelType::Ai95, FuelType::Ai95, FuelType::Ai92);
-        $driver = new DriverProfile(Uuid::v7(), $user->getUlid(), new DriverDetails('Водитель', '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), new Location('Россия', 'База'));
+        $driver = new DriverProfile(Uuid::v7(), $user->getUlid(), new DriverDetails(FullName::of('Иванов', 'Иван', 'Иванович'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), new Location('Россия', 'База'));
         $vehicle->enter($driver);
         $em->persist($driver);
         $em->persist($vehicle);
@@ -124,7 +125,7 @@ final class WaybillControllerTest extends WebTestCase
     public function test_add_button_opens_creation_for_the_current_drivers_vehicle(): void
     {
         $em = static::getContainer()->get(EntityManagerInterface::class);
-        $otherDriver = new DriverProfile(Uuid::v7(), 'other-driver', new DriverDetails('Другой водитель', '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), new Location('База'));
+        $otherDriver = new DriverProfile(Uuid::v7(), 'other-driver', new DriverDetails(FullName::of('Другой', 'водитель'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), new Location('База'));
         $otherVehicle = new Vehicle(Uuid::v7(), 'А автомобиль другого водителя', new RegistrationNumber('B124CC77'), new \DateTimeImmutable('2025-01-01'), new Location('База'), 0, BigDecimal::zero());
         $otherVehicle->enter($otherDriver);
         $em->persist($otherDriver);
@@ -332,7 +333,7 @@ final class WaybillControllerTest extends WebTestCase
         $em = static::getContainer()->get(EntityManagerInterface::class);
         $vehicle = $em->find(Vehicle::class, $this->vehicleId);
         $vehicle->driver()->replaceDestinations(new Destination(new Location('Россия', 'Плановый клиент'), 15));
-        $otherDriver = new DriverProfile(Uuid::v7(), 'other-driver', new DriverDetails('Другой водитель', '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), new Location('Россия', 'Чужая база'));
+        $otherDriver = new DriverProfile(Uuid::v7(), 'other-driver', new DriverDetails(FullName::of('Другой', 'водитель'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), new Location('Россия', 'Чужая база'));
         $otherVehicle = new Vehicle(Uuid::v7(), 'Секретная модель', new RegistrationNumber('B124CC77'), new \DateTimeImmutable('2025-01-01'), new Location('Россия', 'Чужая база'), 0, BigDecimal::zero());
         $otherVehicle->enter($otherDriver);
         $em->persist($otherDriver);
@@ -1095,7 +1096,7 @@ final class WaybillControllerTest extends WebTestCase
         $crawler = $this->client->request('GET', $url);
         $this->client->request('POST', $url, [
             '_token' => $crawler->filter('input[name="_token"]')->attr('value'),
-            'fullName' => 'Водитель', 'licenseNumber' => '1234567890', 'licenseIssuedAt' => '2020-01-01', 'snils' => '11223344595',
+            'lastName' => 'Водитель', 'firstName' => 'Иван', 'middleName' => '', 'licenseNumber' => '1234567890', 'licenseIssuedAt' => '2020-01-01', 'snils' => '11223344595',
             'base' => ['id' => '', 'country' => 'Россия', 'city' => 'База', 'cityType' => '', 'street' => '', 'house' => '', 'enterprise' => ''],
             'destinations' => [],
         ]);
@@ -1114,7 +1115,7 @@ final class WaybillControllerTest extends WebTestCase
         self::assertSelectorExists('select[name="base[cityType]"] option[value="city"]');
         $input = [
             '_token' => $crawler->filter('input[name="_token"]')->attr('value'),
-            'fullName' => 'Водитель', 'licenseNumber' => '1234567890', 'licenseIssuedAt' => '2020-01-01', 'snils' => '11223344595',
+            'lastName' => 'Водитель', 'firstName' => 'Иван', 'middleName' => '', 'licenseNumber' => '1234567890', 'licenseIssuedAt' => '2020-01-01', 'snils' => '11223344595',
             'base' => [
                 'id' => '', 'country' => 'Россия', 'city' => 'Екаетринбург', 'cityType' => 'city', 'street' => 'Ирбитская', 'house' => '8',
                 'enterprise' => '',
@@ -2031,7 +2032,8 @@ final class WaybillControllerTest extends WebTestCase
         self::assertSame('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', $this->client->getResponse()->headers->get('Content-Type'));
         self::assertStringContainsString('attachment', (string) $this->client->getResponse()->headers->get('Content-Disposition'));
         $text = $this->xlsxText((string) $this->client->getResponse()->getContent());
-        self::assertStringContainsString('Водитель', $text);
+        self::assertStringContainsString('Иванов Иван Иванович', $text);
+        self::assertStringContainsString('Иванов И. И.', $text);
         self::assertStringContainsString('A123BC77', $text);
         self::assertStringContainsString('Склад', $text);
         self::assertStringContainsString('12.5', $text);

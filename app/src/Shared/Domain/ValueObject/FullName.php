@@ -2,12 +2,12 @@
 
 declare(strict_types=1);
 
-namespace App\Personnel\Domain\Aggregate\Profile;
+namespace App\Shared\Domain\ValueObject;
 
 use App\Shared\Infrastructure\Exception\AppException;
 
 /**
- * ФИО сотрудника — композиция из частей-VO NamePart. Фамилия и имя обязательны (не-nullable),
+ * ФИО — композиция из частей-VO NamePart. Фамилия и имя обязательны (не-nullable),
  * отчество опционально (не у всех есть). Правило «как выглядит часть имени» (непусто + только буквы) —
  * в NamePart; здесь — только правило композиции (какие части обязательны).
  */

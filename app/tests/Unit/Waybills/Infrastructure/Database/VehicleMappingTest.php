@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Waybills\Infrastructure\Database;
 
 use App\Shared\Domain\Aggregate\ValueObject\PositiveNumber;
+use App\Shared\Domain\ValueObject\FullName;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
 use App\Waybills\Domain\Aggregate\Route\Location;
@@ -96,7 +97,7 @@ final class VehicleMappingTest extends KernelTestCase
     {
         return new DriverProfile(
             Uuid::v7(), 'owner',
-            new DriverDetails('Водитель', '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'),
+            new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'),
             new Location('База'),
         );
     }

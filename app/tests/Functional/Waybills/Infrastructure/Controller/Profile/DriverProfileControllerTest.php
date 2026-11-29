@@ -110,6 +110,9 @@ final class DriverProfileControllerTest extends WebTestCase
     public function test_create_view_edit_and_server_side_rows_without_javascript(): void
     {
         self::assertSelectorExists('form#driver-profile-form > section#driver-details');
+        self::assertSelectorExists('input[name="lastName"][required]');
+        self::assertSelectorExists('input[name="firstName"][required]');
+        self::assertSelectorExists('input[name="middleName"]:not([required])');
         self::assertSelectorExists('form#driver-profile-form > section#driver-route input[name="base[country]"]');
         self::assertSelectorExists('input[name="licenseIssuedAt"][type="date"]');
         self::assertSelectorExists('input[name="licenseNumber"][data-controller="driver-license-mask"]');
@@ -148,6 +151,9 @@ final class DriverProfileControllerTest extends WebTestCase
         self::assertSelectorTextContains('body', '112-233-445 95');
         self::assertSelectorTextContains('body', '77 AA 123456');
         $connection = static::getContainer()->get(EntityManagerInterface::class)->getConnection();
+        self::assertSame('Иванов', $connection->fetchOne("SELECT driver_details->'fullName'->>'lastName' FROM waybills_driver_profile"));
+        self::assertSame('Иван', $connection->fetchOne("SELECT driver_details->'fullName'->>'firstName' FROM waybills_driver_profile"));
+        self::assertSame('Иванович', $connection->fetchOne("SELECT driver_details->'fullName'->>'middleName' FROM waybills_driver_profile"));
         self::assertSame('11223344595', $connection->fetchOne("SELECT driver_details->>'snils' FROM waybills_driver_profile"));
         self::assertSame('77AA123456', $connection->fetchOne("SELECT driver_details->>'licenseNumber' FROM waybills_driver_profile"));
         self::assertSame('10', $connection->fetchOne("SELECT route_settings->'destinations'->0->>'distance' FROM waybills_driver_profile"));
@@ -156,10 +162,15 @@ final class DriverProfileControllerTest extends WebTestCase
         $this->token = (string) $crawler->filter('input[name="_token"]')->attr('value');
         self::assertSelectorNotExists('input[name="vehicleId"]');
         self::assertSelectorExists('input[name="snils"][value="112-233-445 95"]');
+        self::assertSelectorExists('input[name="lastName"][value="Иванов"]');
+        self::assertSelectorExists('input[name="firstName"][value="Иван"]');
+        self::assertSelectorExists('input[name="middleName"][value="Иванович"]');
         self::assertSelectorExists('input[name="licenseNumber"][value="77 AA 123456"]');
         self::assertSelectorExists('input[name="destinations[0][distance]"][value="10"]');
         self::assertSelectorExists('input[name="destinations[0][location][enterprise]"][value="Предприятие"]');
-        $data['fullName'] = 'Петров Пётр';
+        $data['lastName'] = 'Петров';
+        $data['firstName'] = 'Пётр';
+        $data['middleName'] = '';
         $data['destinations'][0]['location']['street'] = 'Клиент';
         $data['destinations'][0]['location']['enterprise'] = '';
         $this->post($data);
@@ -212,7 +223,9 @@ final class DriverProfileControllerTest extends WebTestCase
         self::assertResponseStatusCodeSame(422);
         self::assertSelectorTextContains('.alert-danger', 'Неверная контрольная сумма СНИЛС.');
         self::assertSelectorExists('input[name="snils"][value="112-233-445 96"]');
-        self::assertSelectorExists('input[name="fullName"][value="Иванов Иван"]');
+        self::assertSelectorExists('input[name="lastName"][value="Иванов"]');
+        self::assertSelectorExists('input[name="firstName"][value="Иван"]');
+        self::assertSelectorExists('input[name="middleName"][value="Иванович"]');
 
         $data['snils'] = '123';
         $this->post($data);
@@ -221,6 +234,19 @@ final class DriverProfileControllerTest extends WebTestCase
         self::assertSelectorExists('input[name="snils"][value="123"]');
         $connection = static::getContainer()->get(EntityManagerInterface::class)->getConnection();
         self::assertSame(0, (int) $connection->fetchOne('SELECT count(*) FROM waybills_driver_profile'));
+    }
+
+    public function test_missing_first_name_is_rejected_and_name_fields_are_preserved(): void
+    {
+        $data = $this->data();
+        $data['firstName'] = '';
+        $this->post($data);
+
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorTextContains('.alert-danger', 'Фамилия и имя обязательны.');
+        self::assertSelectorExists('input[name="lastName"][value="Иванов"]');
+        self::assertSelectorExists('input[name="firstName"][value=""]');
+        self::assertSelectorExists('input[name="middleName"][value="Иванович"]');
     }
 
     public function test_invalid_license_is_rejected_and_input_is_preserved(): void
@@ -298,11 +324,11 @@ final class DriverProfileControllerTest extends WebTestCase
         self::assertSelectorTextNotContains('body', 'Иванов Иван');
     }
 
-    /** @return array{fullName: string, licenseNumber: string, licenseIssuedAt: string, snils: string, base: array<string, string>, destinations: list<array{location: array<string, string>, distance: string}>} */
+    /** @return array{lastName: string, firstName: string, middleName: string, licenseNumber: string, licenseIssuedAt: string, snils: string, base: array<string, string>, destinations: list<array{location: array<string, string>, distance: string}>} */
     private function data(): array
     {
         return [
-            'fullName' => 'Иванов Иван', 'licenseNumber' => '12 34 567890', 'licenseIssuedAt' => '2020-01-01',
+            'lastName' => 'Иванов', 'firstName' => 'Иван', 'middleName' => 'Иванович', 'licenseNumber' => '12 34 567890', 'licenseIssuedAt' => '2020-01-01',
             'snils' => '112-233-445 95',
             'base' => ['country' => 'Россия', 'city' => 'Москва', 'street' => 'База', 'house' => '1'],
             'destinations' => [['location' => ['country' => 'Россия', 'city' => 'Москва', 'street' => 'Склад', 'house' => '2', 'enterprise' => '  Предприятие  '], 'distance' => '10']],

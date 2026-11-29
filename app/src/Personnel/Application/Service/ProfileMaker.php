@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Personnel\Application\Service;
 
-use App\Personnel\Domain\Aggregate\Profile\FullName;
 use App\Personnel\Domain\Aggregate\Profile\Profile;
 use App\Personnel\Domain\Aggregate\Profile\Sizes;
 use App\Personnel\Domain\Aggregate\Profile\Specification\ProfileSpecification;
@@ -16,6 +15,7 @@ use App\Reports\Application\UseCase\Query\GetCounterpartiesByIds\GetCounterparti
 use App\Shared\Application\Query\QueryBusInterface;
 use App\Shared\Domain\Aggregate\Collection\StringCollection;
 use App\Shared\Domain\Service\UuidService;
+use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Exception\AppException;
 use Symfony\Component\HttpFoundation\Response;
 

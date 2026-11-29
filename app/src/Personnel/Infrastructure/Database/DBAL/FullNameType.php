@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Personnel\Infrastructure\Database\DBAL;
 
-use App\Personnel\Domain\Aggregate\Profile\FullName;
+use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Database\DBAL\AbstractJsonObjectType;
 
 /**

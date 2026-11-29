@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Waybills\Infrastructure\Mapper;
 
+use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Waybills\Application\UseCase\Query\GetOwnDriverProfile\GetOwnDriverProfileQueryResult;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
@@ -17,11 +18,15 @@ final class DriverProfileFormMapper
     {
     }
 
-    /** @return array{fullName: string, licenseNumber: string, licenseIssuedAt: string, snils: string, base: array<string, mixed>, destinations: list<array{location: array<string, mixed>, distance: int, enterprise: ?string}>} */
+    /** @return array{lastName: string, firstName: string, middleName: string, licenseNumber: string, licenseIssuedAt: string, snils: string, base: array<string, mixed>, destinations: list<array{location: array<string, mixed>, distance: int, enterprise: ?string}>} */
     public function fromProfile(GetOwnDriverProfileQueryResult $profile): array
     {
+        $fullName = $profile->driverDetails?->fullName;
+
         return [
-            'fullName' => $profile->driverDetails->fullName ?? '',
+            'lastName' => $fullName?->lastName->value ?? '',
+            'firstName' => $fullName?->firstName->value ?? '',
+            'middleName' => $fullName?->middleName->value ?? '',
             'licenseNumber' => $profile->driverDetails?->licenseNumber->formatted() ?? '',
             'licenseIssuedAt' => $profile->driverDetails?->licenseIssuedAt->format('Y-m-d') ?? '',
             'snils' => $profile->driverDetails?->snils->formatted() ?? '',
@@ -58,7 +63,12 @@ final class DriverProfileFormMapper
         }
 
         return [
-            new DriverDetails((string) ($data['fullName'] ?? ''), (string) ($data['licenseNumber'] ?? ''), $date, (string) ($data['snils'] ?? '')),
+            new DriverDetails(
+                FullName::of((string) ($data['lastName'] ?? ''), (string) ($data['firstName'] ?? ''), isset($data['middleName']) ? (string) $data['middleName'] : null),
+                (string) ($data['licenseNumber'] ?? ''),
+                $date,
+                (string) ($data['snils'] ?? ''),
+            ),
             new RouteSettings($this->location($data['base'] ?? []), ...$destinations),
         ];
     }

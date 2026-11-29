@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Waybills\Domain\Aggregate\Waybill;
 
 use App\Shared\Domain\ValueObject\DateTimeInterval;
+use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
@@ -180,7 +181,7 @@ final class WaybillTripsTest extends TestCase
         $destination = new Destination(new Location('Б'), 2, '  Склад  ');
         $driver = new DriverProfile(
             Uuid::v7(), 'owner',
-            new DriverDetails('Водитель', '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'),
+            new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'),
             $vehicle->initialLocation(), $destination,
         );
         $first = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-10 10:00:00+03:00'), $driver->getDestinations()[0], RouteLogOrigin::Manual);
@@ -479,7 +480,7 @@ final class WaybillTripsTest extends TestCase
     {
         $driver = new DriverProfile(
             Uuid::v7(), 'owner',
-            new DriverDetails('Водитель', '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'),
+            new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'),
             $vehicle->initialLocation(),
         );
         $vehicle->enter($driver);

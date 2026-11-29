@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Waybills\Infrastructure\Mapper;
 
+use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Waybills\Application\UseCase\Query\GetOwnDriverProfile\GetOwnDriverProfileQueryResult;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
@@ -24,7 +25,9 @@ final class DriverProfileFormMapperTest extends TestCase
         $data = $mapper->fromProfile($profile);
         self::assertSame('Россия', $data['base']['country']);
 
-        $data['fullName'] = 'Водитель';
+        $data['lastName'] = 'Водитель';
+        $data['firstName'] = 'Иван';
+        $data['middleName'] = 'Иванович';
         $data['licenseNumber'] = '1234567890';
         $data['licenseIssuedAt'] = '2020-01-01';
         $data['snils'] = '11223344595';
@@ -45,11 +48,14 @@ final class DriverProfileFormMapperTest extends TestCase
     {
         $date = new \DateTimeImmutable('2020-02-01T12:34:56.123456+03:00');
         $profile = new GetOwnDriverProfileQueryResult(
-            (string) Uuid::v7(), new DriverDetails('Водитель', '1234567890', $date, '11223344595'),
+            (string) Uuid::v7(), new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', $date, '11223344595'),
             new RouteSettings(new Location('Россия', 'Москва', 'Лесная', '1'), new Destination(new Location('Россия', 'Москва', 'Складская', '2'), 10, 'Склад')),
         );
         $mapper = new DriverProfileFormMapper(new LocationFormMapper());
         $data = $mapper->fromProfile($profile);
+        self::assertSame('Водитель', $data['lastName']);
+        self::assertSame('Иван', $data['firstName']);
+        self::assertSame('', $data['middleName']);
         self::assertSame('12 34 567890', $data['licenseNumber']);
         self::assertSame('112-233-445 95', $data['snils']);
         // HTTP sends numbers as strings.
@@ -57,7 +63,7 @@ final class DriverProfileFormMapperTest extends TestCase
         $data['destinations'][0]['enterprise'] = '  Склад  ';
         [$details, $route] = $mapper->toDomain($data, $profile);
         self::assertSame($date, $details->licenseIssuedAt);
-        self::assertSame('Водитель', $details->fullName);
+        self::assertSame('Водитель Иван', $details->fullName->fullString());
         self::assertArrayNotHasKey('vehicleId', $data);
         self::assertSame('Россия, Москва, Лесная, 1', $route->base->toString());
         self::assertSame('Россия, Москва, Складская, 2', $route->destinations()[0]->location->toString());

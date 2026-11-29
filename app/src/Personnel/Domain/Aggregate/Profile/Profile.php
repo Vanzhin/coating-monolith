@@ -7,6 +7,7 @@ namespace App\Personnel\Domain\Aggregate\Profile;
 use App\Personnel\Domain\Aggregate\Profile\Specification\ProfileSpecification;
 use App\Personnel\Domain\ValueObject\Reference;
 use App\Shared\Domain\Aggregate\Aggregate;
+use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Exception\AppException;
 use Symfony\Component\Uid\Ulid;
 

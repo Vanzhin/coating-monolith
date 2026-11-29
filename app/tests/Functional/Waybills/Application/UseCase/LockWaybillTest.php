@@ -9,6 +9,7 @@ use App\Shared\Domain\Aggregate\ValueObject\Email;
 use App\Shared\Domain\Aggregate\ValueObject\PositiveNumber;
 use App\Shared\Domain\Audit\TrackedClassRepositoryInterface;
 use App\Shared\Domain\Security\AuthUserInterface;
+use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Audit\CachedAuditPolicy;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000001;
@@ -242,7 +243,7 @@ final class LockWaybillTest extends KernelTestCase
         $base = new Location('База');
         $destination = new Location('Клиент');
         $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), $base, 100000, BigDecimal::of(10));
-        $driver = new DriverProfile(Uuid::v7(), 'owner', new DriverDetails('Тестовый водитель', '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), $base);
+        $driver = new DriverProfile(Uuid::v7(), 'owner', new DriverDetails(FullName::of('Тестовый', 'водитель'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), $base);
         $vehicle->enter($driver);
         $this->em->persist($driver);
         $this->vehicles->add($vehicle);

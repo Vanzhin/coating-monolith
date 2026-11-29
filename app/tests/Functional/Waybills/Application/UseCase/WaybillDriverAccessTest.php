@@ -11,6 +11,7 @@ use App\Shared\Domain\Repository\Pager;
 use App\Shared\Domain\Repository\PaginationResult;
 use App\Shared\Domain\Security\AuthUserInterface;
 use App\Shared\Domain\ValueObject\DateTimeInterval;
+use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000001;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000002;
@@ -207,7 +208,7 @@ final class WaybillDriverAccessTest extends KernelTestCase
 
     private function driver(string $owner): DriverProfile
     {
-        return new DriverProfile(Uuid::v7(), $owner, new DriverDetails('Водитель', '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), new Location('База'));
+        return new DriverProfile(Uuid::v7(), $owner, new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), new Location('База'));
     }
 
     /** @param list<string> $roles */

@@ -14,7 +14,6 @@ use App\Personnel\Application\UseCase\Query\GetPositionsByIds\GetPositionsByIdsQ
 use App\Personnel\Application\UseCase\Query\GetPositionsByIds\GetPositionsByIdsQueryResult;
 use App\Personnel\Application\UseCase\Query\SuggestPositions\SuggestPositionsQuery;
 use App\Personnel\Application\UseCase\Query\SuggestPositions\SuggestPositionsQueryResult;
-use App\Personnel\Domain\Aggregate\Profile\FullName;
 use App\Personnel\Domain\Aggregate\Profile\Profile;
 use App\Personnel\Domain\Aggregate\Profile\Sizes;
 use App\Personnel\Domain\Aggregate\Profile\Specification\ProfileSpecification;
@@ -27,6 +26,7 @@ use App\Shared\Application\Query\QueryBusInterface;
 use App\Shared\Domain\Aggregate\Collection\StringCollection;
 use App\Shared\Domain\Repository\Pager;
 use App\Shared\Domain\Service\UuidService;
+use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Shared\Infrastructure\Exception\ForbiddenException;
 use App\Tests\Support\AuthenticatesActorTrait;

@@ -46,7 +46,7 @@ final class WaybillFormMapper
             'initialOdometer' => (string) $waybill->odometerStart(),
             'initialFuel' => (string) $waybill->fuelStart(),
             'vehicleLabel' => $waybill->vehicleModel().' — '.strtoupper($waybill->vehicleRegistrationNumber()->value()),
-            'driverName' => null === $driver ? 'Не указан' : $driver->fullName,
+            'driverName' => null === $driver ? 'Не указан' : $driver->fullName->fullString(),
             'availableFuelTypes' => array_map(static fn (FuelType $type): string => $type->value, $waybill->vehicleFuelTypes()),
             'defaultFuelType' => $waybill->vehicle()->getDefaultFuelType()->value,
             'legacyRefuelingTotal' => $fuel?->refuelingsOrNull()?->total(),

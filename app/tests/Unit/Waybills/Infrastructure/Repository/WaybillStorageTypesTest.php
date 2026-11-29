@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Waybills\Infrastructure\Repository;
 
 use App\Shared\Domain\Aggregate\ValueObject\PositiveNumber;
+use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\Route\Destination;
@@ -29,7 +30,7 @@ final class WaybillStorageTypesTest extends TestCase
     {
         $platform = new PostgreSQLPlatform();
         $fuel = new Fuel(10, 7, new Refuelings(new PositiveNumber(5.5)), 'АИ-95');
-        $driver = new DriverDetails('Водитель', '1234567890', new \DateTimeImmutable('2020-01-01', new \DateTimeZone('Europe/Berlin')), '11223344595');
+        $driver = new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01', new \DateTimeZone('Europe/Berlin')), '11223344595');
         $base = new Location('Россия', 'Москва', 'Лесная', '1');
         $fuelType = new WaybillFuelType();
         $driverType = new DriverDetailsType();
@@ -56,7 +57,7 @@ final class WaybillStorageTypesTest extends TestCase
     public function test_invalid_domain_values_are_rejected_on_hydration(): void
     {
         $this->expectException(AppException::class);
-        (new DriverDetailsType())->convertToPHPValue('{"fullName":" ","licenseNumber":"1234567890","licenseIssuedAt":"2020-01-01T00:00:00.000000+00:00|UTC","snils":"11223344595"}', new PostgreSQLPlatform());
+        (new DriverDetailsType())->convertToPHPValue('{"fullName":{"lastName":"","firstName":"Иван","middleName":null},"licenseNumber":"1234567890","licenseIssuedAt":"2020-01-01T00:00:00.000000+00:00|UTC","snils":"11223344595"}', new PostgreSQLPlatform());
     }
 
     public function test_previous_trip_from_another_vehicle_is_rejected(): void
