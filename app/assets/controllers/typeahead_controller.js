@@ -59,12 +59,14 @@ export default class extends Controller {
             this.element.insertAdjacentElement('afterend', this._hidden);
         }
 
-        // title-компаньон (<name>Title): бэк восстанавливает чип из формы при ошибке валидации.
-        // Title подставляем внутрь последних скобок (locationId] → locationTitle]) и перед []
-        // (x[] → xTitle[]): иначе PHP сворачивает компаньон в поле id и заменяет его названием.
+        // title-компаньон: бэк восстанавливает чип из формы при ошибке валидации.
+        // Title подставляем внутрь последних скобок ([id] → [title], locationId] → locationTitle])
+        // и перед [] (x[] → xTitle[]): иначе PHP сворачивает компаньон в поле id.
         this._hiddenTitle = document.createElement('input');
         this._hiddenTitle.type = 'hidden';
-        if (/Id\]?$/.test(this.hiddenNameValue)) {
+        if (/\[id\]$/.test(this.hiddenNameValue)) {
+            this._hiddenTitle.name = this.hiddenNameValue.replace(/\[id\]$/, '[title]');
+        } else if (/Id\]?$/.test(this.hiddenNameValue)) {
             this._hiddenTitle.name = this.hiddenNameValue.replace(/Id(\]?)$/, 'Title$1');
         } else if (/\[\]$/.test(this.hiddenNameValue)) {
             this._hiddenTitle.name = this.hiddenNameValue.replace(/\[\]$/, 'Title[]');

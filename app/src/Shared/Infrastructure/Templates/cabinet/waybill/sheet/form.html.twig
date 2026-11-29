@@ -16,7 +16,7 @@
             {% endif %}
         {% endblock %}
         {% block sections %}
-            <form id="waybill-form" method="post" class="w-100 wb-page" novalidate data-controller="waybill-form" data-waybill-form-start-value="{{ input.initialOdometer }}" data-waybill-form-initial-location-value="{{ input.initialLocation|json_encode }}">
+            <form id="waybill-form" method="post" {% if not creating %}action="{{ path('app_cabinet_waybill_sheet_edit', {id: waybill.getId()}) }}"{% endif %} class="w-100 wb-page" novalidate data-controller="waybill-form" data-waybill-form-start-value="{{ input.initialOdometer }}" data-waybill-form-initial-location-value="{{ input.initialLocation|json_encode }}">
                 <fieldset class="wb-form-fields" {% if locked %}disabled{% endif %}>
                 <input type="hidden" name="_token" value="{{ csrf_token(tokenId) }}">
                 {% if creating %}
@@ -33,7 +33,11 @@
                     </div>
                     <div class="wb-meta-item">
                         <i class="bi bi-car-front wb-meta-ic" aria-hidden="true"></i>
-                        <div><div class="wb-meta-k">АВТОМОБИЛЬ</div><div class="wb-meta-v">{{ input.vehicleLabel }}</div></div>
+                        <div>
+                            <div class="wb-meta-k">АВТОМОБИЛЬ</div>
+                            <div class="wb-meta-v mb-1">{{ input.vehicleModel }}</div>
+                            {% include 'cabinet/waybill/_plate.html.twig' with {number: input.vehicleRegistrationNumber} only %}
+                        </div>
                     </div>
                     {% if locked %}
                         <div class="wb-meta-item">

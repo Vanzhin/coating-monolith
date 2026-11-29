@@ -109,7 +109,8 @@ final class DriverProfileControllerTest extends WebTestCase
 
     public function test_create_view_edit_and_server_side_rows_without_javascript(): void
     {
-        self::assertSelectorExists('form#driver-profile-form > section#driver-details');
+        self::assertSelectorExists('form#driver-profile-form > section#driver-details.wb-card');
+        self::assertSelectorExists('#driver-details .wb-field input[name="lastName"][required]');
         self::assertSelectorExists('input[name="lastName"][required]');
         self::assertSelectorExists('input[name="firstName"][required]');
         self::assertSelectorExists('input[name="middleName"]:not([required])');
@@ -117,7 +118,10 @@ final class DriverProfileControllerTest extends WebTestCase
         self::assertSelectorExists('input[name="licenseIssuedAt"][type="date"]');
         self::assertSelectorExists('input[name="licenseNumber"][data-controller="driver-license-mask"]');
         self::assertSelectorExists('input[name="snils"][inputmode="numeric"][data-controller="snils-mask"]');
-        self::assertSelectorExists('form#driver-profile-form > section#driver-destinations button[type="submit"][name="action"][value="add"] .bi-plus-lg');
+        self::assertSelectorExists('form#driver-profile-form > section#driver-destinations > .wb-sec-head button.wb-add[type="submit"][name="action"][value="add"] .bi-plus-lg');
+        self::assertSelectorExists('#driver-route .wb-field input[name="base[country]"]');
+        self::assertSelectorCount(1, '#driver-route .wb-field-body > input[type="hidden"][name="base[id]"][data-location-fields-target="locationId"]');
+        self::assertSelectorExists('#driver-route [data-location-fields-target="selectedIndicator"][hidden]');
         self::assertSelectorExists('input[name="base[country]"][value="Россия"]');
         $data = $this->data();
         $data['base']['country'] = 'Беларусь';
@@ -125,17 +129,20 @@ final class DriverProfileControllerTest extends WebTestCase
         $data['destinations'][0]['distance'] = 'не число';
         $this->post($data + ['action' => 'add']);
         self::assertResponseIsSuccessful();
+        self::assertSelectorCount(2, '#driver-destinations > .wb-subcard');
         self::assertSelectorExists('input[name="destinations[1][location][city]"]');
         self::assertSelectorExists('input[name="base[country]"][value="Беларусь"]');
         self::assertSelectorExists('input[name="destinations[0][location][country]"][value=""]');
         self::assertSelectorExists('input[name="destinations[1][location][country]"][value="Россия"]');
         self::assertSelectorExists('input[name="destinations[1][distance]"][type="text"][inputmode="numeric"]');
         self::assertSelectorExists('input[name="destinations[1][location][enterprise]"]');
+        self::assertSelectorCount(1, '#driver-destinations .wb-field-body > input[type="hidden"][name="destinations[0][location][id]"][data-location-fields-target="locationId"]');
         self::assertSelectorExists('#driver-destinations button[type="submit"][name="action"][value="remove:1"][aria-label="Удалить направление"] .bi-trash');
         self::assertSelectorExists('input[name="destinations[0][distance]"][value="не число"]');
         $data['destinations'][1] = ['location' => ['city' => 'Вторая точка', 'enterprise' => ''], 'distance' => '1'];
         $this->post($data + ['action' => 'remove:1']);
         self::assertResponseIsSuccessful();
+        self::assertSelectorCount(1, '#driver-destinations > .wb-subcard');
         self::assertSelectorNotExists('input[name="destinations[1][location][city]"]');
         self::assertSelectorExists('input[name="destinations[0][distance]"][value="не число"]');
 
@@ -144,6 +151,13 @@ final class DriverProfileControllerTest extends WebTestCase
         $this->post($data);
         self::assertResponseRedirects('/cabinet/waybills/profile');
         $this->client->followRedirect();
+        self::assertSelectorCount(1, '.wb-card');
+        self::assertSelectorCount(3, '.wb-card > .wb-view-sec');
+        self::assertSelectorTextContains('.wb-kv-grid', 'Иванов Иван');
+        self::assertSelectorTextContains('.wb-dir-addr', 'Склад');
+        self::assertSelectorTextContains('.wb-dir-ent', 'Предприятие');
+        self::assertSelectorTextContains('.wb-dir-dist', '10 км');
+        self::assertSelectorNotExists('.wb-view-sec .kvi');
         self::assertSelectorTextContains('body', 'Иванов Иван');
         self::assertSelectorTextContains('body', 'Склад');
         self::assertSelectorTextContains('body', 'Предприятие');
@@ -178,8 +192,42 @@ final class DriverProfileControllerTest extends WebTestCase
         $this->client->followRedirect();
         self::assertSelectorTextContains('body', 'Петров Пётр');
         self::assertSelectorTextContains('body', 'Клиент');
+        self::assertSelectorNotExists('.wb-dir-ent');
         self::assertSelectorTextNotContains('body', 'Предприятие');
         self::assertSame('null', $connection->fetchOne("SELECT (route_settings->'destinations'->0->'enterprise')::text FROM waybills_driver_profile"));
+    }
+
+    public function test_switching_existing_base_preserves_previous_location_and_coordinates(): void
+    {
+        $locationIds = [];
+        foreach ([['city' => 'База A', 'latitude' => 56.8, 'longitude' => 60.6], ['city' => 'База B', 'latitude' => 55.7, 'longitude' => 37.6]] as $location) {
+            $this->client->request('POST', '/cabinet/waybill/locations/quick', server: ['CONTENT_TYPE' => 'application/json'], content: json_encode([
+                'country' => 'Россия', 'cityType' => 'city', 'street' => '', 'house' => '', 'enterprise' => '', ...$location,
+            ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
+            self::assertResponseStatusCodeSame(201);
+            $response = json_decode((string) $this->client->getResponse()->getContent(), true, flags: JSON_THROW_ON_ERROR);
+            $locationIds[] = ($response['data'] ?? $response)['id'];
+        }
+
+        $data = $this->data();
+        $data['destinations'] = [];
+        $data['base'] = ['id' => $locationIds[0], 'country' => 'Россия', 'city' => 'База A', 'cityType' => 'city', 'street' => '', 'house' => '', 'enterprise' => ''];
+        $this->post($data);
+        self::assertResponseRedirects('/cabinet/waybills/profile');
+
+        $data['base'] = ['id' => $locationIds[1], 'title' => 'Россия, г. База B', 'country' => 'Россия', 'city' => 'База B', 'cityType' => 'city', 'street' => '', 'house' => '', 'enterprise' => ''];
+        $this->post($data);
+        self::assertResponseRedirects('/cabinet/waybills/profile');
+
+        $connection = static::getContainer()->get(EntityManagerInterface::class)->getConnection();
+        $previousLocation = $connection->fetchAssociative('SELECT city, latitude, longitude FROM waybills_location WHERE id = ?', [$locationIds[0]]);
+        self::assertEquals(['city' => 'База A', 'latitude' => 56.8, 'longitude' => 60.6], $previousLocation);
+        self::assertSame($locationIds[1], $connection->fetchOne("SELECT route_settings->'base'->>'id' FROM waybills_driver_profile"));
+        self::assertSame(2, (int) $connection->fetchOne('SELECT COUNT(*) FROM waybills_location'));
+
+        $this->client->request('GET', '/cabinet/waybills/profile/edit');
+        self::assertSelectorExists('#driver-route [data-location-fields-target="locationId"][value="'.$locationIds[1].'"]');
+        self::assertSelectorExists('#driver-route [data-location-fields-target="selectedIndicator"]:not([hidden])');
     }
 
     public function test_invalid_values_are_preserved_and_domain_errors_shown(): void
@@ -211,7 +259,9 @@ final class DriverProfileControllerTest extends WebTestCase
         $this->post($data);
         self::assertResponseRedirects('/cabinet/waybills/profile');
         $this->client->followRedirect();
-        self::assertSelectorTextContains('body', '— 0');
+        self::assertSelectorTextContains('.wb-dir-ent', '0');
+        self::assertSelectorTextContains('.wb-dir-addr', 'Склад');
+        self::assertSelectorTextContains('.wb-dir-dist', '10 км');
     }
 
     public function test_invalid_snils_is_rejected_and_input_is_preserved(): void

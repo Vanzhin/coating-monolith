@@ -44,6 +44,9 @@ final class WaybillFormMapperTest extends TestCase
 
         self::assertSame('42150', $input['initialOdometer']);
         self::assertSame('', $input['odometerEnd']);
+        self::assertSame('Модель', $input['vehicleModel']);
+        self::assertSame('A123BC77', $input['vehicleRegistrationNumber']);
+        self::assertArrayNotHasKey('vehicleLabel', $input);
     }
 
     public function test_blank_trip_has_no_destination_on_create_and_edit(): void
@@ -66,8 +69,12 @@ final class WaybillFormMapperTest extends TestCase
         $trip = new RouteLog(Uuid::v7(), $waybill->vehicle(), null, $date, new Destination(new Location('Россия', 'Москва'), 5, 'Склад'), RouteLogOrigin::Manual);
         $waybill->setTrips($trip);
         $mapper = new WaybillFormMapper(new LocationFormMapper());
+        $input = $mapper->input($waybill, 1);
+        self::assertSame('Модель', $input['vehicleModel']);
+        self::assertSame('a123bc77', $input['vehicleRegistrationNumber']);
+        self::assertArrayNotHasKey('vehicleLabel', $input);
 
-        $command = $mapper->updateCommand($waybill, $mapper->input($waybill, 1));
+        $command = $mapper->updateCommand($waybill, $input);
 
         self::assertSame('2026-01-01 00:00:00.000000', $command->period->from()->format('Y-m-d H:i:s.u'));
         self::assertSame('2026-01-31 23:59:59.999999', $command->period->to()->format('Y-m-d H:i:s.u'));

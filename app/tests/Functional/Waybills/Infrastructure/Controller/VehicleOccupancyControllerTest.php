@@ -84,25 +84,33 @@ final class VehicleOccupancyControllerTest extends WebTestCase
     {
         $crawler = $this->client->request('GET', '/cabinet/waybill/vehicle?q=a123');
         self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('.ecard', 'Тестовая машина');
-        self::assertSelectorExists('.ecard .ecard-media .bi-car-front');
-        self::assertSelectorExists('.ecard [aria-label="Госномер A123BC77"]');
-        self::assertSelectorTextContains('.ecard [aria-label="Госномер A123BC77"] .border-start', '77 RUS');
-        self::assertSelectorNotExists('.ecard .ecard-meta');
-        self::assertSelectorExists('.ecard .bi-speedometer2');
-        self::assertSelectorExists('.ecard .bi-fuel-pump');
-        self::assertSelectorTextContains('.ecard .visually-hidden', 'Пробег');
-        self::assertSelectorTextContains('.ecard .bi-fuel-pump + .visually-hidden', 'Остаток топлива');
-        self::assertSelectorTextContains('.ecard', '100 км');
-        self::assertSelectorTextContains('.ecard', '30.1 л');
-        self::assertSelectorExists('.ecard a.stretched-link[href="/cabinet/waybill/vehicle/'.$this->vehicleId.'"][data-action="click->entity-preview#open:prevent"]');
+        self::assertSelectorTextContains('.wb-vehicle', 'Тестовая машина');
+        self::assertSelectorExists('.wb-vehicle .wb-sheet-tile .bi-car-front');
+        self::assertSelectorExists('.wb-vehicle .wb-plate[role="img"][aria-label="Госномер A123BC77"]');
+        self::assertSelectorTextContains('.wb-vehicle .wb-plate-series', 'A 123 BC');
+        self::assertSelectorTextContains('.wb-vehicle .wb-plate-region', '77 RUS');
+        self::assertSelectorExists('.wb-vehicle .wb-plate-flag');
+        self::assertSelectorTextContains('.wb-vehicle-driver', 'Водитель не назначен');
+        self::assertSelectorExists('.wb-vehicle-driver .bi-person');
+        self::assertSelectorNotExists('.wb-vehicle .kv-grid');
+        self::assertSelectorExists('.wb-vehicle .bi-speedometer2');
+        self::assertSelectorExists('.wb-vehicle .bi-fuel-pump');
+        self::assertSelectorTextContains('.wb-vehicle .visually-hidden', 'Пробег');
+        self::assertSelectorTextContains('.wb-vehicle .bi-fuel-pump + .visually-hidden', 'Остаток топлива');
+        self::assertSelectorTextContains('.wb-vehicle', '100 км');
+        self::assertSelectorTextContains('.wb-vehicle', '30.1 л');
+        self::assertSelectorExists('.wb-vehicle a.stretched-link[href="/cabinet/waybill/vehicle/'.$this->vehicleId.'"][data-action="click->entity-preview#open:prevent"]');
         self::assertSelectorExists('[data-controller="entity-preview"][data-entity-preview-endpoint-value="/cabinet/waybill/vehicle/00000000-0000-0000-0000-000000000000/preview"]');
-        self::assertSelectorExists('.ecard-kebab button[data-bs-toggle="dropdown"] .bi-three-dots-vertical');
-        self::assertSelectorExists('.ecard .dropdown-menu a[href="/cabinet/waybill/vehicle/'.$this->vehicleId.'/edit"]');
-        self::assertSelectorExists('.ecard noscript a[href="/cabinet/waybill/vehicle/'.$this->vehicleId.'/edit"]');
-        self::assertSelectorExists('form[method="get"] input[name="q"][value="a123"]');
+        self::assertSelectorExists('.wb-vehicle-kebab[data-bs-toggle="dropdown"] .bi-three-dots-vertical');
+        self::assertSelectorExists('.wb-vehicle .dropdown-menu a[href="/cabinet/waybill/vehicle/'.$this->vehicleId.'/edit"]');
+        self::assertSelectorExists('.wb-vehicle noscript a[href="/cabinet/waybill/vehicle/'.$this->vehicleId.'/edit"]');
+        $sheets = '/cabinet/waybill/sheets?vehicleId='.$this->vehicleId;
+        self::assertSelectorExists('.wb-vehicle .dropdown-menu a[href="'.$sheets.'"]');
+        self::assertSelectorExists('.wb-vehicle noscript a[href="'.$sheets.'"]');
+        self::assertSelectorExists('.wb-page > .bg-body-tertiary > form[method="get"] input[name="q"][value="a123"]');
+        self::assertSelectorExists('.wb-page > div:not(.bg-body-tertiary) > .wb-vehicle-grid');
         $enter = '/cabinet/waybill/vehicle/'.$this->vehicleId.'/enter';
-        self::assertSelectorExists('.ecard .dropdown-menu form[action="'.$enter.'"]');
+        self::assertSelectorExists('.wb-vehicle .dropdown-menu form[action="'.$enter.'"]');
         $form = $crawler->filter('noscript form[action="'.$enter.'"]');
         self::assertCount(1, $form);
         self::assertSame('a123', $form->filter('input[name="q"]')->attr('value'));
@@ -111,13 +119,15 @@ final class VehicleOccupancyControllerTest extends WebTestCase
         $this->client->request('POST', $enter, ['_token' => $token, 'q' => 'a123', 'page' => 1]);
         self::assertResponseRedirects('/cabinet/waybill/vehicle?q=a123&page=1');
         $crawler = $this->client->followRedirect();
+        self::assertSelectorTextContains('.wb-vehicle-driver', 'Водитель Иван');
         $leave = '/cabinet/waybill/vehicle/'.$this->vehicleId.'/leave';
-        self::assertSelectorExists('.ecard .dropdown-menu form[action="'.$leave.'"]');
+        self::assertSelectorExists('.wb-vehicle .dropdown-menu form[action="'.$leave.'"]');
         $form = $crawler->filter('noscript form[action="'.$leave.'"]');
         self::assertCount(1, $form);
         $this->client->request('POST', $leave, ['_token' => $form->filter('input[name="_token"]')->attr('value')]);
         self::assertResponseRedirects();
         $this->client->followRedirect();
+        self::assertSelectorTextContains('.wb-vehicle-driver', 'Водитель не назначен');
         self::assertSelectorExists('form[action="'.$enter.'"]');
     }
 
@@ -131,7 +141,7 @@ final class VehicleOccupancyControllerTest extends WebTestCase
 
         $this->client->loginUser($this->second);
         $this->client->request('GET', '/cabinet/waybill/vehicle');
-        self::assertSelectorNotExists('.ecard .ecard-meta');
+        self::assertSelectorNotExists('.wb-vehicle .kv-grid');
         self::assertSelectorNotExists('form[action="'.$enter.'"]');
         $this->client->request('GET', '/cabinet/waybill/vehicle/'.$this->vehicleId.'/preview');
         self::assertResponseIsSuccessful();
@@ -216,7 +226,7 @@ final class VehicleOccupancyControllerTest extends WebTestCase
 
         self::assertResponseRedirects('/cabinet/waybill/vehicle');
         $this->client->followRedirect();
-        self::assertSelectorTextContains('.ecard-grid', 'Новый автомобиль');
+        self::assertSelectorTextContains('.wb-vehicle-grid', 'Новый автомобиль');
         $em = static::getContainer()->get(EntityManagerInterface::class);
         $vehicle = $em->getRepository(Vehicle::class)->findOneBy(['model' => 'Новый автомобиль']);
         self::assertInstanceOf(Vehicle::class, $vehicle);
@@ -452,7 +462,7 @@ final class VehicleOccupancyControllerTest extends WebTestCase
     {
         $this->client->request('GET', '/cabinet/waybill/vehicle', ['q' => $number]);
         self::assertResponseIsSuccessful();
-        self::assertSelectorExists('.ecard [aria-label="Госномер A123BC77"]');
+        self::assertSelectorExists('.wb-vehicle [aria-label="Госномер A123BC77"]');
 
         $this->client->request('GET', '/cabinet/waybill/vehicle/suggest', ['q' => $number]);
         self::assertResponseIsSuccessful();
@@ -496,8 +506,30 @@ final class VehicleOccupancyControllerTest extends WebTestCase
         $this->client->request('GET', '/cabinet/waybill/vehicle?q=x121ta777');
 
         self::assertResponseIsSuccessful();
-        self::assertSelectorExists('.ecard [aria-label="Госномер X121TA777"]');
-        self::assertSelectorTextContains('.ecard [aria-label="Госномер X121TA777"] .border-start', '777 RUS');
+        self::assertSelectorExists('.wb-vehicle .wb-plate[aria-label="Госномер X121TA777"]');
+        self::assertSelectorTextContains('.wb-vehicle .wb-plate-series', 'X 121 TA');
+        self::assertSelectorTextContains('.wb-vehicle .wb-plate-region', '777 RUS');
+    }
+
+    public function test_empty_search_distinguishes_zero_text_and_blank_query(): void
+    {
+        foreach (['0', 'missing'] as $query) {
+            $this->client->request('GET', '/cabinet/waybill/vehicle?'.http_build_query(['q' => $query]));
+            self::assertResponseIsSuccessful();
+            self::assertSelectorTextContains('.wb-empty-title', 'Автомобили не найдены.');
+            self::assertSelectorTextNotContains('.wb-empty-title', 'Пока нет автомобилей');
+            self::assertSelectorExists('form[method="get"] input[name="q"][value="'.$query.'"]');
+            self::assertSelectorExists('.wb-empty a[href="/cabinet/waybill/vehicle"]');
+        }
+
+        $em = static::getContainer()->get(EntityManagerInterface::class);
+        $em->remove($em->find(Vehicle::class, $this->vehicleId));
+        $em->flush();
+        $this->client->request('GET', '/cabinet/waybill/vehicle');
+
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('.wb-empty-title', 'Пока нет автомобилей.');
+        self::assertSelectorNotExists('.wb-empty a[href="/cabinet/waybill/vehicle"]');
     }
 
     public function test_vehicle_list_and_suggest_keep_pagination(): void
@@ -514,7 +546,7 @@ final class VehicleOccupancyControllerTest extends WebTestCase
         $this->client->request('GET', '/cabinet/waybill/vehicle?page=2');
         self::assertResponseIsSuccessful();
         self::assertSelectorTextContains('.pagination', 'Назад');
-        self::assertSelectorCount(1, '.ecard-grid .ecard');
+        self::assertSelectorCount(1, '.wb-vehicle-grid .wb-vehicle');
 
         $this->client->request('GET', '/cabinet/waybill/vehicle/suggest?page=1');
         $result = json_decode((string) $this->client->getResponse()->getContent(), true, flags: JSON_THROW_ON_ERROR);
@@ -527,7 +559,7 @@ final class VehicleOccupancyControllerTest extends WebTestCase
         $this->client->request('GET', '/cabinet/waybill/vehicle?q=missing&page=2');
 
         self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('.text-muted', 'Автомобили не найдены.');
+        self::assertSelectorTextContains('.wb-empty-title', 'Автомобили не найдены.');
         self::assertSelectorExists('form[method="get"] input[name="q"][value="missing"]');
         self::assertSelectorExists('.pagination a[href="/cabinet/waybill/vehicle?page=1&q=missing"]');
     }

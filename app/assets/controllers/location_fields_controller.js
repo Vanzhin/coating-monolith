@@ -3,22 +3,29 @@ import { Controller } from '@hotwired/stimulus';
 const addressFields = ['country', 'city', 'cityType', 'street', 'house', 'enterprise'];
 
 export default class extends Controller {
-    static targets = [...addressFields, 'locationId', 'searchInput', 'clearButton'];
+    static targets = [...addressFields, 'locationId', 'searchInput', 'clearButton', 'selectedIndicator', 'manualDetails'];
     static values = { card: Boolean };
 
     connect() {
+        if (this.cardValue && this.hasManualDetailsTarget) this.manualDetailsTarget.open = false;
         this.refresh();
     }
 
     select(event) {
         const location = event.detail;
-        for (const field of addressFields) {
-            const target = `has${field.charAt(0).toUpperCase() + field.slice(1)}Target`;
-            if (!this[target]) continue;
-            const input = this[`${field}Target`];
-            input.value = location[field] ?? '';
-            input.dispatchEvent(new Event('input', { bubbles: true }));
+        this._restoringSelection = true;
+        try {
+            for (const field of addressFields) {
+                const target = `has${field.charAt(0).toUpperCase() + field.slice(1)}Target`;
+                if (!this[target]) continue;
+                const input = this[`${field}Target`];
+                input.value = location[field] ?? '';
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+        } finally {
+            this._restoringSelection = false;
         }
+        if (this.cardValue && this.hasManualDetailsTarget) this.manualDetailsTarget.open = false;
         this.refresh();
     }
 
@@ -37,12 +44,32 @@ export default class extends Controller {
             if (field === 'locationId') input.dispatchEvent(new Event('change', { bubbles: true }));
         }
         if (this.hasSearchInputTarget) this.searchInputTarget.value = '';
+        if (this.hasManualDetailsTarget) this.manualDetailsTarget.open = true;
         this.refresh();
     }
 
-    refresh() {
+    refresh(event) {
+        if (event && !this._restoringSelection && this.isAddressField(event.target)) {
+            if (this.hasLocationIdTarget) {
+                this.locationIdTarget.value = '';
+                this.locationIdTarget.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+            if (this.hasSearchInputTarget) this.searchInputTarget.value = '';
+        }
+        if (this.hasSelectedIndicatorTarget) {
+            this.selectedIndicatorTarget.hidden = !this.hasLocationIdTarget || !this.locationIdTarget.value;
+        }
         if (!this.cardValue || !this.hasClearButtonTarget) return;
         this.clearButtonTarget.hidden = !this.hasLocation();
+    }
+
+    isAddressField(target) {
+        return addressFields.some((field) => {
+            const targetName = `${field}Target`;
+            const hasTarget = `has${field.charAt(0).toUpperCase() + field.slice(1)}Target`;
+
+            return this[hasTarget] && this[targetName] === target;
+        });
     }
 
     hasLocation() {

@@ -53,11 +53,13 @@ final class VehicleControllerTest extends WebTestCase
     {
         $registration = $this->registration();
         $url = '/cabinet/waybill/vehicle/new';
+        $this->client->request('GET', $url);
+        self::assertSelectorCount(1, '#location-search-vehicle-initial ~ input[name="initialLocationId"][data-location-fields-target="locationId"]');
         $this->client->request('POST', $url, $this->creationInput($this->token($url), 'Грузовик '.$this->prefix, $registration));
         self::assertResponseRedirects('/cabinet/waybill/vehicle');
         $crawler = $this->client->request('GET', '/cabinet/waybill/vehicle?q='.$registration);
         self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('.ecard', 'Грузовик');
+        self::assertSelectorTextContains('.wb-vehicle', 'Грузовик');
         self::assertCount(0, $crawler->filter('a[href$="/readings"]'));
         $edit = $crawler->filter('a:contains("Изменить")')->attr('href');
         self::assertNotNull($edit);
@@ -115,11 +117,11 @@ final class VehicleControllerTest extends WebTestCase
         $crawler = $this->client->request('GET', '/cabinet/waybill/vehicle?q='.$this->prefix);
         self::assertResponseIsSuccessful();
         self::assertSelectorTextContains('.pagination', 'Вперёд');
-        self::assertCount(10, $crawler->filter('.ecard'));
+        self::assertCount(10, $crawler->filter('.wb-vehicle'));
         $crawler = $this->client->request('GET', '/cabinet/waybill/vehicle?q='.$this->prefix.'&page=2');
         self::assertResponseIsSuccessful();
         self::assertSelectorTextContains('.pagination', 'Назад');
-        self::assertCount(1, $crawler->filter('.ecard'));
+        self::assertCount(1, $crawler->filter('.wb-vehicle'));
         $this->client->request('GET', '/cabinet/waybill/vehicle/suggest?q='.$this->prefix.'&page=1');
         self::assertResponseIsSuccessful((string) $this->client->getResponse()->getContent());
         $result = json_decode((string) $this->client->getResponse()->getContent(), true, flags: JSON_THROW_ON_ERROR);
