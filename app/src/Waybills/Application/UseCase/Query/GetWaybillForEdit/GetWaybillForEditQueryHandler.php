@@ -8,6 +8,8 @@ use App\Shared\Application\Query\QueryBusInterface;
 use App\Shared\Application\Query\QueryHandlerInterface;
 use App\Waybills\Application\DTO\WaybillEditData;
 use App\Waybills\Application\UseCase\Query\GetWaybill\GetWaybillQuery;
+use App\Waybills\Domain\Aggregate\Route\RouteLog;
+use App\Waybills\Domain\Aggregate\Waybill\Waybill;
 use App\Waybills\Domain\Repository\WaybillRepositoryInterface;
 
 final readonly class GetWaybillForEditQueryHandler implements QueryHandlerInterface
@@ -23,7 +25,19 @@ final readonly class GetWaybillForEditQueryHandler implements QueryHandlerInterf
         return new WaybillEditData(
             $waybill,
             $this->waybills->versionOf($waybill),
-            $query->withPredecessor ? $this->waybills->findPredecessor($waybill) : null,
+            $this->predecessor($waybill, $query->withPredecessor),
         );
+    }
+
+    private function predecessor(Waybill $waybill, bool $withPredecessor): ?RouteLog
+    {
+        if (!$withPredecessor) {
+            return null;
+        }
+        if ($waybill->isLocked()) {
+            return $waybill->hasRoute() ? $waybill->route()->predecessor() : null;
+        }
+
+        return $this->waybills->findPredecessor($waybill);
     }
 }

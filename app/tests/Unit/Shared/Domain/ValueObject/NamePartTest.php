@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace App\Tests\Unit\Personnel\Domain\Aggregate\Profile;
+namespace App\Tests\Unit\Shared\Domain\ValueObject;
 
-use App\Personnel\Domain\Aggregate\Profile\NamePart;
+use App\Shared\Domain\ValueObject\NamePart;
 use App\Shared\Infrastructure\Exception\AppException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;

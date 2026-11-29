@@ -6,6 +6,7 @@ namespace App\Tests\Unit\Waybills\Domain\Aggregate\Waybill;
 
 use App\Shared\Domain\Aggregate\ValueObject\PositiveNumber;
 use App\Shared\Domain\ValueObject\DateTimeInterval;
+use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
@@ -42,7 +43,7 @@ final class WaybillSealTest extends TestCase
         self::assertSame('b124cc77', $waybill->vehicleRegistrationNumber()->value());
         self::assertSame([FuelType::Ai92], $waybill->vehicleFuelTypes());
         self::assertSame(10, $waybill->vehicleConsumptionRate()?->value());
-        self::assertSame('Новые реквизиты', $waybill->driver()?->fullName);
+        self::assertSame('Новые реквизиты', $waybill->driver()?->fullName->lastName->value);
         self::assertSame('Новая база', $waybill->base()?->toString());
 
         $vehicle->leave($driver);
@@ -51,7 +52,7 @@ final class WaybillSealTest extends TestCase
 
         $newDriver = $this->driver('second', 'Другой водитель', 'Другая база');
         $vehicle->enter($newDriver);
-        self::assertSame('Другой водитель', $waybill->driver()->fullName);
+        self::assertSame('Другой водитель', $waybill->driver()->fullName->lastName->value);
         self::assertSame('Другая база', $waybill->base()->toString());
     }
 
@@ -74,7 +75,7 @@ final class WaybillSealTest extends TestCase
         $vehicle->changeRegistrationNumber(new RegistrationNumber('M001MM797'));
         $vehicle->changeFuelTypes(FuelType::Ai92, FuelType::Ai92);
         $vehicle->setConsumptionRate(new PositiveNumber(20));
-        $currentDriver->changeDriverDetails(new DriverDetails('Изменённые реквизиты', '9876543210', new \DateTimeImmutable('2024-01-01'), '00000000100'));
+        $currentDriver->changeDriverDetails(new DriverDetails(FullName::of('Изменённые', 'реквизиты'), '9876543210', new \DateTimeImmutable('2024-01-01'), '00000000100'));
         $currentDriver->changeBase(new Location('Изменённая база'));
         $vehicle->leave($currentDriver);
         $vehicle->enter($this->driver('third', 'Следующий водитель', 'Следующая база'));
@@ -88,7 +89,7 @@ final class WaybillSealTest extends TestCase
         self::assertSame('АИ-95', $waybill->fuel()->type());
         self::assertSame(10, $waybill->vehicleConsumptionRate()?->value());
         self::assertSame($approvalDetails, $waybill->driver());
-        self::assertSame('Водитель при утверждении', $waybill->driver()->fullName);
+        self::assertSame('Водитель при утверждении', $waybill->driver()->fullName->lastName->value);
         self::assertSame('1234567890', $waybill->driver()->licenseNumber->value());
         self::assertSame('2020-01-01', $waybill->driver()->licenseIssuedAt->format('Y-m-d'));
         self::assertSame('11223344595', $waybill->driver()->snils->value());
@@ -124,7 +125,7 @@ final class WaybillSealTest extends TestCase
 
         $vehicle->enter($this->driver('second', 'Новый водитель', 'Новая база'));
         $waybill->lock();
-        self::assertSame('Новый водитель', $waybill->driver()?->fullName);
+        self::assertSame('Новый водитель', $waybill->driver()?->fullName->lastName->value);
     }
 
     public function test_approval_rechecks_fuel_types_of_current_vehicle(): void
@@ -167,6 +168,6 @@ final class WaybillSealTest extends TestCase
 
     private function details(string $name): DriverDetails
     {
-        return new DriverDetails($name, '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595');
+        return new DriverDetails(FullName::of($name, 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595');
     }
 }

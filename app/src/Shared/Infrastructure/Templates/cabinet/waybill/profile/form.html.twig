@@ -7,34 +7,95 @@
         title: profile.id ? 'Редактирование карточки водителя' : 'Новая карточка водителя',
         back_url: path('app_cabinet_waybills_profile'),
         save_form_id: 'driver-profile-form',
-        anchors: [{id: 'driver-details', label: 'Водитель'}, {id: 'driver-route', label: 'Маршрут'}, {id: 'driver-destinations', label: 'Направления'}],
+        anchors: [{id: 'driver-details', label: 'Водитель'}, {id: 'driver-route', label: 'Базовая точка'}, {id: 'driver-destinations', label: 'Направления'}],
     } %}
         {% block sections %}
-            <form id="driver-profile-form" method="post" class="w-100" novalidate>
+            <form id="driver-profile-form" method="post" class="w-100 wb-profile-form" novalidate>
                 <input type="hidden" name="_token" value="{{ csrf_token('waybills_driver_profile') }}">
                 {% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
-                <section id="driver-details" class="p-3 mb-3 rounded-3 bg-body-tertiary fsec" data-form-scrollspy-target="section">
-                    <h6 class="fw-semibold mb-3">Водитель</h6>
-                    <div class="mb-3"><label class="form-label" for="driver-name">ФИО</label><input class="form-control" id="driver-name" name="fullName" value="{{ data.fullName|default('') }}"></div>
-                    <div class="mb-3"><label class="form-label" for="driver-license">Серия и номер водительского удостоверения</label><input class="form-control" id="driver-license" name="licenseNumber" value="{{ data.licenseNumber|default('') }}" placeholder="99 12 123456" data-controller="driver-license-mask" data-action="beforeinput->driver-license-mask#beforeInput input->driver-license-mask#format"></div>
-                    <div class="mb-3"><label class="form-label" for="driver-license-date">Дата выдачи удостоверения</label><input class="form-control" type="date" id="driver-license-date" name="licenseIssuedAt" value="{{ data.licenseIssuedAt|default('') }}"></div>
-                    <div class="mb-3"><label class="form-label" for="driver-snils">СНИЛС</label><input class="form-control" id="driver-snils" name="snils" value="{{ data.snils|default('') }}" inputmode="numeric" placeholder="000-000-000 00" data-controller="snils-mask" data-action="beforeinput->snils-mask#beforeInput input->snils-mask#format"></div>
+                <section id="driver-details" class="wb-card fsec" data-form-scrollspy-target="section">
+                    <div class="wb-sec-head">
+                        <span class="wb-sec-tile"><i class="bi bi-person-vcard" aria-hidden="true"></i></span>
+                        <h2 class="wb-sec-title">Водитель</h2>
+                    </div>
+                    <div class="row g-2 mb-2">
+                        <div class="col-12 col-md-4">
+                            <div class="wb-field"><div class="wb-field-body">
+                                <label class="wb-field-label" for="driver-last-name">Фамилия <span class="text-danger">*</span></label>
+                                <input class="wb-field-control" id="driver-last-name" name="lastName" value="{{ data.lastName|default('') }}" required maxlength="100" placeholder="Например, Иванов" pattern="[A-Za-zА-Яа-яЁё '\-]+" title="Только буквы, дефис, пробел и апостроф">
+                            </div></div>
+                        </div>
+                        <div class="col-12 col-md-4">
+                            <div class="wb-field"><div class="wb-field-body">
+                                <label class="wb-field-label" for="driver-first-name">Имя <span class="text-danger">*</span></label>
+                                <input class="wb-field-control" id="driver-first-name" name="firstName" value="{{ data.firstName|default('') }}" required maxlength="100" placeholder="Например, Иван" pattern="[A-Za-zА-Яа-яЁё '\-]+" title="Только буквы, дефис, пробел и апостроф">
+                            </div></div>
+                        </div>
+                        <div class="col-12 col-md-4">
+                            <div class="wb-field"><div class="wb-field-body">
+                                <label class="wb-field-label" for="driver-middle-name">Отчество</label>
+                                <input class="wb-field-control" id="driver-middle-name" name="middleName" value="{{ data.middleName|default('') }}" maxlength="100" placeholder="Необязательно" pattern="[A-Za-zА-Яа-яЁё '\-]+" title="Только буквы, дефис, пробел и апостроф">
+                            </div></div>
+                        </div>
+                    </div>
+                    <div class="row g-2">
+                        <div class="col-12 col-md-4">
+                            <div class="wb-field"><div class="wb-field-body">
+                                <label class="wb-field-label" for="driver-license">Водительское удостоверение</label>
+                                <input class="wb-field-control" id="driver-license" name="licenseNumber" value="{{ data.licenseNumber|default('') }}" placeholder="99 12 123456" data-controller="driver-license-mask" data-action="beforeinput->driver-license-mask#beforeInput input->driver-license-mask#format">
+                            </div></div>
+                        </div>
+                        <div class="col-6 col-md-4">
+                            <div class="wb-field"><div class="wb-field-body">
+                                <label class="wb-field-label" for="driver-license-date">Дата выдачи</label>
+                                <input class="wb-field-control" type="date" id="driver-license-date" name="licenseIssuedAt" value="{{ data.licenseIssuedAt|default('') }}">
+                            </div></div>
+                        </div>
+                        <div class="col-6 col-md-4">
+                            <div class="wb-field"><div class="wb-field-body">
+                                <label class="wb-field-label" for="driver-snils">СНИЛС</label>
+                                <input class="wb-field-control" id="driver-snils" name="snils" value="{{ data.snils|default('') }}" inputmode="numeric" placeholder="000-000-000 00" data-controller="snils-mask" data-action="beforeinput->snils-mask#beforeInput input->snils-mask#format">
+                            </div></div>
+                        </div>
+                    </div>
                 </section>
-                <section id="driver-route" class="p-3 mb-3 rounded-3 bg-body-tertiary fsec" data-form-scrollspy-target="section">
-                    <h6 class="fw-semibold mb-3">Маршрут</h6>
-                    <h3 class="h6">Базовая точка</h3>
-                    <div class="row g-3">{% include 'cabinet/waybill/location/_fields.html.twig' with {name: 'base', location: data.base, key: 'driver-base', settlementTypes: settlementTypes} %}</div>
+                <section id="driver-route" class="wb-card fsec" data-form-scrollspy-target="section">
+                    <div class="wb-sec-head">
+                        <span class="wb-sec-tile"><i class="bi bi-geo-alt" aria-hidden="true"></i></span>
+                        <h2 class="wb-sec-title">Базовая точка</h2>
+                    </div>
+                    <div class="row g-2">{% include 'cabinet/waybill/location/_fields.html.twig' with {name: 'base', location: data.base, key: 'driver-base', settlementTypes: settlementTypes, styled: true} %}</div>
                 </section>
-                <section id="driver-destinations" class="p-3 mb-3 rounded-3 bg-body-tertiary fsec" data-form-scrollspy-target="section">
-                    <h6 class="fw-semibold mb-3">Направления</h6>
+                <section id="driver-destinations" class="wb-card fsec" data-form-scrollspy-target="section">
+                    <div class="wb-sec-head">
+                        <span class="wb-sec-tile"><i class="bi bi-signpost-split" aria-hidden="true"></i></span>
+                        <h2 class="wb-sec-title">Направления</h2>
+                        <span class="wb-sec-count">{{ data.destinations|default([])|length }}</span>
+                        <button class="wb-add" type="submit" name="action" value="add" formnovalidate><i class="bi bi-plus-lg" aria-hidden="true"></i> Добавить направление</button>
+                    </div>
                     {% for key, destination in data.destinations|default([]) %}
-                        <div class="p-3 mb-2 rounded-3 bg-body">
-                            <div class="row g-3">{% include 'cabinet/waybill/location/_fields.html.twig' with {name: 'destinations[' ~ key ~ '][location]', location: destination.location, key: 'destination-' ~ key, settlementTypes: settlementTypes} %}</div>
-                            <div class="mb-3"><label class="form-label" for="distance-{{ key }}">Расстояние, км</label><input class="form-control" type="text" id="distance-{{ key }}" name="destinations[{{ key }}][distance]" value="{{ destination.distance ?? '' }}" inputmode="numeric"></div>
-                            <button class="btn btn-sm btn-outline-danger mt-2" type="submit" name="action" value="remove:{{ key }}" formnovalidate aria-label="Удалить направление" title="Удалить направление"><i class="bi bi-trash"></i></button>
+                        <div class="wb-subcard">
+                            <div class="wb-subcard-head">
+                                <span class="wb-subcard-title">Направление {{ loop.index }}</span>
+                                <button class="btn btn-sm btn-link text-danger p-1 ms-auto" type="submit" name="action" value="remove:{{ key }}" formnovalidate aria-label="Удалить направление" title="Удалить направление"><i class="bi bi-trash" aria-hidden="true"></i></button>
+                            </div>
+                            <div class="row g-2">{% include 'cabinet/waybill/location/_fields.html.twig' with {name: 'destinations[' ~ key ~ '][location]', location: destination.location, key: 'destination-' ~ key, settlementTypes: settlementTypes, styled: true} %}</div>
+                            <div class="row g-2 mt-1">
+                                <div class="col-12 col-md-4">
+                                    <div class="wb-field"><div class="wb-field-body">
+                                        <label class="wb-field-label" for="distance-{{ key }}">Расстояние, км</label>
+                                        <input class="wb-field-control" type="text" id="distance-{{ key }}" name="destinations[{{ key }}][distance]" value="{{ destination.distance ?? '' }}" inputmode="numeric">
+                                    </div></div>
+                                </div>
+                            </div>
+                        </div>
+                    {% else %}
+                        <div class="wb-empty">
+                            <i class="bi bi-signpost wb-empty-ic" aria-hidden="true"></i>
+                            <div class="wb-empty-title">Направления не добавлены</div>
+                            <div class="wb-empty-text">Добавьте частые адреса, чтобы быстрее заполнять поездки.</div>
                         </div>
                     {% endfor %}
-                    <button class="btn btn-soft-success btn-sm" type="submit" name="action" value="add" formnovalidate><i class="bi bi-plus-lg me-1"></i>Добавить направление</button>
                 </section>
             </form>
             {% include 'cabinet/waybill/location/_create_modal.html.twig' with {settlementTypes: settlementTypes} %}

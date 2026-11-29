@@ -10,6 +10,7 @@ use App\Shared\Domain\Aggregate\ValueObject\Email;
 use App\Shared\Domain\Aggregate\ValueObject\PositiveNumber;
 use App\Shared\Domain\Audit\TrackedClassRepositoryInterface;
 use App\Shared\Domain\Security\AuthUserInterface;
+use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Audit\CachedAuditPolicy;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000001;
@@ -312,7 +313,7 @@ final class WaybillUseCasesTest extends KernelTestCase
 
     private function profile(string $owner, string $destination): DriverProfile
     {
-        $profile = new DriverProfile(Uuid::v7(), $owner, new DriverDetails('Водитель', '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), new Location('База'), new Destination(new Location($destination), 15));
+        $profile = new DriverProfile(Uuid::v7(), $owner, new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), new Location('База'), new Destination(new Location($destination), 15));
         $this->profiles->add($profile);
 
         return $profile;

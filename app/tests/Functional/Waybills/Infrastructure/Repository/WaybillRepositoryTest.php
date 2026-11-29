@@ -7,6 +7,7 @@ namespace App\Tests\Functional\Waybills\Infrastructure\Repository;
 use App\Shared\Domain\Aggregate\Collection\StringCollection;
 use App\Shared\Domain\Aggregate\ValueObject\PositiveNumber;
 use App\Shared\Domain\ValueObject\DateTimeInterval;
+use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000001;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000002;
@@ -121,7 +122,7 @@ final class WaybillRepositoryTest extends KernelTestCase
         self::assertNotNull($loaded);
         self::assertEquals($sheet, $loaded);
         self::assertTrue($loaded->isLocked());
-        self::assertSame('Иванов Иван', $loaded->driver()->fullName);
+        self::assertSame('Иванов Иван', $loaded->driver()->fullName->fullString());
         self::assertSame($sheet->vehicleFuelTypes(), $loaded->vehicleFuelTypes());
         self::assertSame(12.5, $loaded->fuel()->refuelings()->total());
         self::assertCount(2, iterator_to_array($loaded->route()->logs(), false));
@@ -735,7 +736,7 @@ final class WaybillRepositoryTest extends KernelTestCase
         $this->repository->add($draft);
         $firstDriver = $vehicle->driver();
         self::assertNotNull($firstDriver);
-        $secondDriver = new DriverProfile(Uuid::v7(), 'second', new DriverDetails('Другой водитель', '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), new Location('База'));
+        $secondDriver = new DriverProfile(Uuid::v7(), 'second', new DriverDetails(FullName::of('Другой', 'водитель'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), new Location('База'));
         $vehicle->leave($firstDriver);
         $vehicle->enter($secondDriver);
         $this->em->persist($secondDriver);
@@ -930,7 +931,7 @@ final class WaybillRepositoryTest extends KernelTestCase
         $registration = sprintf('a%03dbc77', ++$this->registrationSequence);
         $base = new Location('База');
         $vehicle = new Vehicle(Uuid::v7(), 'КамАЗ', new RegistrationNumber($registration), new \DateTimeImmutable('2025-01-01'), $base, 100, BigDecimal::of(10), new PositiveNumber(32.5));
-        $driver = new DriverProfile(Uuid::v7(), 'owner-'.$number, new DriverDetails('Иванов Иван', '1234567890', new \DateTimeImmutable('2020-01-01T12:34:56.123456+03:00'), '11223344595'), $base);
+        $driver = new DriverProfile(Uuid::v7(), 'owner-'.$number, new DriverDetails(FullName::of('Иванов', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01T12:34:56.123456+03:00'), '11223344595'), $base);
         $vehicle->enter($driver);
         $this->em->persist($driver);
         $this->em->persist($vehicle);

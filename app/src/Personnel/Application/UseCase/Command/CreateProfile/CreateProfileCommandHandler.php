@@ -6,13 +6,13 @@ namespace App\Personnel\Application\UseCase\Command\CreateProfile;
 
 use App\Personnel\Application\Service\AccessControl\PersonnelAccessControl;
 use App\Personnel\Application\Service\ProfileMaker;
-use App\Personnel\Domain\Aggregate\Profile\FullName;
 use App\Personnel\Domain\Aggregate\Profile\Gender;
 use App\Personnel\Domain\Aggregate\Profile\Sizes;
 use App\Personnel\Domain\Event\ProfileSaved;
 use App\Personnel\Domain\Repository\ProfileRepositoryInterface;
 use App\Shared\Application\Command\CommandHandlerInterface;
 use App\Shared\Application\Event\EventBusInterface;
+use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Shared\Infrastructure\Exception\ForbiddenException;
 

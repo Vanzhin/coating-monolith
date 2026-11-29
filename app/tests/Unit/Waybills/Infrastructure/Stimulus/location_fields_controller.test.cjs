@@ -117,3 +117,81 @@ test('connect leaves ordinary editable location forms unchanged', () => {
     assert.equal(controller.cityTypeTarget.value, 'city');
     assert.deepEqual(controller.cityTarget.events, ['input']);
 });
+
+
+test('ordinary forms update the optional selected-location indicator only', () => {
+    const controller = locationFields({ locationId: 'selected-id', country: 'Россия' }, false);
+    controller.selectedIndicatorTarget = { hidden: true };
+    controller.hasSelectedIndicatorTarget = true;
+
+    controller.connect();
+
+    assert.equal(controller.selectedIndicatorTarget.hidden, false);
+    assert.deepEqual(controller.countryTarget.events, []);
+
+    controller.locationIdTarget.value = '';
+    controller.refresh();
+    assert.equal(controller.selectedIndicatorTarget.hidden, true);
+
+    controller.addCreated({ id: 'created-id', country: 'Россия' });
+    assert.equal(controller.selectedIndicatorTarget.hidden, false);
+});
+
+
+test('manual address editing clears the stale catalog selection', () => {
+    const controller = locationFields({ locationId: 'base-id', country: 'Россия', city: 'База', title: 'Россия, База' }, false);
+    controller.selectedIndicatorTarget = { hidden: false };
+    controller.hasSelectedIndicatorTarget = true;
+    controller.cityTarget.value = 'Новый адрес';
+
+    controller.refresh({ type: 'input', target: controller.cityTarget });
+
+    assert.equal(controller.locationIdTarget.value, '');
+    assert.equal(controller.searchInputTarget.value, '');
+    assert.equal(controller.cityTarget.value, 'Новый адрес');
+    assert.deepEqual(controller.locationIdTarget.events, ['change']);
+    assert.equal(controller.selectedIndicatorTarget.hidden, true);
+
+    controller.cityTypeTarget.value = 'village';
+    controller.locationIdTarget.value = 'reselected-id';
+    controller.refresh({ type: 'change', target: controller.cityTypeTarget });
+    assert.equal(controller.locationIdTarget.value, '');
+});
+
+test('programmatic catalog selection keeps its id and visible title', () => {
+    const controller = locationFields({ locationId: 'selected-id', title: 'Россия, Выбранная' }, false);
+    for (const field of fields) {
+        const target = controller[`${field}Target`];
+        target.dispatchEvent = (event) => {
+            target.events.push(event.type);
+            controller.refresh({ type: event.type, target });
+        };
+    }
+
+    controller.select({ detail: { id: 'selected-id', country: 'Россия', city: 'Выбранная', cityType: 'city' } });
+
+    assert.equal(controller.locationIdTarget.value, 'selected-id');
+    assert.equal(controller.searchInputTarget.value, 'Россия, Выбранная');
+    assert.equal(controller.cityTarget.value, 'Выбранная');
+    assert.deepEqual(controller.locationIdTarget.events, []);
+});
+
+test('card collapses native manual details on connect, closes after selection and opens after clear', () => {
+    const controller = locationFields({ locationId: 'selected-id', country: 'Россия', city: 'Москва' });
+    controller.manualDetailsTarget = { open: true };
+    controller.hasManualDetailsTarget = true;
+
+    controller.connect();
+    assert.equal(controller.manualDetailsTarget.open, false);
+    assert.equal(LocationFieldsController.targets.includes('manualDetails'), true);
+    assert.equal(LocationFieldsController.targets.includes('manualButton'), false);
+    assert.equal(LocationFieldsController.targets.includes('fieldsPanel'), false);
+
+    controller.manualDetailsTarget.open = true;
+    controller.select({ detail: { country: 'Россия', city: 'Мытищи' } });
+    assert.equal(controller.manualDetailsTarget.open, false);
+
+    controller.clear();
+    assert.equal(controller.manualDetailsTarget.open, true);
+    assert.equal(controller.cityTarget.value, '');
+});

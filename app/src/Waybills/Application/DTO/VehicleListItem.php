@@ -14,6 +14,7 @@ final readonly class VehicleListItem
         public array $fuelTypes,
         public int $odometer,
         public string $fuelRemaining,
+        public ?string $driverName,
         public bool $occupied,
         public bool $canLeave,
     ) {

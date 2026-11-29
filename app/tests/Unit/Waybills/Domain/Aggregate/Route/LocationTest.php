@@ -137,6 +137,29 @@ final class LocationTest extends TestCase
         self::assertNull((new Location('Россия', 'Москва', 'Лесная', '1'))->withCoordinatesFromUnchangedAddress($original)->latitude);
     }
 
+    public function test_reconciles_catalog_identity_with_the_actual_address(): void
+    {
+        $id = Uuid::v7();
+        $catalog = new Location('Россия', 'База', latitude: 56.8, longitude: 60.6, id: $id);
+        $unchanged = new Location('Россия', 'База', id: $id);
+        $changed = new Location('Россия', 'Другой адрес', 'Новая', '2', 'Получатель', 56.8, 60.6, $id);
+
+        $restored = $unchanged->reconcileWithCatalog($catalog);
+        $manual = $changed->reconcileWithCatalog($catalog);
+
+        self::assertSame((string) $id, (string) $restored->id);
+        self::assertSame(56.8, $restored->latitude);
+        self::assertSame(60.6, $restored->longitude);
+        self::assertNull($manual->id);
+        self::assertNull($manual->latitude);
+        self::assertNull($manual->longitude);
+        self::assertSame('Другой адрес', $manual->city?->name);
+        self::assertSame('Новая', $manual->street);
+        self::assertSame('2', $manual->house);
+        self::assertSame('Получатель', $manual->enterprise);
+        self::assertFalse($manual->samePlace($catalog));
+    }
+
     public function test_preserves_explicit_coordinates_and_supports_old_snapshots_without_ids(): void
     {
         $original = new Location('Россия', 'Москва', latitude: 55.7, longitude: 37.6);

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Tests\Functional\Personnel\Domain\Aggregate\Profile;
 
-use App\Personnel\Domain\Aggregate\Profile\FullName;
 use App\Personnel\Domain\Aggregate\Profile\Gender;
 use App\Personnel\Domain\Aggregate\Profile\Profile;
 use App\Personnel\Domain\Aggregate\Profile\Sizes;
@@ -13,6 +12,7 @@ use App\Personnel\Domain\Repository\ProfileRepositoryInterface;
 use App\Personnel\Domain\ValueObject\Reference;
 use App\Shared\Domain\Aggregate\Collection\StringCollection;
 use App\Shared\Domain\Service\UuidService;
+use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Exception\AppException;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;

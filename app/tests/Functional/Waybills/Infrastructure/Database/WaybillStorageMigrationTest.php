@@ -17,11 +17,13 @@ use App\Shared\Infrastructure\Database\Migrations\Version20261121000009;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000010;
 use App\Shared\Infrastructure\Database\Migrations\Version20261122000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261122000001;
+use App\Shared\Infrastructure\Database\Migrations\Version20261129000000;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
 use Doctrine\Migrations\Exception\IrreversibleMigration;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Uid\Uuid;
@@ -291,6 +293,79 @@ final class WaybillStorageMigrationTest extends KernelTestCase
 
         $this->apply(Version20261122000001::class);
         self::assertSame(2, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM pg_temp.waybills_location'));
+    }
+
+    public function test_full_name_migration_converts_profile_and_approved_snapshot_and_is_idempotent(): void
+    {
+        $this->applyStorageBeforeFullNameMigration();
+        $profileId = (string) Uuid::v7();
+        $waybillId = (string) Uuid::v7();
+        $this->connection->executeStatement(
+            'INSERT INTO waybills_driver_profile (id, owner_id, driver_details, route_settings) VALUES (?, ?, ?, ?)',
+            [$profileId, 'full-name-owner', $this->legacyDriverDetails('Иванов Иван Иванович'), '{}'],
+        );
+        $this->connection->executeStatement(<<<'SQL'
+            INSERT INTO waybills_waybill (id, vehicle_id, number, period_from, period_to, locked, route_present, odometer_start, odometer_end, fuel_start, fuel, approved_driver, approved_base, approved_vehicle_model, approved_registration_number)
+            VALUES (?, ?, 1, '2026-01-01T00:00:00.000000+00:00|UTC', '2026-01-31T00:00:00.000000+00:00|UTC', true, true, 0, 0, 0,
+                '{"initial":0,"remaining":0,"type":"АИ-95","refuelings":null}', ?, '{}', 'Модель', 'a123bc77')
+            SQL, [$waybillId, $this->vehicleId, $this->legacyDriverDetails('Петров Пётр')]);
+
+        $this->apply(Version20261129000000::class);
+
+        $profileName = json_decode((string) $this->connection->fetchOne("SELECT driver_details->'fullName' FROM waybills_driver_profile WHERE id = ?", [$profileId]), true, flags: JSON_THROW_ON_ERROR);
+        $approvedName = json_decode((string) $this->connection->fetchOne("SELECT approved_driver->'fullName' FROM waybills_waybill WHERE id = ?", [$waybillId]), true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame(['lastName' => 'Иванов', 'firstName' => 'Иван', 'middleName' => 'Иванович'], $profileName);
+        self::assertSame(['lastName' => 'Петров', 'firstName' => 'Пётр', 'middleName' => null], $approvedName);
+
+        $this->apply(Version20261129000000::class);
+
+        self::assertSame($profileName, json_decode((string) $this->connection->fetchOne("SELECT driver_details->'fullName' FROM waybills_driver_profile WHERE id = ?", [$profileId]), true, flags: JSON_THROW_ON_ERROR));
+        self::assertSame($approvedName, json_decode((string) $this->connection->fetchOne("SELECT approved_driver->'fullName' FROM waybills_waybill WHERE id = ?", [$waybillId]), true, flags: JSON_THROW_ON_ERROR));
+    }
+
+    #[DataProvider('ambiguousLegacyNames')]
+    public function test_full_name_migration_rejects_ambiguous_legacy_value_without_changing_it(string $legacyName): void
+    {
+        $this->applyStorageBeforeFullNameMigration();
+        $profileId = (string) Uuid::v7();
+        $this->connection->executeStatement(
+            'INSERT INTO waybills_driver_profile (id, owner_id, driver_details, route_settings) VALUES (?, ?, ?, ?)',
+            [$profileId, 'full-name-owner', $this->legacyDriverDetails($legacyName), '{}'],
+        );
+
+        try {
+            $this->apply(Version20261129000000::class);
+            self::fail('Неоднозначное ФИО должно остановить миграцию.');
+        } catch (\RuntimeException $exception) {
+            self::assertStringContainsString($profileId, $exception->getMessage());
+            self::assertStringContainsString('waybills_driver_profile', $exception->getMessage());
+        }
+
+        self::assertSame($legacyName, $this->connection->fetchOne("SELECT driver_details->>'fullName' FROM waybills_driver_profile WHERE id = ?", [$profileId]));
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function ambiguousLegacyNames(): iterable
+    {
+        yield 'без имени' => ['Водитель'];
+        yield 'более трёх частей' => ['Иванов Иван Иванович Лишний'];
+    }
+
+    private function applyStorageBeforeFullNameMigration(): void
+    {
+        foreach ([Version20261121000007::class, Version20261121000008::class, Version20261121000009::class, Version20261121000010::class] as $migrationClass) {
+            $this->apply($migrationClass);
+        }
+    }
+
+    private function legacyDriverDetails(string $fullName): string
+    {
+        return json_encode([
+            'fullName' => $fullName,
+            'licenseNumber' => '1234567890',
+            'licenseIssuedAt' => '2020-01-01T00:00:00.000000+00:00|UTC',
+            'snils' => '11223344595',
+        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
     }
 
     private function hasColumn(string $table, string $column): bool

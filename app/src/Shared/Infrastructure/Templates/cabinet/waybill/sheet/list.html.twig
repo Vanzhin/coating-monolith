@@ -14,12 +14,13 @@
     {% endset %}
 
     <div class="p-2 p-md-3 wb-page">
-        <div class="d-flex align-items-center gap-2 mb-3">
+        <div class="d-flex align-items-center gap-2 mb-3 p-3 rounded-3 bg-body-tertiary">
             <h1 class="fs-5 fw-bold mb-0">Путевые листы</h1>
             <a href="{{ path('app_cabinet_waybill_sheet_new') }}" class="btn btn-primary ms-auto d-inline-flex align-items-center gap-2"><i class="bi bi-plus-lg"></i> Новый лист</a>
         </div>
 
-        <form class="wb-filters mb-3" method="get" action="{{ path('app_cabinet_waybill_sheet_list') }}">
+        <div class="mb-3 p-3 rounded-3 bg-body-tertiary">
+        <form class="wb-filters" method="get" action="{{ path('app_cabinet_waybill_sheet_list') }}">
             <input type="hidden" name="status" value="{{ status }}">
             <div class="wb-field wb-filter-field">
                 <div class="wb-field-body">
@@ -61,7 +62,9 @@
                 <a href="{{ path('app_cabinet_waybill_sheet_list', filterQuery|merge({status: 'done', page: 1})) }}" class="wb-tab{{ status == 'done' ? ' is-active' }}" role="tab" aria-selected="{{ status == 'done' ? 'true' : 'false' }}">Готовые</a>
             </div>
         </form>
+        </div>
 
+        <div>
         {% if items is empty %}
             <div class="wb-empty wb-empty--lg">
                 <i class="bi bi-file-earmark-plus wb-empty-ic" aria-hidden="true"></i>
@@ -80,7 +83,10 @@
                         <span class="wb-sheet-tile"><i class="bi bi-file-earmark-spreadsheet"></i></span>
                         <span class="wb-sheet-info">
                             <span class="wb-sheet-name d-block">Путевой лист №{{ item.getNumber() }}</span>
-                            <span class="wb-sheet-meta">{{ item.vehicleModel() }} — {{ item.vehicleRegistrationNumber().formatted() }}</span>
+                            <span class="wb-sheet-meta d-flex align-items-center gap-2 flex-wrap">
+                                <span>{{ item.vehicleModel() }}</span>
+                                {% include 'cabinet/waybill/_plate.html.twig' with {number: item.vehicleRegistrationNumber().value()} only %}
+                            </span>
                         </span>
                         <span class="wb-sheet-stat">
                             <span class="wb-sheet-k d-block">ПЕРИОД</span>
@@ -97,5 +103,6 @@
             </div>
         {% endif %}
         {{ pagination }}
+        </div>
     </div>
 {% endblock %}

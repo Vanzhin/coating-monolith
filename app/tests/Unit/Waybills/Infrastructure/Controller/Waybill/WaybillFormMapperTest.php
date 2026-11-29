@@ -6,6 +6,7 @@ namespace App\Tests\Unit\Waybills\Infrastructure\Controller\Waybill;
 
 use App\Shared\Domain\Aggregate\ValueObject\PositiveNumber;
 use App\Shared\Domain\ValueObject\DateTimeInterval;
+use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Waybills\Application\DTO\VehicleDTO;
 use App\Waybills\Application\Service\WaybillRouteBuilder;
@@ -43,6 +44,9 @@ final class WaybillFormMapperTest extends TestCase
 
         self::assertSame('42150', $input['initialOdometer']);
         self::assertSame('', $input['odometerEnd']);
+        self::assertSame('Модель', $input['vehicleModel']);
+        self::assertSame('A123BC77', $input['vehicleRegistrationNumber']);
+        self::assertArrayNotHasKey('vehicleLabel', $input);
     }
 
     public function test_blank_trip_has_no_destination_on_create_and_edit(): void
@@ -65,8 +69,12 @@ final class WaybillFormMapperTest extends TestCase
         $trip = new RouteLog(Uuid::v7(), $waybill->vehicle(), null, $date, new Destination(new Location('Россия', 'Москва'), 5, 'Склад'), RouteLogOrigin::Manual);
         $waybill->setTrips($trip);
         $mapper = new WaybillFormMapper(new LocationFormMapper());
+        $input = $mapper->input($waybill, 1);
+        self::assertSame('Модель', $input['vehicleModel']);
+        self::assertSame('a123bc77', $input['vehicleRegistrationNumber']);
+        self::assertArrayNotHasKey('vehicleLabel', $input);
 
-        $command = $mapper->updateCommand($waybill, $mapper->input($waybill, 1));
+        $command = $mapper->updateCommand($waybill, $input);
 
         self::assertSame('2026-01-01 00:00:00.000000', $command->period->from()->format('Y-m-d H:i:s.u'));
         self::assertSame('2026-01-31 23:59:59.999999', $command->period->to()->format('Y-m-d H:i:s.u'));
@@ -346,7 +354,7 @@ final class WaybillFormMapperTest extends TestCase
     {
         $base = new Location('Россия', 'База');
         $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), $base, 100, BigDecimal::of('30.00000000000000000001'));
-        $vehicle->enter(new DriverProfile(Uuid::v7(), 'owner', new DriverDetails('Водитель', '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), $base));
+        $vehicle->enter(new DriverProfile(Uuid::v7(), 'owner', new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), $base));
         $from = new \DateTimeImmutable('2026-01-01 08:00:00.987654', new \DateTimeZone('Europe/Berlin'));
         $to = new \DateTimeImmutable('2026-01-31 18:00:00.123456', new \DateTimeZone('Europe/Berlin'));
 

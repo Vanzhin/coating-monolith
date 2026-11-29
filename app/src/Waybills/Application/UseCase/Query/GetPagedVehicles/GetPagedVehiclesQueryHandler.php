@@ -39,6 +39,7 @@ final readonly class GetPagedVehiclesQueryHandler implements QueryHandlerInterfa
             array_map(static fn (FuelType $fuelType): string => $fuelType->value, $vehicle->getFuelTypes()),
             $vehicle->currentOdometer(),
             (string) $vehicle->fuelRemaining(),
+            $vehicle->driver()?->getDriverDetails()->fullName->fullString(),
             null !== $vehicle->driver(),
             $this->access->canLeave($vehicle),
         ), $result->items), $result->total);

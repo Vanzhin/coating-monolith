@@ -146,7 +146,7 @@ final readonly class LocationCatalog
             }
             $location = $this->findAccessibleLocation($address->id);
 
-            return $this->withTripLocation($trip, $address->withCoordinatesFromUnchangedAddress($location->snapshot()));
+            return $this->withTripLocation($trip, $address->reconcileWithCatalog($location->snapshot()));
         }, $trips);
     }
 

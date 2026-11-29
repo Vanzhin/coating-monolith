@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Waybills\Infrastructure\Database\DBAL;
 
+use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Database\DBAL\ExactDateTimeType;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use Doctrine\DBAL\Platforms\AbstractPlatform;
@@ -18,7 +19,7 @@ final class DriverDetailsType extends JsonType
             return null;
         }
         if (!is_array($data) || !isset($data['fullName'], $data['licenseNumber'], $data['licenseIssuedAt'], $data['snils'])
-            || !is_string($data['fullName']) || !is_string($data['licenseNumber']) || !is_string($data['licenseIssuedAt']) || !is_string($data['snils'])) {
+            || !is_array($data['fullName']) || !is_string($data['licenseNumber']) || !is_string($data['licenseIssuedAt']) || !is_string($data['snils'])) {
             throw new \UnexpectedValueException('Invalid driver details.');
         }
 
@@ -32,7 +33,7 @@ final class DriverDetailsType extends JsonType
             }
         }
 
-        return new DriverDetails($data['fullName'], $data['licenseNumber'], $issuedAt, $data['snils']);
+        return new DriverDetails(FullName::fromArray($data['fullName']), $data['licenseNumber'], $issuedAt, $data['snils']);
     }
 
     public function convertToDatabaseValue($value, AbstractPlatform $platform): ?string
@@ -45,7 +46,7 @@ final class DriverDetailsType extends JsonType
         }
 
         return parent::convertToDatabaseValue([
-            'fullName' => $value->fullName,
+            'fullName' => $value->fullName->jsonSerialize(),
             'licenseNumber' => $value->licenseNumber->value(),
             'licenseIssuedAt' => ExactDateTimeType::format($value->licenseIssuedAt),
             'snils' => $value->snils->value(),

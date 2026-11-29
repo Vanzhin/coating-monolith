@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Waybills\Infrastructure\Database\DBAL;
 
+use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\Route\Destination;
@@ -20,15 +21,17 @@ final class DriverProfileTypesTest extends TestCase
     {
         $type = new DriverDetailsType();
         $platform = new PostgreSQLPlatform();
-        $details = new DriverDetails('Водитель', '77 аа 123456', new \DateTimeImmutable('2020-01-01'), '112-233-445 95');
+        $details = new DriverDetails(FullName::of('Водитель', 'Иван'), '77 аа 123456', new \DateTimeImmutable('2020-01-01'), '112-233-445 95');
 
         $stored = json_decode((string) $type->convertToDatabaseValue($details, $platform), true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame(['lastName' => 'Водитель', 'firstName' => 'Иван', 'middleName' => null], $stored['fullName']);
         self::assertSame('77AA123456', $stored['licenseNumber']);
         self::assertSame('11223344595', $stored['snils']);
         $stored['snils'] = '112-233-445 95';
         $stored['licenseNumber'] = '77 АА 123456';
         $restored = $type->convertToPHPValue(json_encode($stored, JSON_THROW_ON_ERROR), $platform);
         self::assertNotNull($restored);
+        self::assertSame('Водитель Иван', $restored->fullName->fullString());
         self::assertSame('77AA123456', $restored->licenseNumber->value());
         self::assertSame('11223344595', $restored->snils->value());
         self::assertSame('112-233-445 95', $restored->snils->formatted());
@@ -37,20 +40,20 @@ final class DriverProfileTypesTest extends TestCase
     public function test_details_are_validated_on_hydration(): void
     {
         $this->expectException(AppException::class);
-        (new DriverDetailsType())->convertToPHPValue('{"fullName":" ","licenseNumber":"123","licenseIssuedAt":"2020-01-01T00:00:00.000000+00:00","snils":"123"}', new PostgreSQLPlatform());
+        (new DriverDetailsType())->convertToPHPValue('{"fullName":{"lastName":"","firstName":"Иван","middleName":null},"licenseNumber":"123","licenseIssuedAt":"2020-01-01T00:00:00.000000+00:00","snils":"123"}', new PostgreSQLPlatform());
     }
 
     public function test_invalid_existing_license_is_rejected_on_hydration(): void
     {
         $this->expectException(AppException::class);
         $this->expectExceptionMessage('водительского удостоверения');
-        (new DriverDetailsType())->convertToPHPValue('{"fullName":"Водитель","licenseNumber":"1234","licenseIssuedAt":"2020-01-01T00:00:00.000000+00:00","snils":"11223344595"}', new PostgreSQLPlatform());
+        (new DriverDetailsType())->convertToPHPValue('{"fullName":{"lastName":"Водитель","firstName":"Иван","middleName":null},"licenseNumber":"1234","licenseIssuedAt":"2020-01-01T00:00:00.000000+00:00","snils":"11223344595"}', new PostgreSQLPlatform());
     }
 
     public function test_invalid_license_date_is_rejected(): void
     {
         $this->expectException(\UnexpectedValueException::class);
-        (new DriverDetailsType())->convertToPHPValue('{"fullName":"Водитель","licenseNumber":"123","licenseIssuedAt":"","snils":"123"}', new PostgreSQLPlatform());
+        (new DriverDetailsType())->convertToPHPValue('{"fullName":{"lastName":"Водитель","firstName":"Иван","middleName":null},"licenseNumber":"123","licenseIssuedAt":"","snils":"123"}', new PostgreSQLPlatform());
     }
 
     public function test_driver_license_date_preserves_named_timezone_and_microseconds(): void
@@ -58,7 +61,7 @@ final class DriverProfileTypesTest extends TestCase
         $type = new DriverDetailsType();
         $platform = new PostgreSQLPlatform();
         $date = new \DateTimeImmutable('2020-07-01 12:30:45.123456', new \DateTimeZone('Europe/Berlin'));
-        $details = new DriverDetails('Водитель', '1234567890', $date, '11223344595');
+        $details = new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', $date, '11223344595');
 
         $restored = $type->convertToPHPValue($type->convertToDatabaseValue($details, $platform), $platform);
         self::assertNotNull($restored);
@@ -68,7 +71,7 @@ final class DriverProfileTypesTest extends TestCase
 
     public function test_legacy_driver_license_date_remains_readable(): void
     {
-        $json = '{"fullName":"Водитель","licenseNumber":"1234567890","licenseIssuedAt":"2020-01-01T12:30:45.123456+03:00","snils":"11223344595"}';
+        $json = '{"fullName":{"lastName":"Водитель","firstName":"Иван","middleName":null},"licenseNumber":"1234567890","licenseIssuedAt":"2020-01-01T12:30:45.123456+03:00","snils":"11223344595"}';
         $restored = (new DriverDetailsType())->convertToPHPValue($json, new PostgreSQLPlatform());
 
         self::assertNotNull($restored);

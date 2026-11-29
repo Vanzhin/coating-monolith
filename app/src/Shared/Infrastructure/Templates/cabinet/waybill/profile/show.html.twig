@@ -3,37 +3,59 @@
 {% block title %}{{ parent() }} | Карточка водителя{% endblock %}
 
 {% block content %}
-    <div class="p-2 p-md-3">
-        <div class="d-flex align-items-center justify-content-between mb-3 p-3 rounded-3 bg-body-tertiary">
-            <h2 class="text-body-emphasis mb-0">Карточка водителя</h2>
+    <div class="p-2 p-md-3 wb-page">
+        <div class="d-flex align-items-center gap-2 mb-3">
+            <h1 class="fs-5 fw-bold mb-0">Карточка водителя</h1>
             {% if profile.id %}
-                <a class="btn btn-outline-secondary" href="{{ path('app_cabinet_waybills_profile_edit') }}"><i class="bi bi-pencil me-2"></i>Редактировать</a>
+                <a class="btn btn-outline-secondary ms-auto d-inline-flex align-items-center gap-2" href="{{ path('app_cabinet_waybills_profile_edit') }}"><i class="bi bi-pen" aria-hidden="true"></i> Редактировать</a>
             {% endif %}
         </div>
         {% if profile.id %}
-            <div class="p-3 rounded-3 bg-body-tertiary">
-                <div class="pv-sec">Водитель</div>
-                <div class="kv-grid">
-                    <div class="kvi"><span class="k">ФИО</span><span class="v">{{ profile.driverDetails.fullName }}</span></div>
-                    <div class="kvi"><span class="k">Водительское удостоверение</span><span class="v">{{ profile.driverDetails.licenseNumber.formatted() }}</span></div>
-                    <div class="kvi"><span class="k">Дата выдачи</span><span class="v">{{ profile.driverDetails.licenseIssuedAt|date('d.m.Y') }}</span></div>
-                    <div class="kvi"><span class="k">СНИЛС</span><span class="v">{{ profile.driverDetails.snils.formatted() }}</span></div>
-                </div>
-                <div class="pv-sec">Базовая точка</div>
-                <div class="kv-grid"><div class="kvi"><span class="v">{{ profile.routeSettings.base.toString() }}</span></div></div>
-                <div class="pv-sec">Направления</div>
-                <div class="kv-grid">
+            <div class="wb-card">
+                <section class="wb-view-sec">
+                    <div class="wb-sec-head">
+                        <span class="wb-sheet-tile"><i class="bi bi-person-vcard" aria-hidden="true"></i></span>
+                        <h2 class="wb-sec-title">Водитель</h2>
+                    </div>
+                    <div class="wb-kv-grid">
+                        <div><div class="wb-meta-k">ФИО</div><div class="wb-meta-v">{{ profile.driverDetails.fullName.fullString() }}</div></div>
+                        <div><div class="wb-meta-k">ВОДИТЕЛЬСКОЕ УДОСТОВЕРЕНИЕ</div><div class="wb-meta-v">{{ profile.driverDetails.licenseNumber.formatted() }}</div></div>
+                        <div><div class="wb-meta-k">ДАТА ВЫДАЧИ</div><div class="wb-meta-v">{{ profile.driverDetails.licenseIssuedAt|date('d.m.Y') }}</div></div>
+                        <div><div class="wb-meta-k">СНИЛС</div><div class="wb-meta-v">{{ profile.driverDetails.snils.formatted() }}</div></div>
+                    </div>
+                </section>
+                <section class="wb-view-sec">
+                    <div class="wb-sec-head">
+                        <span class="wb-sheet-tile"><i class="bi bi-geo-alt" aria-hidden="true"></i></span>
+                        <h2 class="wb-sec-title">Базовая точка</h2>
+                    </div>
+                    <div class="wb-meta-v">{{ profile.routeSettings.base.toString() }}</div>
+                </section>
+                <section class="wb-view-sec">
+                    <div class="wb-sec-head">
+                        <span class="wb-sheet-tile"><i class="bi bi-signpost-split" aria-hidden="true"></i></span>
+                        <h2 class="wb-sec-title">Направления</h2>
+                        <span class="wb-sec-count">{{ profile.routeSettings.destinations|length }}</span>
+                    </div>
                     {% for destination in profile.routeSettings.destinations %}
-                        <div class="kvi"><span class="k">{{ destination.location.toString() }}{% if destination.enterprise is not null %} — {{ destination.enterprise }}{% endif %}</span><span class="v">{{ destination.distance }}<span class="u">км</span></span></div>
+                        <div class="wb-dir">
+                            <div class="wb-dir-info">
+                                <div class="wb-dir-addr">{{ destination.location.toString() }}</div>
+                                {% if destination.enterprise is not null %}<div class="wb-dir-ent">{{ destination.enterprise }}</div>{% endif %}
+                            </div>
+                            <div class="wb-dir-dist">{{ destination.distance }} км</div>
+                        </div>
                     {% else %}
                         <div class="text-body-secondary">Нет направлений</div>
                     {% endfor %}
-                </div>
+                </section>
             </div>
         {% else %}
-            <div class="p-3 rounded-3 bg-body-tertiary">
-                <p>Карточка водителя ещё не создана.</p>
-                <a class="btn btn-primary" href="{{ path('app_cabinet_waybills_profile_edit') }}">Создать карточку</a>
+            <div class="wb-empty wb-empty--lg">
+                <i class="bi bi-person-vcard wb-empty-ic" aria-hidden="true"></i>
+                <div class="wb-empty-title">Карточка водителя ещё не создана.</div>
+                <div class="wb-empty-text">Укажите данные водителя, базовую точку и направления.</div>
+                <a class="btn btn-primary mt-2" href="{{ path('app_cabinet_waybills_profile_edit') }}">Создать карточку</a>
             </div>
         {% endif %}
     </div>

@@ -83,6 +83,15 @@ final readonly class Location implements \JsonSerializable
         return new self($this->country, $this->city, $this->street, $this->house, $this->enterprise, $original->latitude, $original->longitude, $this->id);
     }
 
+    public function reconcileWithCatalog(self $catalog): self
+    {
+        if (!$this->equals($catalog)) {
+            return new self($this->country, $this->city, $this->street, $this->house, $this->enterprise);
+        }
+
+        return $this->withCoordinatesFromUnchangedAddress($catalog);
+    }
+
     public function hasSameIdentity(self $other): bool
     {
         return null === $this->id ? null === $other->id : $this->id->equals($other->id);

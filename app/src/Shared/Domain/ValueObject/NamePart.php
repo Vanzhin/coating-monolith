@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace App\Personnel\Domain\Aggregate\Profile;
+namespace App\Shared\Domain\ValueObject;
 
 use App\Shared\Infrastructure\Exception\AppException;
 

@@ -51,8 +51,14 @@ let fetchImplementation = async () => { throw new Error('Unexpected fetch'); };
 const source = fs.readFileSync(path.resolve(__dirname, '../../../../../assets/controllers/typeahead_controller.js'), 'utf8')
     .replace("import { Controller } from '@hotwired/stimulus';", 'class Controller {}')
     .replace('export default class extends Controller', 'class TypeaheadController extends Controller');
+class TestCustomEvent extends Event {
+    constructor(type, options = {}) {
+        super(type, options);
+        this.detail = options.detail;
+    }
+}
 const TypeaheadController = vm.runInNewContext(`${source}\nTypeaheadController;`, {
-    document, window, URL, Event, setTimeout, clearTimeout,
+    document, window, URL, Event, CustomEvent: TestCustomEvent, setTimeout, clearTimeout,
     fetch: (...args) => fetchImplementation(...args),
 });
 
@@ -95,6 +101,96 @@ test('nested location title keeps the UUID intact in real PHP POST parsing', () 
     assert.equal(parsed.trips[0].locationId, id);
     assert.equal(parsed.trips[0].locationTitle, title);
     assert.equal(parsed.trips[0].locationIdTitle, undefined);
+});
+
+test('switching locations submits one new id and a separate title through FormData and PHP', () => {
+    const previousId = '018f2f1c-0e7a-7d4a-9d2a-9a7b3d9c8b10';
+    const selectedId = '018f2f1c-0e7a-7d4a-9d2a-9a7b3d9c8b11';
+    const cases = [
+        { name: 'base[id]', titleName: 'base[title]', read: (parsed) => parsed.base },
+        { name: 'destinations[0][location][id]', titleName: 'destinations[0][location][title]', read: (parsed) => parsed.destinations[0].location },
+        { name: 'initialLocationId', titleName: 'initialLocationTitle', read: (parsed) => parsed },
+    ];
+
+    for (const testCase of cases) {
+        const controller = connectedTypeahead(testCase.name, previousId, 'Прежний адрес');
+        controller._choose({ id: previousId, title: 'Прежний адрес' });
+        controller._choose({ id: selectedId, title: 'Новый адрес' });
+
+        const body = new FormData();
+        for (const control of controller.element.parentElement.children) {
+            if (control.name) body.append(control.name, control.value);
+        }
+        const submittedIds = Array.from(body.entries()).filter(([name]) => name === testCase.name);
+        assert.deepEqual(submittedIds, [[testCase.name, selectedId]]);
+        assert.equal(controller._hiddenTitle.name, testCase.titleName);
+
+        const parsed = JSON.parse(execFileSync('php', [
+            '-r',
+            'parse_str($argv[1], $input); echo json_encode($input, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);',
+            new URLSearchParams(body).toString(),
+        ], { encoding: 'utf8' }));
+        assert.equal(testCase.read(parsed).id ?? testCase.read(parsed).initialLocationId, selectedId);
+        assert.equal(testCase.read(parsed).title ?? testCase.read(parsed).initialLocationTitle, 'Новый адрес');
+        controller.disconnect();
+    }
+});
+
+test('real Chromium FormData submits only the newly selected nested id', { skip: process.env.CHROME_BIN ? false : 'Set CHROME_BIN to run the browser check' }, () => {
+    const directory = fs.mkdtempSync(path.resolve('var/typeahead-browser-'));
+    try {
+        const previousId = '018f2f1c-0e7a-7d4a-9d2a-9a7b3d9c8b10';
+        const selectedId = '018f2f1c-0e7a-7d4a-9d2a-9a7b3d9c8b11';
+        const html = `<!doctype html><html><body><form id="form"></form><script>
+            ${source}
+            const results = [];
+            for (const name of ['base[id]', 'destinations[0][location][id]', 'initialLocationId']) {
+                const form = document.getElementById('form');
+                const wrapper = document.createElement('div');
+                const search = document.createElement('input');
+                const hidden = document.createElement('input');
+                hidden.type = 'hidden';
+                hidden.name = name;
+                wrapper.append(search, hidden);
+                form.appendChild(wrapper);
+                const controller = new TypeaheadController();
+                Object.assign(controller, {
+                    element: search, hiddenNameValue: name, existingValue: {}, parentFieldValue: '',
+                    endpointValue: '/suggest', mainFieldValue: 'title', auxFieldsValue: [],
+                    allowCreateValue: false, minLengthValue: 1,
+                });
+                controller.connect();
+                controller._choose({ id: '${previousId}', title: 'Прежний адрес' });
+                controller._choose({ id: '${selectedId}', title: 'Новый адрес' });
+                const body = new FormData(form);
+                results.push({ name, titleName: controller._hiddenTitle.name, entries: Array.from(body.entries()), query: new URLSearchParams(body).toString() });
+                controller.disconnect();
+                form.replaceChildren();
+            }
+            const result = document.createElement('pre');
+            result.id = 'result';
+            result.textContent = JSON.stringify(results);
+            document.body.appendChild(result);
+        </script></body></html>`;
+        const file = path.join(directory, 'check.html');
+        fs.writeFileSync(file, html);
+        const output = execFileSync(process.env.CHROME_BIN, [
+            '--headless=new', '--disable-gpu', '--no-sandbox', '--no-first-run', '--disable-background-networking',
+            `--user-data-dir=${path.join(directory, 'profile')}`, '--dump-dom', `file://${file}`,
+        ], { encoding: 'utf8', timeout: 30000 });
+        const match = output.match(/<pre id="result">([^<]+)<\/pre>/);
+        assert.ok(match, output);
+        const results = JSON.parse(match[1]);
+        for (const result of results) {
+            assert.deepEqual(result.entries.filter(([name]) => name === result.name), [[result.name, selectedId]]);
+            const parsed = JSON.parse(execFileSync('php', [
+                '-r', 'parse_str($argv[1], $input); echo json_encode($input, JSON_THROW_ON_ERROR);', result.query,
+            ], { encoding: 'utf8' }));
+            assert.equal(JSON.stringify(parsed).includes(selectedId), true);
+        }
+    } finally {
+        fs.rmSync(directory, { recursive: true, force: true });
+    }
 });
 
 test('flat and list companion names keep their established PHP-safe shape', () => {
