@@ -23,6 +23,7 @@ use App\Waybills\Domain\Aggregate\Vehicle\FuelType;
 use App\Waybills\Domain\Aggregate\Vehicle\RefuelingOperations;
 use App\Waybills\Domain\Aggregate\Vehicle\RegistrationNumber;
 use App\Waybills\Domain\Aggregate\Vehicle\Vehicle;
+use App\Waybills\Domain\Aggregate\Vehicle\VehicleType;
 use App\Waybills\Domain\Aggregate\Waybill\Fuel\Fuel;
 use App\Waybills\Domain\Aggregate\Waybill\Fuel\Refuelings;
 use App\Waybills\Domain\Aggregate\Waybill\Waybill;
@@ -36,6 +37,7 @@ final class WaybillRenderDataProjectorTest extends TestCase
     public function test_full_waybill_projects_identity_exact_fuel_and_route_rows(): void
     {
         $vehicle = $this->vehicle();
+        $vehicle->changeType(VehicleType::Passenger);
         $period = WaybillPeriod::fromDates(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31 23:59'));
         $trip = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-10 12:00'), new Destination(new Location('Россия', 'Москва'), 5, 'Склад'), RouteLogOrigin::Manual);
         $sheet = Waybill::create(Uuid::v7(), 1, $vehicle, $period, 105, new Fuel('30.00000000000000000001', 20, new Refuelings(), 'АИ-95'), new Route($vehicle, $trip, $trip));
@@ -45,6 +47,7 @@ final class WaybillRenderDataProjectorTest extends TestCase
         $data = (new WaybillRenderDataProjector())->project($sheet);
 
         self::assertSame('1', $this->text($data->get('number')));
+        self::assertSame('Легковой', $this->text($data->get('vehicle_type')));
         self::assertSame('A123BC77', $this->text($data->get('registration_number')));
         self::assertSame('Иванов Иван Иванович', $this->text($data->get('driver_name')));
         self::assertSame('Иванов И. И.', $this->text($data->get('driver_short_name')));
@@ -60,7 +63,7 @@ final class WaybillRenderDataProjectorTest extends TestCase
         $routes = $data->get('routes');
         self::assertInstanceOf(RepeatValue::class, $routes);
         self::assertSame([[
-            'date' => '10.01.2026 12:00', 'odometer_start' => '100', 'odometer_end' => '105',
+            'date' => '10.01.2026', 'odometer_start' => '100', 'odometer_end' => '105',
             'from' => 'Россия, База', 'to' => 'Россия, Москва, Склад', 'distance' => '5',
         ]], $routes->rows);
     }
@@ -68,18 +71,23 @@ final class WaybillRenderDataProjectorTest extends TestCase
     public function test_fuel_type_is_derived_from_unique_refueling_types(): void
     {
         $vehicle = $this->vehicle();
-        $vehicle->changeFuelTypes(FuelType::Ai95, FuelType::Ai95, FuelType::Ai92);
+        $vehicle->changeFuelTypes(FuelType::Ai95, FuelType::Ai95, FuelType::Ai92, FuelType::Diesel);
         $sheet = Waybill::createDraft(Uuid::v7(), 1, $vehicle, new DateTimeInterval(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31')));
         $refuelings = new RefuelingOperations(
             new FuelOperation(Uuid::v7(), $vehicle, new \DateTimeImmutable('2026-01-10 12:00'), FuelType::Ai95, BigDecimal::of('1'), FuelOperationType::Refueling),
             new FuelOperation(Uuid::v7(), $vehicle, new \DateTimeImmutable('2026-01-11 12:00'), FuelType::Ai92, BigDecimal::of('2'), FuelOperationType::Refueling),
-            new FuelOperation(Uuid::v7(), $vehicle, new \DateTimeImmutable('2026-01-12 12:00'), FuelType::Ai95, BigDecimal::of('3'), FuelOperationType::Refueling),
+            new FuelOperation(Uuid::v7(), $vehicle, new \DateTimeImmutable('2026-01-12 12:00'), FuelType::Diesel, BigDecimal::of('3'), FuelOperationType::Refueling),
+            new FuelOperation(Uuid::v7(), $vehicle, new \DateTimeImmutable('2026-01-13 12:00'), FuelType::Ai95, BigDecimal::of('4'), FuelOperationType::Refueling),
         );
         $sheet->reviseDraftWithRefuelingOperations($sheet->period(), null, new Fuel((string) $sheet->fuelStart(), 30, new Refuelings(), 'АИ-95'), null, $refuelings);
+        $trip = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-14 12:00'), new Destination(new Location('Россия', 'Москва'), 5), RouteLogOrigin::Manual);
+        $sheet->setTrips($trip);
+        $sheet->lock();
 
         $data = (new WaybillRenderDataProjector())->project($sheet);
 
-        self::assertSame('АИ-95, АИ-92', $this->text($data->get('fuel_type')));
+        self::assertTrue($sheet->isLocked());
+        self::assertSame('АИ-95, АИ-92, ДТ', $this->text($data->get('fuel_type')));
     }
 
     public function test_early_draft_does_not_turn_unknown_fuel_into_zero(): void

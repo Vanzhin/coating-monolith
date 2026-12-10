@@ -11,6 +11,7 @@ use App\Shared\Domain\Templating\TemplateFile;
 use App\Shared\Domain\Templating\TextValue;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Shared\Infrastructure\Service\TemplateRendering;
+use App\Waybills\Application\UseCase\Command\ApproveWaybill\ApproveWaybillCommand;
 use App\Waybills\Application\UseCase\Command\CreateWaybill\CreateWaybillCommand;
 use App\Waybills\Application\UseCase\Command\DeleteWaybill\DeleteWaybillCommand;
 use App\Waybills\Application\UseCase\Command\FillWaybillRoute\FillWaybillRouteCommand;
@@ -19,16 +20,22 @@ use App\Waybills\Application\UseCase\Command\UpdateWaybill\UpdateWaybillCommand;
 use App\Waybills\Application\UseCase\Query\GetPagedVehicles\GetPagedVehiclesQuery;
 use App\Waybills\Application\UseCase\Query\GetPagedWaybills\GetPagedWaybillsQuery;
 use App\Waybills\Application\UseCase\Query\GetVehicle\GetVehicleQuery;
+use App\Waybills\Application\UseCase\Query\GetWaybill\GetWaybillQuery;
 use App\Waybills\Application\UseCase\Query\GetWaybillForEdit\GetWaybillForEditQuery;
 use App\Waybills\Application\UseCase\Query\GetWaybillRenderData\GetWaybillRenderDataQuery;
 use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Domain\Repository\VehicleFilter;
 use App\Waybills\Domain\Repository\WaybillFilter;
+use Psr\Log\LoggerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Component\HttpFoundation\Exception\RequestExceptionInterface;
 use Symfony\Component\HttpFoundation\HeaderUtils;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\Security\Core\Exception\AccessDeniedException;
+use Symfony\Component\Security\Core\Exception\AuthenticationException;
 use Symfony\Component\Uid\Uuid;
 
 #[Route('/cabinet/waybill/sheets')]
@@ -36,7 +43,7 @@ final class WaybillController extends AbstractController
 {
     private const int PER_PAGE = 10;
 
-    public function __construct(private readonly QueryBusInterface $queries, private readonly CommandBusInterface $commands, private readonly WaybillFormMapper $mapper, private readonly TemplateRendering $rendering, private readonly string $waybillTemplatePath)
+    public function __construct(private readonly QueryBusInterface $queries, private readonly CommandBusInterface $commands, private readonly WaybillFormMapper $mapper, private readonly TemplateRendering $rendering, private readonly string $waybillTemplatePath, private readonly LoggerInterface $logger)
     {
     }
 
@@ -97,10 +104,15 @@ final class WaybillController extends AbstractController
     #[Route('/new/{vehicleId}', name: 'app_cabinet_waybill_sheet_create', methods: ['GET', 'POST'])]
     public function create(Request $request, string $vehicleId): Response
     {
-        $vehicle = $this->queries->execute(new GetVehicleQuery($vehicleId, forWaybillCreation: true));
-        $input = $this->mapper->createInput($vehicle);
+        try {
+            $vehicle = $this->queries->execute(new GetVehicleQuery($vehicleId, forWaybillCreation: true));
+            $input = $this->mapper->createInput($vehicle);
+        } catch (\Throwable $exception) {
+            return $this->unavailableInput($request, 'waybill_new_'.$vehicleId, $exception);
+        }
         $error = null;
         $status = Response::HTTP_OK;
+        $createdId = null;
         if ($request->isMethod('POST')) {
             try {
                 $this->postedInput($request, $input, creating: true);
@@ -112,13 +124,32 @@ final class WaybillController extends AbstractController
                 } elseif ('fill_route' === $request->request->getString('action')) {
                     $input = $this->withFilledRoute($this->mapper->createCommand($vehicleId, $input), $input);
                 } else {
-                    $id = $this->commands->execute($this->mapper->createCommand($vehicleId, $input));
-
-                    return $this->redirectToRoute('app_cabinet_waybill_sheet_show', ['id' => $id]);
+                    $createdId = $this->commands->execute($this->mapper->createCommand($vehicleId, $input));
                 }
             } catch (AppException $exception) {
                 $error = $exception->getMessage();
                 $status = $exception->getCode();
+            } catch (RequestExceptionInterface $exception) {
+                return $this->unavailableInput($request, 'waybill_new_'.$vehicleId, $exception);
+            } catch (AccessDeniedException|AuthenticationException $exception) {
+                throw $exception;
+            } catch (\Throwable $exception) {
+                if ($exception instanceof HttpExceptionInterface && $exception->getStatusCode() < 500) {
+                    return $this->unavailableInput($request, 'waybill_new_'.$vehicleId, $exception);
+                }
+                $this->logger->error('Не удалось обработать форму путевого листа.', ['exception' => $exception]);
+                $error = 'Не удалось обработать путевой лист. Попробуйте ещё раз.';
+                $status = $exception instanceof HttpExceptionInterface ? $exception->getStatusCode() : Response::HTTP_INTERNAL_SERVER_ERROR;
+            }
+        }
+        if (null !== $createdId) {
+            return $this->redirectToRoute('app_cabinet_waybill_sheet_show', ['id' => $createdId]);
+        }
+        if ($request->isMethod('POST')) {
+            try {
+                $this->queries->execute(new GetVehicleQuery($vehicleId, forWaybillCreation: true, requireWaybillCreationAccess: true));
+            } catch (\Throwable $exception) {
+                return $this->unavailableInput($request, 'waybill_new_'.$vehicleId, $exception);
             }
         }
 
@@ -194,27 +225,63 @@ final class WaybillController extends AbstractController
     #[Route('/{id}/edit', name: 'app_cabinet_waybill_sheet_edit', requirements: ['id' => '[0-9a-fA-F-]{36}'], methods: ['GET', 'POST'])]
     public function edit(Request $request, string $id): Response
     {
-        $editData = $this->queries->execute(new GetWaybillForEditQuery($id, withPredecessor: true));
-        $waybill = $editData->waybill;
-        $locked = $waybill->isLocked();
-        $input = $this->mapper->input($waybill, $editData->version, $editData->predecessor);
+        try {
+            $editData = $this->queries->execute(new GetWaybillForEditQuery($id, withPredecessor: true));
+            $waybill = $editData->waybill;
+            $locked = $waybill->isLocked();
+            $input = $this->mapper->input($waybill, $editData->version, $editData->predecessor);
+            $formTitle = 'Путевой лист №'.$waybill->getNumber();
+            $backUrl = $this->generateUrl('app_cabinet_waybill_sheet_list', ['vehicleId' => $waybill->vehicleId()]);
+        } catch (\Throwable $exception) {
+            return $this->unavailableInput($request, 'waybill_edit_'.$id, $exception);
+        }
         $error = null;
         $status = Response::HTTP_OK;
+        $saved = false;
         if ($request->isMethod('POST')) {
             try {
-                $waybill->assertEditable();
                 $this->postedInput($request, $input);
                 $this->checkToken($request, 'waybill_edit_'.$id);
+                $waybill->assertEditable();
                 if ('fill_route' === $request->request->getString('action')) {
                     $input = $this->withFilledRoute($this->mapper->updateCommand($waybill, $input), $input);
+                } elseif ('approve' === $request->request->getString('action')) {
+                    $this->commands->execute(new ApproveWaybillCommand($id, null, $this->mapper->updateCommand($waybill, $input)));
+                    $this->addFlash('success', 'Путевой лист утверждён. Изменение и удаление больше недоступны.');
+                    $saved = true;
                 } else {
                     $this->commands->execute($this->mapper->updateCommand($waybill, $input));
-
-                    return $this->redirectToRoute('app_cabinet_waybill_sheet_show', ['id' => $id]);
+                    $saved = true;
                 }
             } catch (AppException $exception) {
                 $error = $exception->getMessage();
                 $status = $exception->getCode();
+            } catch (RequestExceptionInterface $exception) {
+                return $this->unavailableInput($request, 'waybill_edit_'.$id, $exception);
+            } catch (AccessDeniedException|AuthenticationException $exception) {
+                throw $exception;
+            } catch (\Throwable $exception) {
+                if ($exception instanceof HttpExceptionInterface && $exception->getStatusCode() < 500) {
+                    return $this->unavailableInput($request, 'waybill_edit_'.$id, $exception);
+                }
+                $this->logger->error('Не удалось обработать форму путевого листа.', ['exception' => $exception]);
+                $error = 'Не удалось обработать путевой лист. Попробуйте ещё раз.';
+                $status = $exception instanceof HttpExceptionInterface ? $exception->getStatusCode() : Response::HTTP_INTERNAL_SERVER_ERROR;
+            }
+        }
+        if ($saved) {
+            return $this->redirectToRoute('app_cabinet_waybill_sheet_show', ['id' => $id]);
+        }
+        if ($request->isMethod('POST')) {
+            try {
+                $this->queries->execute(new GetWaybillQuery($id, refreshVehicle: true));
+                $editData = $this->queries->execute(new GetWaybillForEditQuery($id, withPredecessor: true));
+                $waybill = $editData->waybill;
+                $locked = $waybill->isLocked();
+                $formTitle = 'Путевой лист №'.$waybill->getNumber();
+                $backUrl = $this->generateUrl('app_cabinet_waybill_sheet_list', ['vehicleId' => $waybill->vehicleId()]);
+            } catch (\Throwable $exception) {
+                return $this->unavailableInput($request, 'waybill_edit_'.$id, $exception);
             }
         }
 
@@ -222,8 +289,8 @@ final class WaybillController extends AbstractController
             'creating' => false,
             'locked' => $locked,
             'waybill' => $waybill,
-            'formTitle' => 'Путевой лист №'.$waybill->getNumber(),
-            'backUrl' => $this->generateUrl('app_cabinet_waybill_sheet_list', ['vehicleId' => $waybill->vehicleId()]),
+            'formTitle' => $formTitle,
+            'backUrl' => $backUrl,
             'tokenId' => 'waybill_edit_'.$id,
             'input' => $input, 'error' => $error, 'timezone' => date_default_timezone_get(), 'settlementTypes' => SettlementType::cases(),
         ], new Response(status: $status));
@@ -252,6 +319,9 @@ final class WaybillController extends AbstractController
     private function postedInput(Request $request, array &$input, bool $creating = false): void
     {
         $keys = ['from', 'to', 'odometerEnd', 'fuelRemaining'];
+        if ($request->request->has('number')) {
+            $input['number'] = $request->request->getString('number');
+        }
         array_push($keys, ...($creating ? ['initialOdometer', 'initialFuel'] : ['version']));
         $missing = false;
         foreach ($keys as $key) {
@@ -328,6 +398,40 @@ final class WaybillController extends AbstractController
         }
 
         return $version;
+    }
+
+    private function unavailableInput(Request $request, string $tokenId, \Throwable $exception): Response
+    {
+        if (!$request->isMethod('POST') || $exception instanceof AccessDeniedException || $exception instanceof AuthenticationException) {
+            throw $exception;
+        }
+        $status = match (true) {
+            $exception instanceof RequestExceptionInterface => Response::HTTP_BAD_REQUEST,
+            $exception instanceof AppException => $exception->getCode(),
+            $exception instanceof HttpExceptionInterface => $exception->getStatusCode(),
+            default => Response::HTTP_INTERNAL_SERVER_ERROR,
+        };
+        if ($status >= 500) {
+            $this->logger->error('Не удалось проверить доступ к путевому листу.', ['exception' => $exception]);
+        }
+        try {
+            $this->checkToken($request, $tokenId);
+        } catch (AppException|RequestExceptionInterface) {
+            $status = Response::HTTP_FORBIDDEN;
+        }
+        $message = match ($status) {
+            Response::HTTP_FORBIDDEN => 'Недостаточно прав для этого действия или сессия устарела.',
+            Response::HTTP_NOT_FOUND => 'Путевой лист или автомобиль не найден.',
+            default => 'Не удалось обработать путевой лист. Попробуйте ещё раз.',
+        };
+
+        $headers = $exception instanceof HttpExceptionInterface ? $exception->getHeaders() : [];
+        $headers['Cache-Control'] = 'no-store';
+
+        return $this->render('cabinet/waybill/sheet/unavailable.html.twig', [
+            'message' => $message,
+            'sections' => $this->mapper->submittedValues($request->request->all()),
+        ], new Response(status: $status, headers: $headers));
     }
 
     private function checkToken(Request $request, string $id): void

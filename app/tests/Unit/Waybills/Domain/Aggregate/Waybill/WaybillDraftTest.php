@@ -274,6 +274,41 @@ final class WaybillDraftTest extends TestCase
         self::assertSame(103, $draft->odometerEnd());
     }
 
+    public function test_draft_number_can_be_changed_within_postgresql_integer_range(): void
+    {
+        $vehicle = $this->vehicle();
+        $this->driver($vehicle);
+        $draft = Waybill::createDraft(Uuid::v7(), 1, $vehicle, $this->period());
+
+        $draft->changeNumber(41);
+        self::assertSame(41, $draft->getNumber());
+        $draft->changeNumber(Waybill::MAX_NUMBER);
+        self::assertSame(Waybill::MAX_NUMBER, $draft->getNumber());
+
+        foreach ([0, -1, Waybill::MAX_NUMBER + 1] as $invalid) {
+            try {
+                $draft->changeNumber($invalid);
+                self::fail('Недопустимый номер должен быть отклонён.');
+            } catch (AppException $exception) {
+                self::assertNotSame('', $exception->getMessage());
+            }
+        }
+    }
+
+    public function test_locked_waybill_number_cannot_be_changed(): void
+    {
+        $vehicle = $this->vehicle();
+        $this->driver($vehicle);
+        $draft = Waybill::createDraft(Uuid::v7(), 1, $vehicle, $this->period());
+        $trip = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-10 10:00:00+03:00'), new Destination(new Location('Б'), 3), RouteLogOrigin::Manual);
+        $draft->revise($draft->period(), 103, new Fuel(30, 25, new Refuelings(), 'АИ-95'), new Route($vehicle, $trip, $trip));
+        $draft->lock();
+
+        $this->expectException(AppException::class);
+        $this->expectExceptionMessage('Зафиксированный путевой лист нельзя изменять');
+        $draft->changeNumber(2);
+    }
+
     private function vehicle(string $fuel = '30'): Vehicle
     {
         return new Vehicle(

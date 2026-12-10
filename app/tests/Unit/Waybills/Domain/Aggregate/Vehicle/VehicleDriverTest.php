@@ -8,7 +8,11 @@ use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
+use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
+use App\Waybills\Domain\Aggregate\Route\Route;
+use App\Waybills\Domain\Aggregate\Route\RouteLog;
+use App\Waybills\Domain\Aggregate\Route\RouteLogOrigin;
 use App\Waybills\Domain\Aggregate\Vehicle\RegistrationNumber;
 use App\Waybills\Domain\Aggregate\Vehicle\Vehicle;
 use Brick\Math\BigDecimal;
@@ -84,6 +88,23 @@ final class VehicleDriverTest extends TestCase
         $vehicle->enter($second);
 
         self::assertSame($second, $vehicle->driver());
+    }
+
+    public function test_driver_change_keeps_the_approved_current_location(): void
+    {
+        $vehicle = $this->vehicle();
+        $first = $this->driver($vehicle);
+        $vehicle->enter($first);
+        $trip = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-02'), new Destination(new Location('Россия', 'Новое место'), 5), RouteLogOrigin::Manual);
+        $vehicle->approveRoute(new Route($vehicle, $trip, $trip), null, BigDecimal::of('30'));
+
+        $vehicle->leave($first);
+        $second = $this->driver($vehicle);
+        $vehicle->enter($second);
+
+        self::assertSame($second, $vehicle->driver());
+        self::assertSame('Новое место', $vehicle->currentLocation()->city?->name);
+        self::assertSame('База', $vehicle->initialLocation()->country);
     }
 
     private function vehicle(): Vehicle

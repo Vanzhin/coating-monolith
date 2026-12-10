@@ -11,6 +11,7 @@ use App\Waybills\Domain\Aggregate\Route\Route;
 use App\Waybills\Domain\Aggregate\Route\RouteLog;
 use App\Waybills\Domain\Aggregate\Route\RouteLogOrigin;
 use App\Waybills\Domain\Aggregate\Waybill\Waybill;
+use App\Waybills\Domain\Aggregate\Waybill\WaybillPeriod;
 use App\Waybills\Domain\Repository\WaybillRepositoryInterface;
 use Symfony\Component\Uid\Uuid;
 
@@ -20,7 +21,7 @@ final class WaybillRouteBuilder
     {
     }
 
-    public function build(Waybill $waybill, ?RouteLog $previous, bool $routePresent, TripInput ...$inputs): ?Route
+    public function build(Waybill $waybill, WaybillPeriod $period, ?RouteLog $previous, bool $routePresent, TripInput ...$inputs): ?Route
     {
         if (!$routePresent && [] !== $inputs) {
             throw new AppException('Поездки не могут быть заданы без маршрута.');
@@ -35,7 +36,7 @@ final class WaybillRouteBuilder
         return $this->buildLogs($waybill, $existing, $previous, $routePresent, ...$inputs);
     }
 
-    public function buildFixed(Waybill $waybill, ?RouteLog $previous, bool $routePresent, TripInput ...$inputs): ?Route
+    public function buildFixed(Waybill $waybill, WaybillPeriod $period, ?RouteLog $previous, bool $routePresent, TripInput ...$inputs): ?Route
     {
         if (!$routePresent && [] !== $inputs) {
             throw new AppException('Поездки не могут быть заданы без маршрута.');
@@ -169,12 +170,12 @@ final class WaybillRouteBuilder
     private function wasChanged(TripInput $input, ?RouteLog $original): bool
     {
         if (null !== $original) {
-            return $original->date != $input->date || $original->destination != $input->destination;
+            return $original->date->format('Y-m-d') !== $input->date->format('Y-m-d') || $original->destination != $input->destination;
         }
         if (null === $input->originalDate || null === $input->originalDestination) {
             throw new AppException('Исходные данные автоматической поездки не переданы.');
         }
 
-        return $input->originalDate != $input->date || $input->originalDestination != $input->destination;
+        return $input->originalDate->format('Y-m-d') !== $input->date->format('Y-m-d') || $input->originalDestination != $input->destination;
     }
 }

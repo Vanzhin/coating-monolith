@@ -27,6 +27,7 @@ final readonly class UpdateVehicleCommandHandler implements CommandHandlerInterf
             ?? throw new AppException('Автомобиль не найден.', Response::HTTP_NOT_FOUND);
         $vehicle->rename($command->model);
         $vehicle->changeRegistrationNumber(new RegistrationNumber($command->registrationNumber));
+        $vehicle->changeType($command->vehicleType);
         $vehicle->changeFuelTypes($command->defaultFuelType, ...$command->fuelTypes);
         $vehicle->setConsumptionRate($command->consumptionRate);
         $this->vehicles->add($vehicle);

@@ -6,6 +6,7 @@ framework:
         buses:
             command.bus:
                 middleware:
+                    - App\Waybills\Infrastructure\Messenger\FailedWaybillTransactionMiddleware
                     - doctrine_transaction
             query.bus:
             event.bus:

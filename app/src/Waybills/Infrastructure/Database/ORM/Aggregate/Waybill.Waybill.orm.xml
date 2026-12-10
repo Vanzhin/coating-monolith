@@ -15,6 +15,7 @@
         <field name="approvedDriver" column="approved_driver" type="waybills_driver_details" nullable="true"><options><option name="jsonb">true</option></options></field>
         <field name="approvedBase" column="approved_base" type="waybills_location" nullable="true"><options><option name="jsonb">true</option></options></field>
         <field name="approvedVehicleModel" column="approved_vehicle_model" type="text" nullable="true"/>
+        <field name="approvedVehicleType" column="approved_vehicle_type" type="text" enum-type="App\Waybills\Domain\Aggregate\Vehicle\VehicleType" nullable="true"/>
         <field name="approvedRegistrationNumber" column="approved_registration_number" type="waybills_registration_number" nullable="true"/>
         <field name="approvedConsumptionRate" column="approved_consumption_rate" type="waybills_consumption_rate" nullable="true"><options><option name="jsonb">true</option></options></field>
         <embedded name="period" class="App\Waybills\Domain\Aggregate\Waybill\WaybillPeriod" use-column-prefix="false"/>

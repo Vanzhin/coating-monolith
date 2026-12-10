@@ -210,6 +210,42 @@ final class WaybillRefuelingOperationsTest extends TestCase
         new RefuelingOperations($operation);
     }
 
+    public function test_removed_refueling_type_stays_readable_and_save_succeeds_after_adding_it_back(): void
+    {
+        [$sheet, $vehicle] = $this->draft();
+        $refuelings = new RefuelingOperations($this->refueling($vehicle, '2026-01-10', '1'));
+        $vehicle->changeFuelTypes(FuelType::Ai92, FuelType::Ai92);
+        (new \ReflectionProperty(Waybill::class, 'refuelingOperations'))->setValue($sheet, null);
+        $sheet->restoreRefuelingOperations($refuelings);
+
+        try {
+            $sheet->reviseDraftWithRefuelingOperations($sheet->period(), null, new Fuel(30, 30, new Refuelings(), 'АИ-92'), null, $refuelings);
+            self::fail('Сохранение должно требовать вернуть марку топлива или исправить заправку.');
+        } catch (AppException $exception) {
+            self::assertStringContainsString('Марка топлива «АИ-95» удалена из карточки автомобиля. Добавьте её обратно или исправьте заправку.', $exception->getMessage());
+        }
+        self::assertSame($refuelings, $sheet->refuelingOperations());
+
+        $vehicle->changeFuelTypes(FuelType::Ai92, FuelType::Ai92, FuelType::Ai95);
+        $sheet->reviseDraftWithRefuelingOperations($sheet->period(), null, new Fuel(30, 30, new Refuelings(), 'АИ-92'), null, $refuelings);
+        self::assertSame($refuelings, $sheet->refuelingOperations());
+    }
+
+    public function test_removed_refueling_type_can_be_fixed_instead_of_adding_it_back(): void
+    {
+        [$sheet, $vehicle] = $this->draft();
+        $removed = new RefuelingOperations($this->refueling($vehicle, '2026-01-10', '1'));
+        $vehicle->changeFuelTypes(FuelType::Ai92, FuelType::Ai92);
+        (new \ReflectionProperty(Waybill::class, 'refuelingOperations'))->setValue($sheet, null);
+        $sheet->restoreRefuelingOperations($removed);
+        $fixed = new RefuelingOperations($this->refueling($vehicle, '2026-01-10', '1', FuelType::Ai92));
+
+        $sheet->reviseDraftWithRefuelingOperations($sheet->period(), null, new Fuel(30, 30, new Refuelings(), 'АИ-92'), null, $fixed);
+
+        self::assertSame($fixed, $sheet->refuelingOperations());
+        self::assertSame([FuelType::Ai92], $sheet->refueledFuelTypes());
+    }
+
     /** @return array{Waybill, Vehicle} */
     private function draft(): array
     {

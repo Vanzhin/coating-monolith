@@ -17,6 +17,7 @@
                 <div id="sec-main" class="p-3 mb-3 rounded-3 bg-body-tertiary fsec" data-form-scrollspy-target="section">
                     <h6 class="fw-semibold mb-3">Основные данные</h6>
                     <div class="row g-3">
+                        <div class="col-md-6"><label for="vehicleType" class="form-label">Тип автомобиля{% if not id %} <span class="text-danger">*</span>{% endif %}</label><select id="vehicleType" name="vehicleType" class="form-select"{% if not id %} required{% endif %}><option value="">Не указан</option>{% for type in vehicleTypes %}<option value="{{ type.value }}" {% if input.vehicleType == type.value %}selected{% endif %}>{{ type.value }}</option>{% endfor %}</select>{% if not id %}<div class="form-text">Для нового автомобиля тип обязателен: легковой или грузовой.</div>{% endif %}</div>
                         <div class="col-md-6"><label for="model" class="form-label">Марка и модель <span class="text-danger">*</span></label><input id="model" name="model" value="{{ input.model }}" class="form-control" required></div>
                         <div class="col-md-6"><label for="registrationNumber" class="form-label">Госномер <span class="text-danger">*</span></label><input id="registrationNumber" name="registrationNumber" value="{{ input.registrationNumber }}" class="form-control" maxlength="9" placeholder="A123BC77" required><div class="form-text">Латинские A, B, E, K, M, H, O, P, C, T, Y, X; номер из трёх цифр, кроме 000, и регион из двух или трёх цифр.</div></div>
                     </div>

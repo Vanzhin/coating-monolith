@@ -8,6 +8,7 @@ use App\Shared\Infrastructure\Exception\AppException;
 use App\Waybills\Application\DTO\VehicleDTO;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelType;
+use App\Waybills\Domain\Aggregate\Vehicle\VehicleType;
 use App\Waybills\Infrastructure\Controller\Vehicle\VehicleFormMapper;
 use App\Waybills\Infrastructure\Mapper\LocationFormMapper;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -29,10 +30,10 @@ final class VehicleFormMapperTest extends TestCase
             'model' => 'Модель', 'registrationNumber' => 'A123BC77',
             'initialAt' => '2026-01-02T10:30', 'initialCity' => 'Москва',
             'initialOdometer' => '123', 'initialFuelRemaining' => '30.00000000000000000001',
-            'consumptionRate' => '8.5',
+            'consumptionRate' => '8.5', 'vehicleType' => 'Легковой', 'defaultFuelType' => 'ДТ',
         ]);
 
-        $command = $mapper->createVehicleCommand($input, ['АИ-92', 'АИ-95']);
+        $command = $mapper->createVehicleCommand($input, ['ДТ', 'АИ-95']);
 
         self::assertSame('Модель', $command->model);
         self::assertSame('A123BC77', $command->registrationNumber);
@@ -41,8 +42,9 @@ final class VehicleFormMapperTest extends TestCase
         self::assertSame(123, $command->initialOdometer);
         self::assertSame('30.00000000000000000001', (string) $command->initialFuelRemaining);
         self::assertSame(8.5, $command->consumptionRate?->value());
-        self::assertSame(FuelType::Ai95, $command->defaultFuelType);
-        self::assertSame([FuelType::Ai92, FuelType::Ai95], $command->fuelTypes);
+        self::assertSame(VehicleType::Passenger, $command->vehicleType);
+        self::assertSame(FuelType::Diesel, $command->defaultFuelType);
+        self::assertSame([FuelType::Diesel, FuelType::Ai95], $command->fuelTypes);
     }
 
     public function test_update_command_uses_the_same_typed_fuel_fields(): void
@@ -50,16 +52,31 @@ final class VehicleFormMapperTest extends TestCase
         $mapper = new VehicleFormMapper(new LocationFormMapper());
         $input = [
             'model' => 'Модель', 'registrationNumber' => 'A123BC77',
-            'consumptionRate' => '8.5', 'defaultFuelType' => 'АИ-92',
+            'consumptionRate' => '8.5', 'defaultFuelType' => 'ДТ', 'vehicleType' => 'Грузовой',
         ];
 
-        $command = $mapper->updateVehicleCommand('id', $input, ['АИ-92', 'АИ-95']);
+        $command = $mapper->updateVehicleCommand('id', $input, ['ДТ', 'АИ-95']);
 
         self::assertSame('id', $command->id);
         self::assertSame('A123BC77', $command->registrationNumber);
         self::assertSame(8.5, $command->consumptionRate?->value());
-        self::assertSame(FuelType::Ai92, $command->defaultFuelType);
-        self::assertSame([FuelType::Ai92, FuelType::Ai95], $command->fuelTypes);
+        self::assertSame(VehicleType::Truck, $command->vehicleType);
+        self::assertSame(FuelType::Diesel, $command->defaultFuelType);
+        self::assertSame([FuelType::Diesel, FuelType::Ai95], $command->fuelTypes);
+    }
+
+    public function test_creation_requires_vehicle_type(): void
+    {
+        $mapper = new VehicleFormMapper(new LocationFormMapper());
+        $input = array_replace($mapper->newVehicleInput(), [
+            'model' => 'Модель', 'registrationNumber' => 'A123BC77',
+            'initialAt' => '2026-01-02T10:30', 'initialCity' => 'Москва',
+            'initialOdometer' => '123', 'initialFuelRemaining' => '30', 'vehicleType' => '',
+        ]);
+
+        $this->expectException(AppException::class);
+        $this->expectExceptionMessage('Выберите тип автомобиля: легковой или грузовой.');
+        $mapper->createVehicleCommand($input, ['АИ-95']);
     }
 
     #[DataProvider('invalidInputs')]
@@ -87,5 +104,7 @@ final class VehicleFormMapperTest extends TestCase
         yield 'fractional odometer' => ['initialOdometer', '123.5', 'целое показание одометра'];
         yield 'fractional odometer with comma' => ['initialOdometer', '123,5', 'целое показание одометра'];
         yield 'fuel type' => ['defaultFuelType', 'дизель', 'допустимую марку топлива'];
+        yield 'vehicle type' => ['vehicleType', 'Самолёт', 'допустимый тип автомобиля'];
+        yield 'empty vehicle type' => ['vehicleType', '', 'Выберите тип автомобиля'];
     }
 }

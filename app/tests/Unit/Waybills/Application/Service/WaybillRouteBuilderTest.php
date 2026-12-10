@@ -59,12 +59,12 @@ final class WaybillRouteBuilderTest extends TestCase
         $repository->expects(self::never())->method('hasExistingTripIds');
         $builder = new WaybillRouteBuilder($repository);
 
-        $logs = $this->logs($builder->$method($waybill, null, true, ...$inputs));
+        $logs = $this->logs($builder->$method($waybill, $waybill->period(), null, true, ...$inputs));
 
         self::assertCount(2, $logs);
         self::assertEquals($known->id, $logs[0]->id);
         self::assertNotEquals($known->id, $logs[1]->id);
-        self::assertNull($builder->$method($waybill, null, false));
+        self::assertNull($builder->$method($waybill, $waybill->period(), null, false));
     }
 
     #[DataProvider('builderMethods')]
@@ -81,7 +81,7 @@ final class WaybillRouteBuilderTest extends TestCase
         $repository = $this->createMock(WaybillRepositoryInterface::class);
         $repository->expects(self::never())->method('hasExistingTripIds');
 
-        $logs = $this->logs((new WaybillRouteBuilder($repository))->$method($waybill, null, true, ...$inputs));
+        $logs = $this->logs((new WaybillRouteBuilder($repository))->$method($waybill, $waybill->period(), null, true, ...$inputs));
 
         self::assertCount('build' === $method ? 2 : 0, $logs);
     }
@@ -105,7 +105,7 @@ final class WaybillRouteBuilderTest extends TestCase
 
         $this->expectException(AppException::class);
         $this->expectExceptionMessage('Поездка не принадлежит этому черновику.');
-        $builder->$method($waybill, null, true, ...$inputs);
+        $builder->$method($waybill, $waybill->period(), null, true, ...$inputs);
     }
 
     #[DataProvider('builderMethods')]
@@ -119,7 +119,7 @@ final class WaybillRouteBuilderTest extends TestCase
 
         $this->expectException(AppException::class);
         $this->expectExceptionMessage('Поездка не принадлежит этому черновику.');
-        (new WaybillRouteBuilder($repository))->$method($waybill, null, true, $input);
+        (new WaybillRouteBuilder($repository))->$method($waybill, $waybill->period(), null, true, $input);
     }
 
     #[DataProvider('builderMethods')]
@@ -144,7 +144,7 @@ final class WaybillRouteBuilderTest extends TestCase
         $repository = $this->createMock(WaybillRepositoryInterface::class);
         $repository->expects(self::once())->method('hasExistingTripIds')->with(new StringCollection((string) $firstId, (string) $secondId))->willReturn(false);
 
-        $logs = $this->logs((new WaybillRouteBuilder($repository))->$method($waybill, null, true, ...$inputs));
+        $logs = $this->logs((new WaybillRouteBuilder($repository))->$method($waybill, $waybill->period(), null, true, ...$inputs));
 
         self::assertCount('build' === $method ? 4 : 2, $logs);
         self::assertEquals($known->id, $logs[0]->id);
@@ -175,7 +175,7 @@ final class WaybillRouteBuilderTest extends TestCase
         $input = $mapper->input($waybill, 1);
         $input['trips'][0]['distance'] = '11';
 
-        $route = $this->builder->build($waybill, null, true, ...$mapper->updateCommand($waybill, $input)->trips);
+        $route = $this->builder->build($waybill, $waybill->period(), null, true, ...$mapper->updateCommand($waybill, $input)->trips);
         $logs = $this->logs($route);
 
         self::assertCount(2, $logs);
@@ -193,7 +193,7 @@ final class WaybillRouteBuilderTest extends TestCase
         $input = $mapper->withRoute($mapper->input($waybill, 1), new Route($waybill->vehicle(), $outward, $back));
         $input['trips'][1]['date'] = '2026-01-11';
 
-        $route = $this->builder->build($waybill, null, true, ...$mapper->updateCommand($waybill, $input)->trips);
+        $route = $this->builder->build($waybill, $waybill->period(), null, true, ...$mapper->updateCommand($waybill, $input)->trips);
         $logs = $this->logs($route);
 
         self::assertCount(2, $logs);
@@ -223,7 +223,7 @@ final class WaybillRouteBuilderTest extends TestCase
         $calendar = new ProductionCalendar();
 
         for ($attempt = 0; $attempt < 2; ++$attempt) {
-            $fixed = $builder->buildFixed($waybill, null, true, ...$mapper->updateCommand($waybill, $input)->trips);
+            $fixed = $builder->buildFixed($waybill, $waybill->period(), null, true, ...$mapper->updateCommand($waybill, $input)->trips);
             self::assertNotNull($fixed);
             $filled = $filler->fill($settings, $period, $fixed, $odometer, $calendar);
             self::assertTrue($filled->isSuccessful(), $filled->error() ?? '');
@@ -237,7 +237,7 @@ final class WaybillRouteBuilderTest extends TestCase
             self::assertSame($expectedIds, $manualIds);
         }
 
-        $savedRoute = $builder->build($waybill, null, true, ...$mapper->updateCommand($waybill, $input)->trips);
+        $savedRoute = $builder->build($waybill, $waybill->period(), null, true, ...$mapper->updateCommand($waybill, $input)->trips);
         $waybill->setTrips(...$this->logs($savedRoute));
         $manualTrips = array_values(array_filter($waybill->trips(), static fn (RouteLog $trip): bool => RouteLogOrigin::Manual === $trip->origin));
         self::assertSame($expectedIds, array_map(static fn (RouteLog $trip): string => (string) $trip->id, $manualTrips));
@@ -252,7 +252,7 @@ final class WaybillRouteBuilderTest extends TestCase
         $input = $mapper->withRoute($mapper->input($waybill, 1), new Route($waybill->vehicle(), $editedOutward, $oldBack));
         $input['trips'][0]['distance'] = '12';
 
-        $route = $this->builder->buildFixed($waybill, null, true, ...$mapper->updateCommand($waybill, $input)->trips);
+        $route = $this->builder->buildFixed($waybill, $waybill->period(), null, true, ...$mapper->updateCommand($waybill, $input)->trips);
         $logs = $this->logs($route);
 
         self::assertCount(2, $logs);
@@ -271,7 +271,7 @@ final class WaybillRouteBuilderTest extends TestCase
         $waybill = $this->draft();
         $inputs = $this->staleAutomaticInputs($waybill);
 
-        $fixed = $this->builder->buildFixed($waybill, null, true, ...$inputs);
+        $fixed = $this->builder->buildFixed($waybill, $waybill->period(), null, true, ...$inputs);
         $logs = $this->logs($fixed);
 
         self::assertCount(2, $logs);
@@ -312,7 +312,7 @@ final class WaybillRouteBuilderTest extends TestCase
 
         $this->expectException(AppException::class);
         $this->expectExceptionMessage('Дата поездки не может быть раньше предыдущей.');
-        $this->builder->build($waybill, null, true, ...$this->staleAutomaticInputs($waybill));
+        $this->builder->build($waybill, $waybill->period(), null, true, ...$this->staleAutomaticInputs($waybill));
     }
 
     public function test_fixed_route_does_not_validate_dates_of_removed_automatic_pair(): void
@@ -325,7 +325,7 @@ final class WaybillRouteBuilderTest extends TestCase
             new TripInput(null, new \DateTimeImmutable('2026-01-29'), new Destination(new Location('Россия', 'Ручная'), 10)),
         ];
 
-        $logs = $this->logs($this->builder->buildFixed($waybill, null, true, ...$inputs));
+        $logs = $this->logs($this->builder->buildFixed($waybill, $waybill->period(), null, true, ...$inputs));
 
         self::assertCount(1, $logs);
         self::assertSame('Россия, База', $logs[0]->departure()->name);
@@ -345,7 +345,7 @@ final class WaybillRouteBuilderTest extends TestCase
 
         $this->expectException(AppException::class);
         $this->expectExceptionMessage('Нельзя перестроить маршрут: изменится отправление ручной поездки.');
-        $this->builder->buildFixed($waybill, null, true, ...$inputs);
+        $this->builder->buildFixed($waybill, $waybill->period(), null, true, ...$inputs);
     }
 
     /** @return iterable<string, array{Location}> */
@@ -372,7 +372,7 @@ final class WaybillRouteBuilderTest extends TestCase
 
         $this->expectException(AppException::class);
         $this->expectExceptionMessage('Нельзя перестроить маршрут: изменится отправление ручной поездки.');
-        $this->builder->buildFixed($waybill, null, true, ...$inputs);
+        $this->builder->buildFixed($waybill, $waybill->period(), null, true, ...$inputs);
     }
 
     public function test_fixed_route_checks_address_even_when_departure_id_is_unchanged(): void
@@ -390,7 +390,7 @@ final class WaybillRouteBuilderTest extends TestCase
 
         $this->expectException(AppException::class);
         $this->expectExceptionMessage('Нельзя перестроить маршрут: изменится отправление ручной поездки.');
-        $this->builder->buildFixed($waybill, $previous, true, ...$inputs);
+        $this->builder->buildFixed($waybill, $waybill->period(), $previous, true, ...$inputs);
     }
 
     public function test_fixed_route_validates_chronology_of_retained_manual_trips(): void
@@ -407,7 +407,7 @@ final class WaybillRouteBuilderTest extends TestCase
 
         $this->expectException(AppException::class);
         $this->expectExceptionMessage('Дата поездки не может быть раньше предыдущей.');
-        $this->builder->buildFixed($waybill, null, true, ...$inputs);
+        $this->builder->buildFixed($waybill, $waybill->period(), null, true, ...$inputs);
     }
 
     public function test_fixed_route_validates_manual_trip_against_predecessor_date(): void
@@ -418,7 +418,7 @@ final class WaybillRouteBuilderTest extends TestCase
 
         $this->expectException(AppException::class);
         $this->expectExceptionMessage('Дата поездки не может быть раньше предыдущей.');
-        $this->builder->buildFixed($waybill, $previous, true, $manual);
+        $this->builder->buildFixed($waybill, $waybill->period(), $previous, true, $manual);
     }
 
     public function test_fixed_route_keeps_saved_manual_trip_with_tampered_automatic_origin(): void
@@ -433,7 +433,7 @@ final class WaybillRouteBuilderTest extends TestCase
             new TripInput($back->id, $back->date, $back->destination, RouteLogOrigin::Automatic, $pairId),
         ];
 
-        $logs = $this->logs($this->builder->buildFixed($waybill, null, true, ...$inputs));
+        $logs = $this->logs($this->builder->buildFixed($waybill, $waybill->period(), null, true, ...$inputs));
 
         self::assertCount(1, $logs);
         self::assertEquals($manual->id, $logs[0]->id);
@@ -452,7 +452,7 @@ final class WaybillRouteBuilderTest extends TestCase
             new TripInput($back->id, $back->date, $back->destination, RouteLogOrigin::Automatic, $pairId),
         ];
 
-        $logs = $this->logs($this->builder->buildFixed($waybill, null, true, ...$inputs));
+        $logs = $this->logs($this->builder->buildFixed($waybill, $waybill->period(), null, true, ...$inputs));
 
         self::assertCount(2, $logs);
         self::assertEquals($outward->id, $logs[0]->id);
@@ -473,7 +473,7 @@ final class WaybillRouteBuilderTest extends TestCase
             new TripInput($back->id, $back->date, $back->destination, RouteLogOrigin::Automatic, $pairId),
         ];
 
-        self::assertSame([], $this->logs($this->builder->buildFixed($waybill, null, true, ...$inputs)));
+        self::assertSame([], $this->logs($this->builder->buildFixed($waybill, $waybill->period(), null, true, ...$inputs)));
     }
 
     public function test_fixed_route_preserves_predecessor_after_removing_automatic_pair(): void
@@ -491,8 +491,8 @@ final class WaybillRouteBuilderTest extends TestCase
         $manual = new TripInput(null, new \DateTimeImmutable('2026-01-29'), new Destination(new Location('Россия', 'Ручная'), 10));
         $builder = $this->builder;
 
-        $empty = $builder->buildFixed($waybill, $previous, true, ...$automatic);
-        $fixed = $builder->buildFixed($waybill, $previous, true, ...[...$automatic, $manual]);
+        $empty = $builder->buildFixed($waybill, $waybill->period(), $previous, true, ...$automatic);
+        $fixed = $builder->buildFixed($waybill, $waybill->period(), $previous, true, ...[...$automatic, $manual]);
 
         self::assertSame($previous, $empty?->predecessor());
         self::assertSame([], $this->logs($empty));
@@ -509,7 +509,7 @@ final class WaybillRouteBuilderTest extends TestCase
 
         $this->expectException(AppException::class);
         $this->expectExceptionMessage('Поездка не принадлежит этому черновику.');
-        $this->builder->buildFixed($waybill, null, true, $input);
+        $this->builder->buildFixed($waybill, $waybill->period(), null, true, $input);
     }
 
     public function test_fixed_route_rejects_missing_automatic_snapshot_even_if_pair_would_be_removed(): void
@@ -521,22 +521,40 @@ final class WaybillRouteBuilderTest extends TestCase
 
         $this->expectException(AppException::class);
         $this->expectExceptionMessage('Исходные данные автоматической поездки не переданы.');
-        $this->builder->buildFixed($waybill, null, true, $input, $back);
+        $this->builder->buildFixed($waybill, $waybill->period(), null, true, $input, $back);
     }
 
-    public function test_unchanged_automatic_pair_remains_automatic(): void
+    public function test_saved_automatic_pair_with_same_day_datetime_remains_automatic(): void
+    {
+        $waybill = $this->draft();
+        [$outward, $back] = $this->pair($waybill->vehicle(), null);
+        $waybill->setTrips($outward, $back);
+        $mapper = new WaybillFormMapper(new LocationFormMapper());
+        $input = $mapper->input($waybill, 1);
+        $input['trips'][0]['date'] = '2026-01-10T23:30:00';
+
+        $route = $this->builder->build($waybill, $waybill->period(), null, true, ...$mapper->updateCommand($waybill, $input)->trips);
+        $logs = $this->logs($route);
+
+        self::assertSame([RouteLogOrigin::Automatic, RouteLogOrigin::Automatic], array_map(static fn (RouteLog $log): RouteLogOrigin => $log->origin, $logs));
+        self::assertSame('2026-01-10 00:00:00', $logs[0]->date->format('Y-m-d H:i:s'));
+    }
+
+    public function test_preview_automatic_pair_with_same_day_datetime_remains_automatic(): void
     {
         $waybill = $this->draft();
         [$outward, $back] = $this->pair($waybill->vehicle(), null);
         $mapper = new WaybillFormMapper(new LocationFormMapper());
         $input = $mapper->withRoute($mapper->input($waybill, 1), new Route($waybill->vehicle(), $outward, $back));
+        $input['trips'][0]['date'] = '2026-01-10T23:30:00';
 
-        $route = $this->builder->build($waybill, null, true, ...$mapper->updateCommand($waybill, $input)->trips);
+        $route = $this->builder->build($waybill, $waybill->period(), null, true, ...$mapper->updateCommand($waybill, $input)->trips);
         $logs = $this->logs($route);
 
         self::assertSame([RouteLogOrigin::Automatic, RouteLogOrigin::Automatic], array_map(static fn (RouteLog $log): RouteLogOrigin => $log->origin, $logs));
         self::assertEquals($outward->id, $logs[0]->id);
         self::assertEquals($back->id, $logs[1]->id);
+        self::assertSame('2026-01-10 00:00:00', $logs[0]->date->format('Y-m-d H:i:s'));
     }
 
     public function test_new_manual_preview_id_is_cleared_before_save(): void
@@ -546,12 +564,12 @@ final class WaybillRouteBuilderTest extends TestCase
         $builder = $this->builder;
         $input = $mapper->input($waybill, 1);
         $input['trips'] = [array_merge($mapper->blankTrip(), ['date' => '2026-01-10', 'country' => 'Россия', 'city' => 'Ручная', 'distance' => '10'])];
-        $fixed = $builder->buildFixed($waybill, null, true, ...$mapper->updateCommand($waybill, $input)->trips);
+        $fixed = $builder->buildFixed($waybill, $waybill->period(), null, true, ...$mapper->updateCommand($waybill, $input)->trips);
 
         $preview = $mapper->withRoute($input, $fixed);
 
         self::assertSame('', $preview['trips'][0]['id']);
-        $route = $builder->build($waybill, null, true, ...$mapper->updateCommand($waybill, $preview)->trips);
+        $route = $builder->build($waybill, $waybill->period(), null, true, ...$mapper->updateCommand($waybill, $preview)->trips);
         self::assertSame('Россия, Ручная', $this->logs($route)[0]->destination->location->name);
         self::assertSame('База', $preview['initialLocation']['city']);
     }
@@ -564,7 +582,7 @@ final class WaybillRouteBuilderTest extends TestCase
         $input['trips'] = [array_merge($mapper->blankTrip(), ['id' => (string) Uuid::v7(), 'date' => '2026-01-10', 'country' => 'Россия', 'city' => 'Чужая', 'distance' => '10'])];
 
         $this->expectExceptionMessage('Поездка не принадлежит этому черновику.');
-        $this->builder->build($waybill, null, true, ...$mapper->updateCommand($waybill, $input)->trips);
+        $this->builder->build($waybill, $waybill->period(), null, true, ...$mapper->updateCommand($waybill, $input)->trips);
     }
 
     public function test_empty_fixed_route_keeps_predecessor_and_form_start(): void
@@ -572,7 +590,7 @@ final class WaybillRouteBuilderTest extends TestCase
         $waybill = $this->draft();
         $previous = new RouteLog(Uuid::v7(), $waybill->vehicle(), null, new \DateTimeImmutable('2025-12-31'), new Destination(new Location('Россия', 'Фактическая'), 5), RouteLogOrigin::Manual);
 
-        $route = $this->builder->buildFixed($waybill, $previous, true);
+        $route = $this->builder->buildFixed($waybill, $waybill->period(), $previous, true);
         $input = (new WaybillFormMapper(new LocationFormMapper()))->input($waybill, 1, $previous);
 
         self::assertSame($previous, $route?->predecessor());
@@ -590,7 +608,7 @@ final class WaybillRouteBuilderTest extends TestCase
         $manual = array_merge($mapper->blankTrip(), ['date' => '2026-01-10', 'country' => 'Россия', 'city' => 'В', 'distance' => '5']);
         array_splice($input['trips'], 1, 0, [$manual]);
 
-        $fixed = $builder->buildFixed($waybill, null, true, ...$mapper->updateCommand($waybill, $input)->trips);
+        $fixed = $builder->buildFixed($waybill, $waybill->period(), null, true, ...$mapper->updateCommand($waybill, $input)->trips);
         $logs = $this->logs($fixed);
 
         self::assertCount(3, $logs);
@@ -608,7 +626,7 @@ final class WaybillRouteBuilderTest extends TestCase
         $preview = $mapper->withRoute($input, $filled->route());
         $inserted = array_values(array_filter($preview['trips'], static fn (array $trip): bool => 'В' === $trip['city']));
         self::assertSame('', $inserted[0]['id']);
-        $repeated = $builder->buildFixed($waybill, null, true, ...$mapper->updateCommand($waybill, $preview)->trips);
+        $repeated = $builder->buildFixed($waybill, $waybill->period(), null, true, ...$mapper->updateCommand($waybill, $preview)->trips);
         $repeatedLogs = $this->logs($repeated);
         self::assertCount(3, $repeatedLogs);
         self::assertSame('Россия, Клиент', $repeatedLogs[1]->departure()->name);
@@ -622,7 +640,7 @@ final class WaybillRouteBuilderTest extends TestCase
     {
         $waybill = $this->draft();
         $previous = new RouteLog(Uuid::v7(), $waybill->vehicle(), null, new \DateTimeImmutable('2025-12-31'), new Destination(new Location('Россия', 'Не база'), 5), RouteLogOrigin::Manual);
-        $fixed = $this->builder->buildFixed($waybill, $previous, true);
+        $fixed = $this->builder->buildFixed($waybill, $waybill->period(), $previous, true);
         $settings = new RouteSettings(new Location('Россия', 'База'), new Destination(new Location('Россия', 'Клиент'), 10));
 
         $result = (new WaybillRouteFiller())->fill(
@@ -641,7 +659,7 @@ final class WaybillRouteBuilderTest extends TestCase
     {
         $waybill = $this->draft('Старт');
         $previous = new RouteLog(Uuid::v7(), $waybill->vehicle(), null, new \DateTimeImmutable('2025-12-31'), new Destination(new Location('Россия', 'База'), 5), RouteLogOrigin::Manual);
-        $fixed = $this->builder->buildFixed($waybill, $previous, true);
+        $fixed = $this->builder->buildFixed($waybill, $waybill->period(), $previous, true);
         $settings = new RouteSettings(new Location('Россия', 'База'), new Destination(new Location('Россия', 'Клиент'), 10));
 
         $result = (new WaybillRouteFiller())->fill(
@@ -656,6 +674,46 @@ final class WaybillRouteBuilderTest extends TestCase
         $first = $this->logs($result->route())[0];
         self::assertSame($previous, $first->previous);
         self::assertSame('Россия, База', $first->departure()->name);
+    }
+
+    public function test_date_only_trip_after_predecessor_keeps_selected_day_without_technical_time(): void
+    {
+        $waybill = $this->draft();
+        $previous = new RouteLog(Uuid::v7(), $waybill->vehicle(), null, new \DateTimeImmutable('2026-01-30 18:00:00.123456+03:00'), new Destination(new Location('Россия', 'Другая база'), 5), RouteLogOrigin::Manual);
+        $mapper = new WaybillFormMapper(new LocationFormMapper());
+        $input = $mapper->input($waybill, 1, $previous);
+        $input['trips'] = [array_merge($mapper->blankTrip(), ['date' => '2026-01-30', 'country' => 'Россия', 'city' => 'Ручная', 'distance' => '10'])];
+
+        $route = $this->builder->build($waybill, $waybill->period(), $previous, true, ...$mapper->updateCommand($waybill, $input)->trips);
+        $logs = $this->logs($route);
+
+        self::assertCount(1, $logs);
+        self::assertSame($previous, $logs[0]->previous);
+        self::assertSame('2026-01-30 00:00:00.000000', $logs[0]->date->format('Y-m-d H:i:s.u'));
+        self::assertSame('2026-01-30 18:00:00.123456+03:00', $previous->date->format('Y-m-d H:i:s.uP'));
+    }
+
+    public function test_date_only_insert_between_same_day_trips_normalizes_all_calendar_dates(): void
+    {
+        $waybill = $this->draft();
+        $first = new RouteLog(Uuid::v7(), $waybill->vehicle(), null, new \DateTimeImmutable('2026-01-10 10:00:00.123456+03:00'), new Destination(new Location('Россия', 'Первая'), 10), RouteLogOrigin::Manual);
+        $next = new RouteLog(Uuid::v7(), $waybill->vehicle(), $first, new \DateTimeImmutable('2026-01-10 18:00:00.654321+03:00'), new Destination(new Location('Россия', 'Вторая'), 10), RouteLogOrigin::Manual);
+        $waybill->setTrips($first, $next);
+        $mapper = new WaybillFormMapper(new LocationFormMapper());
+        $input = $mapper->input($waybill, 1);
+        $inserted = array_merge($mapper->blankTrip(), ['date' => '2026-01-10', 'country' => 'Россия', 'city' => 'Вставленная', 'distance' => '5']);
+        array_splice($input['trips'], 1, 0, [$inserted]);
+
+        $route = $this->builder->build($waybill, $waybill->period(), null, true, ...$mapper->updateCommand($waybill, $input)->trips);
+        $logs = $this->logs($route);
+
+        self::assertCount(3, $logs);
+        self::assertEquals($first->id, $logs[0]->id);
+        self::assertEquals($next->id, $logs[2]->id);
+        self::assertSame(
+            ['2026-01-10 00:00:00.000000', '2026-01-10 00:00:00.000000', '2026-01-10 00:00:00.000000'],
+            array_map(static fn (RouteLog $log): string => $log->date->format('Y-m-d H:i:s.u'), $logs),
+        );
     }
 
     /** @return list<TripInput> */

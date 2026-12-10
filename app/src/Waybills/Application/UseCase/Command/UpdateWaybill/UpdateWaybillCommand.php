@@ -25,6 +25,7 @@ final readonly class UpdateWaybillCommand extends Command
         public bool $routePresent,
         public array $absences = [],
         public ?RefuelingInputs $refuelings = null,
+        public ?int $number = null,
         TripInput ...$trips,
     ) {
         $this->trips = $trips;

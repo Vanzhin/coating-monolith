@@ -17,6 +17,7 @@ use App\Waybills\Application\UseCase\Query\GetPagedVehicles\GetPagedVehiclesQuer
 use App\Waybills\Application\UseCase\Query\GetVehicle\GetVehicleQuery;
 use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelType;
+use App\Waybills\Domain\Aggregate\Vehicle\VehicleType;
 use App\Waybills\Domain\Repository\VehicleFilter;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -130,7 +131,7 @@ final class VehicleController extends AbstractController
         }
 
         return $this->render('cabinet/waybill/vehicle/form.html.twig', [
-            'input' => $input, 'id' => $id, 'error' => $error, 'fuelTypes' => FuelType::cases(),
+            'input' => $input, 'id' => $id, 'error' => $error, 'fuelTypes' => FuelType::cases(), 'vehicleTypes' => VehicleType::cases(),
             'selectedFuelTypes' => $selectedFuelTypes, 'timezone' => date_default_timezone_get(), 'settlementTypes' => SettlementType::cases(),
         ], new Response(status: $status));
     }

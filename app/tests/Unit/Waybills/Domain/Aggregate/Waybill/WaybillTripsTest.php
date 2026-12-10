@@ -65,6 +65,19 @@ final class WaybillTripsTest extends TestCase
         self::assertSame(5, $draft->distance());
     }
 
+    public function test_same_day_trips_keep_chain_order_regardless_of_time(): void
+    {
+        $vehicle = $this->vehicle();
+        $draft = $this->draft($vehicle);
+        $first = $this->trip($vehicle, null, '2026-01-10 18:00:00+03:00', 'Б');
+        $second = $this->trip($vehicle, $first, '2026-01-10 09:00:00+03:00', 'В');
+
+        $draft->assertTrips(102, $first, $second);
+
+        self::assertSame($first, $second->previous);
+        self::assertFalse($draft->isLocked());
+    }
+
     public function test_invalid_trip_replacement_preserves_previous_trips(): void
     {
         $vehicle = $this->vehicle();
@@ -247,26 +260,26 @@ final class WaybillTripsTest extends TestCase
         $draft->assertTrips(101, $trip);
     }
 
-    public function test_rejects_trip_before_period_start_on_the_same_day(): void
+    public function test_accepts_trip_before_period_start_time_on_the_same_day(): void
     {
         $vehicle = $this->vehicle();
         $draft = $this->draft($vehicle);
         $trip = $this->trip($vehicle, null, '2026-01-01 07:59:59.999999+03:00', 'Б');
 
-        $this->expectException(AppException::class);
-        $this->expectExceptionMessage('вне периода');
         $draft->assertTrips(101, $trip);
+
+        self::assertFalse($draft->isLocked());
     }
 
-    public function test_rejects_trip_after_period_end_on_the_same_day(): void
+    public function test_accepts_trip_after_period_end_time_on_the_same_day(): void
     {
         $vehicle = $this->vehicle();
         $draft = $this->draft($vehicle);
         $trip = $this->trip($vehicle, null, '2026-01-31 18:00:00.000001+03:00', 'Б');
 
-        $this->expectException(AppException::class);
-        $this->expectExceptionMessage('вне периода');
         $draft->assertTrips(101, $trip);
+
+        self::assertFalse($draft->isLocked());
     }
 
     public function test_accepts_trips_at_both_period_boundaries(): void

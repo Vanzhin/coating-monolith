@@ -43,15 +43,18 @@ final class WaybillFormMapper
 
         return [
             'version' => (string) $version,
+            'number' => (string) $waybill->getNumber(),
             'initialOdometer' => (string) $waybill->odometerStart(),
             'initialFuel' => (string) $waybill->fuelStart(),
             'vehicleModel' => $waybill->vehicleModel(),
+            'vehicleType' => $waybill->vehicleType()->value ?? '',
             'vehicleRegistrationNumber' => $waybill->vehicleRegistrationNumber()->value(),
             'driverName' => null === $driver ? 'Не указан' : $driver->fullName->fullString(),
             'availableFuelTypes' => array_map(static fn (FuelType $type): string => $type->value, $waybill->vehicleFuelTypes()),
             'defaultFuelType' => $waybill->vehicle()->getDefaultFuelType()->value,
             'legacyRefuelingTotal' => $fuel?->refuelingsOrNull()?->total(),
             'initialLocation' => $this->locationMapper->present($previous?->destination->location ?? $waybill->vehicle()->initialLocation()),
+            'predecessorDate' => $previous?->date->format('Y-m-d') ?? '',
             'blankTrip' => $this->blankTrip(),
             'from' => $waybill->period()->from()->format('Y-m-d'),
             'to' => $waybill->period()->to()->format('Y-m-d'),
@@ -86,7 +89,7 @@ final class WaybillFormMapper
             }
         }
         $input['trips'] = $this->tripRows($route, $previousRows);
-        $input['initialLocation'] = $this->locationMapper->present($route->predecessor()?->destination->location ?? $route->vehicle()->initialLocation());
+        $input['initialLocation'] = $this->locationMapper->present($route->predecessor()?->destination->location ?? $route->vehicle()->currentLocation());
 
         return $input;
     }
@@ -158,13 +161,18 @@ final class WaybillFormMapper
 
         return [
             'from' => '', 'to' => '',
-            'initialLocation' => $this->locationMapper->present($vehicle->routeStartLocation ?? $vehicle->initialLocation),
+            'number' => '',
+            'suggestedNumber' => null !== $vehicle->suggestedWaybillNumber && $vehicle->suggestedWaybillNumber <= Waybill::MAX_NUMBER ? $vehicle->suggestedWaybillNumber : null,
+            'numberSequenceExhausted' => null !== $vehicle->suggestedWaybillNumber && $vehicle->suggestedWaybillNumber > Waybill::MAX_NUMBER,
+            'initialLocation' => $this->locationMapper->present($vehicle->routeStartLocation ?? $vehicle->currentLocation ?? $vehicle->initialLocation),
+            'predecessorDate' => $vehicle->routeStartDate?->format('Y-m-d') ?? '',
             'blankTrip' => $this->blankTrip(),
             'initialOdometer' => (string) $vehicle->odometer,
             'initialFuel' => (string) $vehicle->fuelRemaining,
             'currentVehicleOdometer' => (string) $vehicle->odometer,
             'currentVehicleFuel' => (string) $vehicle->fuelRemaining,
             'vehicleModel' => $vehicle->model,
+            'vehicleType' => $vehicle->type ?? '',
             'vehicleRegistrationNumber' => $vehicle->registrationNumber,
             'driverName' => $vehicle->driverName ?? 'Не указан',
             'availableFuelTypes' => $vehicle->fuelTypes,
@@ -174,6 +182,62 @@ final class WaybillFormMapper
             'fuelType' => $vehicle->defaultFuelType,
             'refuelings' => [], 'fuelRemaining' => '', 'trips' => [], 'absences' => [],
         ];
+    }
+
+    /**
+     * @param array<string, mixed> $input
+     *
+     * @return list<array{title: string, fields: array<string, string>}>
+     */
+    public function submittedValues(array $input): array
+    {
+        $sections = [[
+            'title' => 'Путевой лист',
+            'fields' => $this->submittedFields($input, [
+                'number' => 'Номер путевого листа', 'from' => 'Начало периода', 'to' => 'Окончание периода',
+                'odometerEnd' => 'Конечный одометр, км', 'fuelRemaining' => 'Конечный остаток топлива, л',
+            ]),
+        ]];
+        foreach ([
+            'trips' => ['Поездка', ['date' => 'Дата', 'distance' => 'Расстояние, км', 'country' => 'Страна', 'cityType' => 'Тип населённого пункта', 'city' => 'Населённый пункт', 'street' => 'Улица', 'house' => 'Дом', 'enterprise' => 'Предприятие']],
+            'refuelings' => ['Заправка', ['date' => 'Дата', 'fuelType' => 'Вид топлива', 'quantity' => 'Количество, л']],
+            'absences' => ['Период без поездок', ['from' => 'Начало', 'to' => 'Окончание']],
+        ] as $key => [$title, $fields]) {
+            $rows = $input[$key] ?? [];
+            if (!is_array($rows)) {
+                continue;
+            }
+            $number = 0;
+            foreach ($rows as $row) {
+                if (!is_array($row)) {
+                    continue;
+                }
+                $submitted = $this->submittedFields($row, $fields);
+                if ([] !== $submitted) {
+                    $sections[] = ['title' => $title.' '.++$number, 'fields' => $submitted];
+                }
+            }
+        }
+
+        return $sections;
+    }
+
+    /**
+     * @param array<string, mixed>  $input
+     * @param array<string, string> $fields
+     *
+     * @return array<string, string>
+     */
+    private function submittedFields(array $input, array $fields): array
+    {
+        $values = [];
+        foreach ($fields as $key => $label) {
+            if (isset($input[$key]) && is_string($input[$key])) {
+                $values[$label] = $input[$key];
+            }
+        }
+
+        return $values;
     }
 
     /** @param array<string, mixed> $input */
@@ -194,7 +258,7 @@ final class WaybillFormMapper
         $trips = $this->trips($input);
 
         return new CreateWaybillCommand($vehicleId, $period, $this->odometerEnd($input), $this->fuel($initialFuel, null, $input),
-            true, $initialOdometer, $initialFuel, $this->refuelings($input), $this->absences($input), ...$trips);
+            true, $initialOdometer, $initialFuel, $this->refuelings($input), $this->absences($input), $this->waybillNumber($input), ...$trips);
     }
 
     /** @param array<string, mixed> $input */
@@ -211,7 +275,7 @@ final class WaybillFormMapper
         }
 
         return new UpdateWaybillCommand($waybill->getId(), $version, $period, $this->odometerEnd($input), $this->fuel((string) $waybill->fuelStart(), $waybill->fuelOrNull(), $input),
-            true, $this->absences($input, $waybill), $this->refuelings($input, $waybill), ...$trips);
+            true, $this->absences($input, $waybill), $this->refuelings($input, $waybill), $this->waybillNumber($input, $waybill->getNumber()), ...$trips);
     }
 
     /**
@@ -258,17 +322,18 @@ final class WaybillFormMapper
                 if (false === $originalDistance) {
                     throw new AppException('Укажите исходное расстояние автоматической поездки.');
                 }
-                $originalDate = $this->date($this->text($row, 'originalDate'));
+                $originalDate = $this->tripDate($this->text($row, 'originalDate'));
                 $originalDestination = new Destination($this->location($row, 'original'), $originalDistance);
             }
             $original = $known[$id] ?? null;
+            $dateInput = $this->text($row, 'date');
             $location = $this->location($row);
             if (null !== $original) {
                 $location = $location->withCoordinatesFromUnchangedAddress($original->destination->location);
             }
             $trips[] = new TripInput(
                 '' === $id ? null : Uuid::fromString($id),
-                $this->date($this->text($row, 'date'), $original?->date),
+                $this->tripDate($dateInput, $original?->date),
                 new Destination($location, $distance),
                 $origin,
                 '' === $pairId ? null : Uuid::fromString($pairId),
@@ -412,6 +477,26 @@ final class WaybillFormMapper
     }
 
     /** @param array<string, mixed> $input */
+    private function waybillNumber(array $input, ?int $current = null): ?int
+    {
+        $value = $this->text($input, 'number');
+        if ('' === $value) {
+            return $current;
+        }
+        if (1 !== preg_match('/\A[+-]?[0-9]+\z/', $value)) {
+            throw new AppException('Укажите номер путевого листа целым числом.');
+        }
+        $digits = ltrim($value, '+-0');
+        $normalized = (str_starts_with($value, '-') ? '-' : '').('' === $digits ? '0' : $digits);
+        $number = filter_var($normalized, FILTER_VALIDATE_INT);
+        if (false === $number) {
+            throw new AppException('Номер путевого листа выходит за пределы представления целого числа.');
+        }
+
+        return $number;
+    }
+
+    /** @param array<string, mixed> $input */
     private function odometerEnd(array $input): ?int
     {
         $odometer = trim($this->text($input, 'odometerEnd'));
@@ -439,6 +524,11 @@ final class WaybillFormMapper
     private function dateWithSeconds(string $input): string
     {
         return 1 === preg_match('/\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}\z/', $input) ? $input.':00' : $input;
+    }
+
+    private function tripDate(string $input, ?\DateTimeImmutable $existing = null): \DateTimeImmutable
+    {
+        return $this->date($input, $existing)->setTime(0, 0);
     }
 
     private function date(string $input, ?\DateTimeImmutable $existing = null): \DateTimeImmutable

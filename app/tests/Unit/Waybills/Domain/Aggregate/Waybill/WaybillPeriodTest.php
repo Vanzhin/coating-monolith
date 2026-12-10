@@ -54,6 +54,20 @@ final class WaybillPeriodTest extends TestCase
         self::assertFalse($period->contains(new \DateTimeImmutable('2026-09-30')));
     }
 
+    public function test_calendar_day_containment_is_inclusive_without_changing_instant_containment(): void
+    {
+        $period = $this->period('2026-10-01 18:00', '2026-10-31 08:00');
+        $beforeStartTime = new \DateTimeImmutable('2026-10-01 00:00');
+        $afterEndTime = new \DateTimeImmutable('2026-10-31 23:59');
+
+        self::assertTrue($period->containsDay($beforeStartTime));
+        self::assertTrue($period->containsDay($afterEndTime));
+        self::assertFalse($period->containsDay(new \DateTimeImmutable('2026-09-30')));
+        self::assertFalse($period->containsDay(new \DateTimeImmutable('2026-11-01')));
+        self::assertFalse($period->contains($beforeStartTime));
+        self::assertFalse($period->contains($afterEndTime));
+    }
+
     public function test_periods_intersect_when_they_share_a_calendar_day(): void
     {
         $first = $this->period('2026-10-01', '2026-10-15 08:00');

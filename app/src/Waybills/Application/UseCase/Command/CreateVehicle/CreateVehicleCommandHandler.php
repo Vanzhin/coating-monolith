@@ -24,10 +24,10 @@ final readonly class CreateVehicleCommandHandler implements CommandHandlerInterf
         if (!$this->access->canAccess()) {
             throw new ForbiddenException();
         }
-        $vehicle = new Vehicle(
+        $vehicle = Vehicle::create(
             Uuid::v7(), $command->model, new RegistrationNumber($command->registrationNumber),
             $command->initialAt, $this->locations->resolve($command->initialLocation), $command->initialOdometer,
-            $command->initialFuelRemaining, $command->consumptionRate, $command->defaultFuelType,
+            $command->initialFuelRemaining, $command->vehicleType, $command->consumptionRate, $command->defaultFuelType,
             ...$command->fuelTypes,
         );
         $this->vehicles->add($vehicle);

@@ -12,6 +12,7 @@ use App\Waybills\Domain\Aggregate\Route\RouteLog;
 use App\Waybills\Domain\Aggregate\Route\RouteLogOrigin;
 use App\Waybills\Domain\Aggregate\Vehicle\RegistrationNumber;
 use App\Waybills\Domain\Aggregate\Vehicle\Vehicle;
+use App\Waybills\Domain\Aggregate\Vehicle\VehicleType;
 use Brick\Math\BigDecimal;
 use Brick\Math\Exception\NumberFormatException;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -29,10 +30,28 @@ final class VehicleStateTest extends TestCase
         self::assertSame($initialAt, $vehicle->initialAt());
         self::assertSame('2025-12-31 17:45:12.123456+03:00', $vehicle->initialAt()->format('Y-m-d H:i:s.uP'));
         self::assertSame($location, $vehicle->initialLocation());
+        self::assertSame($location, $vehicle->currentLocation());
         self::assertSame(100, $vehicle->initialOdometer());
         self::assertSame(100, $vehicle->currentOdometer());
         self::assertSame('20.25', (string) $vehicle->initialFuelRemaining());
         self::assertSame('20.25', (string) $vehicle->fuelRemaining());
+    }
+
+    public function test_new_vehicle_requires_a_type_and_legacy_vehicle_may_stay_without_one(): void
+    {
+        $location = new Location('А');
+        $created = Vehicle::create(
+            Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'),
+            $location, 0, BigDecimal::zero(), VehicleType::Truck,
+        );
+        self::assertSame(VehicleType::Truck, $created->getType());
+
+        $legacy = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('B123BC77'), new \DateTimeImmutable('2025-01-01'), $location, 0, BigDecimal::zero());
+        self::assertNull($legacy->getType());
+        $legacy->changeType(VehicleType::Passenger);
+        self::assertSame(VehicleType::Passenger, $legacy->getType());
+        $legacy->changeType(null);
+        self::assertNull($legacy->getType());
     }
 
     public function test_zero_initial_readings_and_empty_route_are_valid(): void
@@ -44,6 +63,7 @@ final class VehicleStateTest extends TestCase
         self::assertSame('0', (string) $vehicle->initialFuelRemaining());
         self::assertSame(0, $vehicle->currentOdometer());
         self::assertSame('0', (string) $vehicle->fuelRemaining());
+        self::assertSame($vehicle->initialLocation(), $vehicle->currentLocation());
     }
 
     public function test_approving_linked_routes_updates_current_readings_but_not_initial_state(): void
@@ -56,6 +76,8 @@ final class VehicleStateTest extends TestCase
 
         self::assertSame(105, $vehicle->currentOdometer());
         self::assertSame('17.5', (string) $vehicle->fuelRemaining());
+        self::assertSame('В', $vehicle->currentLocation()->country);
+        self::assertSame($initialLocation, $vehicle->initialLocation());
 
         $third = $this->log($vehicle, $second, '2026-02-01', 'А', 4);
         $vehicle->approveRoute(new Route($vehicle, $third, $third), $second, BigDecimal::of('0'));
@@ -63,8 +85,21 @@ final class VehicleStateTest extends TestCase
         self::assertSame(100, $vehicle->initialOdometer());
         self::assertSame('20', (string) $vehicle->initialFuelRemaining());
         self::assertSame($initialLocation, $vehicle->initialLocation());
+        self::assertSame('А', $vehicle->currentLocation()->country);
         self::assertSame(109, $vehicle->currentOdometer());
         self::assertSame('0', (string) $vehicle->fuelRemaining());
+    }
+
+    public function test_trips_on_the_same_date_update_the_current_location_by_the_chain(): void
+    {
+        $vehicle = $this->vehicle(100, 20);
+        $first = $this->log($vehicle, null, '2026-01-01', 'Б', 2);
+        $second = $this->log($vehicle, $first, '2026-01-01', 'В', 3);
+
+        $vehicle->approveRoute(new Route($vehicle, $first, $second), null, BigDecimal::of('15'));
+
+        self::assertSame('В', $vehicle->currentLocation()->country);
+        self::assertSame(105, $vehicle->currentOdometer());
     }
 
     public function test_fractional_fuel_readings_are_preserved_exactly(): void
@@ -88,6 +123,7 @@ final class VehicleStateTest extends TestCase
             self::assertStringContainsString('одометра слишком велико', $exception->getMessage());
             self::assertSame(PHP_INT_MAX, $vehicle->currentOdometer());
             self::assertSame('20', (string) $vehicle->fuelRemaining());
+            self::assertSame($vehicle->initialLocation(), $vehicle->currentLocation());
         }
     }
 

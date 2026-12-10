@@ -10,6 +10,7 @@ use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelType;
 use App\Waybills\Domain\Aggregate\Vehicle\RegistrationNumber;
 use App\Waybills\Domain\Aggregate\Vehicle\Vehicle;
+use App\Waybills\Domain\Aggregate\Vehicle\VehicleType;
 use Brick\Math\BigDecimal;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Uid\Uuid;
@@ -52,6 +53,19 @@ final class VehicleTest extends TestCase
         self::assertSame('New model', $vehicle->getModel());
         self::assertSame('a123bc999', $vehicle->getRegistrationNumber()->value());
         self::assertSame([FuelType::Ai92, FuelType::Ai95], $vehicle->getFuelTypes());
+    }
+
+    public function test_type_is_optional_and_can_be_changed_or_left_unknown(): void
+    {
+        $vehicle = $this->vehicle();
+        self::assertNull($vehicle->getType());
+
+        $vehicle->changeType(VehicleType::Passenger);
+        self::assertSame(VehicleType::Passenger, $vehicle->getType());
+        $vehicle->changeType(VehicleType::Truck);
+        self::assertSame(VehicleType::Truck, $vehicle->getType());
+        $vehicle->changeType(null);
+        self::assertNull($vehicle->getType());
     }
 
     public function test_cannot_create_vehicle_with_empty_model(): void

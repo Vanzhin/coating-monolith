@@ -10,6 +10,7 @@ use App\Waybills\Application\DTO\VehicleDTO;
 use App\Waybills\Application\UseCase\Command\CreateVehicle\CreateVehicleCommand;
 use App\Waybills\Application\UseCase\Command\UpdateVehicle\UpdateVehicleCommand;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelType;
+use App\Waybills\Domain\Aggregate\Vehicle\VehicleType;
 use App\Waybills\Infrastructure\Mapper\LocationFormMapper;
 use Brick\Math\BigDecimal;
 use Brick\Math\Exception\MathException;
@@ -24,7 +25,7 @@ final class VehicleFormMapper
     public function newVehicleInput(): array
     {
         return [
-            'model' => '', 'registrationNumber' => '', 'consumptionRate' => '',
+            'model' => '', 'registrationNumber' => '', 'consumptionRate' => '', 'vehicleType' => '',
             'defaultFuelType' => FuelType::Ai95->value, 'initialAt' => '',
             'initialLocationId' => '', 'initialCountry' => '', 'initialCity' => '', 'initialCityType' => '', 'initialStreet' => '', 'initialHouse' => '',
             'initialEnterprise' => '',
@@ -57,7 +58,7 @@ final class VehicleFormMapper
         return new CreateVehicleCommand(
             $input['model'], $input['registrationNumber'], $date, $location,
             $this->odometer($input['initialOdometer']), $fuelRemaining, $this->consumptionRate($input['consumptionRate']),
-            $this->fuelType($input['defaultFuelType']), ...$this->selectedFuelTypes($fuelTypes),
+            $this->fuelType($input['defaultFuelType']), $this->requiredVehicleType($input['vehicleType']), ...$this->selectedFuelTypes($fuelTypes),
         );
     }
 
@@ -69,7 +70,7 @@ final class VehicleFormMapper
     {
         return new UpdateVehicleCommand(
             $id, $input['model'], $input['registrationNumber'], $this->consumptionRate($input['consumptionRate']),
-            $this->fuelType($input['defaultFuelType']), ...$this->selectedFuelTypes($fuelTypes),
+            $this->fuelType($input['defaultFuelType']), $this->vehicleType($input['vehicleType']), ...$this->selectedFuelTypes($fuelTypes),
         );
     }
 
@@ -96,12 +97,27 @@ final class VehicleFormMapper
         return FuelType::tryFrom($value) ?? throw new AppException('Укажите допустимую марку топлива.');
     }
 
+    private function requiredVehicleType(string $value): VehicleType
+    {
+        return $this->vehicleType($value) ?? throw new AppException('Выберите тип автомобиля: легковой или грузовой.');
+    }
+
+    private function vehicleType(string $value): ?VehicleType
+    {
+        if ('' === $value) {
+            return null;
+        }
+
+        return VehicleType::tryFrom($value) ?? throw new AppException('Укажите допустимый тип автомобиля.');
+    }
+
     /** @return array<string, string> */
     public function vehicleInput(?VehicleDTO $vehicle): array
     {
         return [
             'model' => $vehicle->model ?? '',
             'registrationNumber' => strtoupper($vehicle->registrationNumber ?? ''),
+            'vehicleType' => $vehicle->type ?? '',
             'defaultFuelType' => $vehicle->defaultFuelType ?? '',
             'consumptionRate' => null === $vehicle?->consumptionRate ? '' : (string) $vehicle->consumptionRate,
         ];

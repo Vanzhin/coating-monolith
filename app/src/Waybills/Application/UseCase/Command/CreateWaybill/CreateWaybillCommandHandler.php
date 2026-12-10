@@ -32,6 +32,11 @@ final readonly class CreateWaybillCommandHandler implements CommandHandlerInterf
 
     public function __invoke(CreateWaybillCommand $command): string
     {
+        return $this->waybills->transactional(fn (): string => $this->create($command));
+    }
+
+    private function create(CreateWaybillCommand $command): string
+    {
         if (!$this->access->canCreate()) {
             throw new ForbiddenException();
         }
@@ -40,12 +45,12 @@ final readonly class CreateWaybillCommandHandler implements CommandHandlerInterf
         if (!$this->access->canCreateFor($vehicle)) {
             throw new ForbiddenException();
         }
-        $number = $this->waybills->nextNumber($this->access->currentUserId());
+        $number = $command->number ?? $this->waybills->nextNumber($this->access->currentUserId());
         $waybill = Waybill::createDraft(Uuid::v7(), $number, $vehicle, new DateTimeInterval($command->period->from(), $command->period->to()));
         $waybill->assertInitialReadingsMatchEntered($command->expectedOdometerStart, $command->expectedFuelStart);
         $previous = $this->waybills->findPredecessor($waybill);
         $trips = $this->locations->resolveTrips($waybill, $previous, ...$command->trips);
-        $route = $this->routes->build($waybill, $previous, $command->routePresent, ...$trips);
+        $route = $this->routes->build($waybill, $command->period, $previous, $command->routePresent, ...$trips);
         $operations = $this->refuelings->build($waybill, $command->refuelings);
         $waybill->reviseDraftWithRefuelingOperations($command->period, $command->odometerEnd, $command->fuel, $route, $operations, ...$command->absences);
         $this->waybills->add($waybill);

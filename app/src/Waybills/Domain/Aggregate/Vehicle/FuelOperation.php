@@ -24,7 +24,7 @@ final class FuelOperation
             throw new AppException('Дата топливной операции не может быть раньше начала истории автомобиля.');
         }
         if (!$vehicle->supportsFuelType($fuelType)) {
-            throw new AppException('Выбранный вид топлива не указан для автомобиля.');
+            throw new AppException(sprintf('Марка топлива «%s» удалена из карточки автомобиля. Добавьте её обратно или исправьте заправку.', $fuelType->value));
         }
         if (FuelOperationType::Refueling === $type && !$change->isPositive()) {
             throw new AppException('Количество заправленного топлива должно быть положительным.');

@@ -127,6 +127,7 @@ export default class extends Controller {
 
     _onInput() {
         this._seq += 1;
+        if (this.element.dataset) delete this.element.dataset.manualAddress;
         this._hidden.value = ''; // правка инвалидирует выбор, пока не выбрана новая строка
         this._hiddenTitle.value = '';
         this._clearHint();
@@ -364,6 +365,7 @@ export default class extends Controller {
     }
 
     _onBlur() {
+        if (this.element.dataset?.manualAddress === 'true') return;
         if ('' !== this.element.value.trim() && '' === this._hidden.value) {
             this._hint.classList.remove('d-none');
         }

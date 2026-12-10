@@ -17,12 +17,14 @@ use Symfony\Component\Uid\Uuid;
 class Vehicle extends Aggregate
 {
     private string $model;
+    private ?VehicleType $type = null;
     /** @var list<FuelType> */
     private array $fuelTypes;
     private FuelType $defaultFuelType;
     private int $currentOdometer;
     private BigDecimal $fuelRemaining;
     private ?DriverProfile $driver = null;
+    private Location $currentLocation;
 
     public function __construct(
         private Uuid $id,
@@ -45,6 +47,30 @@ class Vehicle extends Aggregate
         $this->rename($model);
         $this->changeFuelTypes($defaultFuelType, ...([] === $fuelTypes ? [$defaultFuelType] : $fuelTypes));
         $this->setConsumptionRate($consumptionRate);
+        $this->currentLocation = $initialLocation;
+    }
+
+    /**
+     * Создание нового автомобиля: тип обязателен. Старые записи без типа
+     * читаются через ORM как есть и допускают changeType(null) при редактировании.
+     */
+    public static function create(
+        Uuid $id,
+        string $model,
+        RegistrationNumber $registrationNumber,
+        \DateTimeImmutable $initialAt,
+        Location $initialLocation,
+        int $initialOdometer,
+        BigDecimal $initialFuelRemaining,
+        VehicleType $type,
+        ?PositiveNumber $consumptionRate = null,
+        FuelType $defaultFuelType = FuelType::Ai95,
+        FuelType ...$fuelTypes,
+    ): self {
+        $vehicle = new self($id, $model, $registrationNumber, $initialAt, $initialLocation, $initialOdometer, $initialFuelRemaining, $consumptionRate, $defaultFuelType, ...$fuelTypes);
+        $vehicle->type = $type;
+
+        return $vehicle;
     }
 
     public function rename(string $model): void
@@ -120,6 +146,11 @@ class Vehicle extends Aggregate
         return $this->initialLocation;
     }
 
+    public function currentLocation(): Location
+    {
+        return $this->currentLocation;
+    }
+
     public function initialOdometer(): int
     {
         return $this->initialOdometer;
@@ -185,6 +216,7 @@ class Vehicle extends Aggregate
             }
 
             $this->currentOdometer += $route->distance();
+            $this->currentLocation = $last->destination->location;
         }
         $this->fuelRemaining = $fuelRemaining;
     }
@@ -197,6 +229,16 @@ class Vehicle extends Aggregate
     public function getModel(): string
     {
         return $this->model;
+    }
+
+    public function getType(): ?VehicleType
+    {
+        return $this->type;
+    }
+
+    public function changeType(?VehicleType $type): void
+    {
+        $this->type = $type;
     }
 
     public function getRegistrationNumber(): RegistrationNumber

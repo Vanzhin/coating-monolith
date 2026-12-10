@@ -60,6 +60,7 @@ final class VehicleRepositoryTest extends KernelTestCase
         self::assertSame('2026-11-01T09:34:56.123456+00:00', $loaded->initialAt()->format('Y-m-d\TH:i:s.uP'));
         self::assertSame(123456, $loaded->currentOdometer());
         self::assertSame('42.75', (string) $loaded->fuelRemaining());
+        self::assertSame('База', $loaded->currentLocation()->city?->name);
 
         $trip = new RouteLog(Uuid::v7(), $loaded, null, new \DateTimeImmutable('2026-11-02'), new Destination(new Location('Россия', 'Назначение'), 44), RouteLogOrigin::Manual);
         $loaded->approveRoute(new Route($loaded, $trip, $trip), null, BigDecimal::of(10));
@@ -73,6 +74,7 @@ final class VehicleRepositoryTest extends KernelTestCase
         self::assertSame(123500, $updated->currentOdometer());
         self::assertSame('10', (string) $updated->fuelRemaining());
         self::assertSame(123456, $updated->initialOdometer());
+        self::assertSame('Назначение', $updated->currentLocation()->city?->name);
     }
 
     public function test_nullable_rate_and_default_fuel_type(): void

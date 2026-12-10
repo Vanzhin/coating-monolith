@@ -25,7 +25,7 @@ final readonly class WaybillRenderDataProjector
             foreach ($waybill->routeOdometers() as $entry) {
                 $trip = $entry->routeLog;
                 $routes[] = [
-                    'date' => $trip->date->format('d.m.Y H:i'),
+                    'date' => $trip->date->format('d.m.Y'),
                     'odometer_start' => (string) $entry->start,
                     'odometer_end' => (string) $entry->end,
                     'from' => $trip->departure()->toString(),
@@ -44,7 +44,7 @@ final readonly class WaybillRenderDataProjector
             'period_start' => new TextValue($waybill->period()->from()->format('d.m.Y')),
             'period_end' => new TextValue($waybill->period()->to()->format('d.m.Y')),
             'vehicle_model' => new TextValue($waybill->vehicleModel()),
-            'vehicle_type' => new TextValue(''),
+            'vehicle_type' => new TextValue($waybill->vehicleType()->value ?? ''),
             'registration_number' => new TextValue($waybill->vehicleRegistrationNumber()->formatted()),
             'driver_name' => new TextValue($driver?->fullName->fullString() ?? ''),
             'driver_short_name' => new TextValue($driver?->fullName->short() ?? ''),

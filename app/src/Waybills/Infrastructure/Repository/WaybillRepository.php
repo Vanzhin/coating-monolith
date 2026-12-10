@@ -31,21 +31,34 @@ final readonly class WaybillRepository implements WaybillRepositoryInterface
     /** @var \WeakMap<Waybill, int> */
     private \WeakMap $versions;
 
+    /** @var \WeakMap<Waybill, int> */
+    private \WeakMap $originalNumbers;
+
     public function __construct(private EntityManagerInterface $em, private Connection $connection)
     {
         $this->versions = new \WeakMap();
+        $this->originalNumbers = new \WeakMap();
+    }
+
+    public function transactional(callable $operation): mixed
+    {
+        try {
+            return $this->connection->transactional(static fn () => $operation());
+        } catch (\Throwable $exception) {
+            $this->clearAfterFailure();
+            throw $exception;
+        }
     }
 
     public function add(Waybill $waybill): void
     {
-        $waybill->assertEditable();
-        $waybill->assertOdometerMatchesTrips();
-        $waybill->assertSavedRefuelingsAreValid();
-        $trips = $waybill->trips();
-        $refuelings = $waybill->refuelingOperations()->all();
-        $flushed = false;
         try {
-            $version = $this->connection->transactional(function () use ($waybill, $trips, $refuelings, &$flushed): int {
+            $waybill->assertEditable();
+            $waybill->assertOdometerMatchesTrips();
+            $waybill->assertSavedRefuelingsAreValid();
+            $trips = $waybill->trips();
+            $refuelings = $waybill->refuelingOperations()->all();
+            $version = $this->connection->transactional(function () use ($waybill, $trips, $refuelings): int {
                 if ('read committed' !== $this->connection->fetchOne('SHOW transaction_isolation')) {
                     throw new \LogicException('Сохранение путевого листа требует изоляции READ COMMITTED.');
                 }
@@ -54,10 +67,12 @@ final readonly class WaybillRepository implements WaybillRepositoryInterface
                 $vehicle = $this->em->find(Vehicle::class, $waybill->vehicleId(), LockMode::PESSIMISTIC_WRITE)
                     ?? throw new AppException('Автомобиль путевого листа не найден.');
                 $waybill->assertCanSave($vehicle);
-                $old = $this->connection->fetchAssociative('SELECT vehicle_id, locked, version FROM waybills_waybill WHERE id = ? FOR UPDATE', [$waybill->getId()]);
+                $old = $this->connection->fetchAssociative('SELECT vehicle_id, locked, version, number FROM waybills_waybill WHERE id = ? FOR UPDATE', [$waybill->getId()]);
                 $expectedVersion = $this->versions[$waybill] ?? null;
                 if ((false === $old && null !== $expectedVersion)
-                    || (false !== $old && ($expectedVersion !== (int) $old['version'] || $old['vehicle_id'] !== $waybill->vehicleId() || $this->toBool($old['locked'])))) {
+                    || (false !== $old && ($expectedVersion !== (int) $old['version']
+                        || ($this->originalNumbers[$waybill] ?? null) !== (int) $old['number']
+                        || $old['vehicle_id'] !== $waybill->vehicleId() || $this->toBool($old['locked'])))) {
                     throw new AppException('Путевой лист изменился. Обновите данные и повторите операцию.');
                 }
                 if (false === $old) {
@@ -69,11 +84,13 @@ final readonly class WaybillRepository implements WaybillRepositoryInterface
                 $this->assertNoPendingTripChanges($draftIds, ...$trips);
                 $refuelingIds = $this->connection->fetchFirstColumn('SELECT id FROM waybills_fuel_operation WHERE vehicle_id = ? AND draft_waybill_id = ?', [$waybill->vehicleId(), $waybill->getId()]);
                 $this->assertNoPendingRefuelingChanges($refuelingIds, ...$refuelings);
+                if (false === $old || (int) $old['number'] !== $waybill->getNumber()) {
+                    $this->recordAssignedNumber($vehicle, $waybill->getNumber());
+                }
 
                 $this->connection->executeStatement('SET CONSTRAINTS uniq_waybills_route_log_previous, fk_waybills_route_log_previous, fk_waybills_route_log_draft, uniq_waybills_fuel_operation_draft_position, fk_waybills_fuel_operation_draft DEFERRED');
                 $this->em->persist($waybill);
                 $this->em->flush();
-                $flushed = true;
                 $this->syncDraftTrips($waybill, $draftIds, ...$trips);
                 $this->syncDraftRefuelings($waybill, $refuelingIds, ...$refuelings);
                 $version = false === $old ? 1 : (int) $old['version'] + 1;
@@ -87,16 +104,14 @@ final readonly class WaybillRepository implements WaybillRepositoryInterface
                 return $version;
             });
         } catch (\Throwable $exception) {
-            // После отката flush больше не соответствует данным БД.
-            if ($flushed) {
-                $this->em->close();
-            }
+            $this->clearAfterFailure();
             if ($exception instanceof DeadlockException) {
                 throw new AppException('Не удалось сохранить путевой лист из-за одновременного изменения. Попробуйте ещё раз.', previous: $exception);
             }
             throw $exception;
         }
         $this->versions[$waybill] = $version;
+        $this->originalNumbers[$waybill] = $waybill->getNumber();
     }
 
     public function finalize(Waybill $waybill): bool
@@ -154,8 +169,10 @@ final readonly class WaybillRepository implements WaybillRepositoryInterface
                 return $version;
             });
         } catch (\Throwable $exception) {
-            if ($flushed) {
-                $this->em->close();
+            if ($this->em->isOpen()) {
+                // После неудачного flush менеджер нельзя переиспользовать; до flush достаточно
+                // отсоединить изменённые объекты, чтобы отклонённая текущая точка не ушла в БД.
+                $flushed ? $this->em->close() : $this->em->clear();
             }
             throw $exception;
         }
@@ -198,6 +215,7 @@ final readonly class WaybillRepository implements WaybillRepositoryInterface
             $this->em->detach($waybill);
         });
         unset($this->versions[$waybill]);
+        unset($this->originalNumbers[$waybill]);
     }
 
     public function nextNumber(string $driverOwnerId): int
@@ -208,14 +226,39 @@ final readonly class WaybillRepository implements WaybillRepositoryInterface
         $number = $this->connection->fetchOne(<<<'SQL'
             UPDATE waybills_driver_profile
             SET next_waybill_number = next_waybill_number + 1
-            WHERE owner_id = ? AND next_waybill_number <= 2147483647
+            WHERE owner_id = ? AND next_waybill_number <= ?
             RETURNING next_waybill_number - 1
-            SQL, [$driverOwnerId]);
+            SQL, [$driverOwnerId, Waybill::MAX_NUMBER]);
         if (false === $number) {
+            if ($this->suggestedNumber($driverOwnerId) > Waybill::MAX_NUMBER) {
+                throw new AppException('Автоматическая нумерация путевых листов исчерпана. Укажите номер вручную.');
+            }
             throw new AppException('Не удалось выделить номер путевого листа. Проверьте карточку водителя.');
         }
 
         return (int) $number;
+    }
+
+    public function suggestedNumber(string $driverOwnerId): int
+    {
+        $number = $this->connection->fetchOne('SELECT next_waybill_number FROM waybills_driver_profile WHERE owner_id = ?', [$driverOwnerId]);
+        if (false === $number) {
+            throw new AppException('Не удалось определить следующий номер путевого листа. Проверьте карточку водителя.');
+        }
+
+        return (int) $number;
+    }
+
+    private function recordAssignedNumber(Vehicle $vehicle, int $number): void
+    {
+        $ownerId = $vehicle->driver()?->getOwnerId() ?? throw new \LogicException('У автомобиля путевого листа нет водителя.');
+        $updated = $this->connection->executeStatement(
+            'UPDATE waybills_driver_profile SET next_waybill_number = ? WHERE owner_id = ?',
+            [$number + 1, $ownerId],
+        );
+        if (1 !== $updated) {
+            throw new AppException('Не удалось обновить нумерацию путевых листов. Проверьте карточку водителя.');
+        }
     }
 
     public function findOneById(string $id): ?Waybill
@@ -240,9 +283,9 @@ final readonly class WaybillRepository implements WaybillRepositoryInterface
             $ids = $this->connection->fetchFirstColumn(<<<'SQL'
                 SELECT id FROM waybills_route_log
                 WHERE vehicle_id = ? AND draft_waybill_id IS NULL
-                  AND split_part(occurred_at, '|', 1)::timestamptz >= ?::timestamptz
-                  AND split_part(occurred_at, '|', 1)::timestamptz <= ?::timestamptz
-                SQL, [$waybill->vehicleId(), $waybill->period()->from()->format('Y-m-d H:i:s.uP'), $waybill->period()->to()->format('Y-m-d H:i:s.uP')]);
+                  AND occurred_at >= ?::date
+                  AND occurred_at <= ?::date
+                SQL, [$waybill->vehicleId(), $waybill->period()->from()->format('Y-m-d'), $waybill->period()->to()->format('Y-m-d')]);
         } else {
             $ids = $this->connection->fetchFirstColumn('SELECT id FROM waybills_route_log WHERE vehicle_id = ? AND draft_waybill_id = ?', [$waybill->vehicleId(), $id]);
         }
@@ -275,6 +318,7 @@ final readonly class WaybillRepository implements WaybillRepositoryInterface
         $waybill->restoreTrips(...$trips);
         $waybill->restoreRefuelingOperations(new RefuelingOperations(...$orderedRefuelings));
         $this->versions[$waybill] = (int) $version;
+        $this->originalNumbers[$waybill] = $waybill->getNumber();
 
         return $waybill;
     }
@@ -430,7 +474,7 @@ final readonly class WaybillRepository implements WaybillRepositoryInterface
         }
         if (null !== $predecessor && null !== $previous) {
             $location = Location::fromArray(json_decode((string) $predecessor['location'], true, flags: JSON_THROW_ON_ERROR));
-            if (!$location->samePlace($previous->destination->location) || ExactDateTimeType::parse((string) $predecessor['occurred_at']) != $previous->date) {
+            if (!$location->samePlace($previous->destination->location) || $previous->date->format('Y-m-d') !== $predecessor['occurred_at']) {
                 throw new AppException('Предыдущая поездка изменилась. Обновите данные и повторите операцию.');
             }
         }
@@ -446,7 +490,7 @@ final readonly class WaybillRepository implements WaybillRepositoryInterface
             $newIds[] = $id;
             $values = [
                 'previous_id' => null === $trip->previous ? null : (string) $trip->previous->id,
-                'occurred_at' => ExactDateTimeType::format($trip->date),
+                'occurred_at' => $trip->date->format('Y-m-d'),
                 'location' => json_encode($trip->destination->location, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
                 'enterprise' => $trip->destination->enterprise,
                 'distance' => $trip->distanceInKilometers(),
@@ -572,5 +616,12 @@ final readonly class WaybillRepository implements WaybillRepositoryInterface
     private function toBool(mixed $value): bool
     {
         return (bool) $this->connection->convertToPHPValue($value, Types::BOOLEAN);
+    }
+
+    private function clearAfterFailure(): void
+    {
+        if ($this->em->isOpen()) {
+            $this->em->clear();
+        }
     }
 }

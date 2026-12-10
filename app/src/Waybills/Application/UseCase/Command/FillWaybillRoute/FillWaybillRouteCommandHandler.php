@@ -40,6 +40,9 @@ final readonly class FillWaybillRouteCommandHandler implements CommandHandlerInt
     {
         $source = $command->command;
         [$waybill, $odometerStart] = $this->waybill($source);
+        if (null !== $source->number) {
+            Waybill::assertNumberIsValid($source->number);
+        }
         $vehicle = $waybill->vehicle();
         $settings = $vehicle->driver()?->getRouteSettings()
             ?? throw new AppException('Для автоматического заполнения укажите водителя автомобиля.');
@@ -48,7 +51,7 @@ final readonly class FillWaybillRouteCommandHandler implements CommandHandlerInt
 
         $previous = $this->waybills->findPredecessor($waybill);
         $trips = $this->locations->restoreTripCoordinates($waybill, $settings, $previous, ...$source->trips);
-        $fixedRoute = $this->routes->buildFixed($waybill, $previous, $source->routePresent, ...$trips);
+        $fixedRoute = $this->routes->buildFixed($waybill, $source->period, $previous, $source->routePresent, ...$trips);
         if (null === $fixedRoute) {
             throw new AppException('Для автоматического заполнения укажите маршрут.');
         }
@@ -91,7 +94,7 @@ final readonly class FillWaybillRouteCommandHandler implements CommandHandlerInt
         if (!$this->access->canCreateFor($vehicle)) {
             throw new ForbiddenException();
         }
-        $waybill = Waybill::createDraft(Uuid::v7(), 1, $vehicle, new DateTimeInterval($command->period->from(), $command->period->to()));
+        $waybill = Waybill::createDraft(Uuid::v7(), $command->number ?? 1, $vehicle, new DateTimeInterval($command->period->from(), $command->period->to()));
         $waybill->assertInitialReadingsMatchEntered($command->expectedOdometerStart, $command->expectedFuelStart);
 
         return [$waybill, $vehicle->currentOdometer()];

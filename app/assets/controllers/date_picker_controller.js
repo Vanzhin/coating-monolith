@@ -205,9 +205,21 @@ export default class extends Controller {
         };
     }
 
+    minDateValueChanged() {
+        this.resetCalendar();
+    }
+
+    maxDateValueChanged() {
+        this.resetCalendar();
+    }
+
     resetCalendar() {
         if (!this.calendar) return;
-        this.calendar.set({ selectedDates: this.draftDate ? [this.draftDate] : [] }, calendarResetOptions);
+        this.calendar.set({
+            dateMin: this.minDateValue,
+            dateMax: this.maxDateValue,
+            selectedDates: this.draftDate ? [this.draftDate] : [],
+        }, calendarResetOptions);
     }
 
     inputDate() {

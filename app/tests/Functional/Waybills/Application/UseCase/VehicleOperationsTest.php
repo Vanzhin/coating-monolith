@@ -18,6 +18,7 @@ use App\Waybills\Application\UseCase\Command\UpdateVehicle\UpdateVehicleCommand;
 use App\Waybills\Application\UseCase\Query\GetPagedVehicles\GetPagedVehiclesQuery;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelType;
+use App\Waybills\Domain\Aggregate\Vehicle\VehicleType;
 use App\Waybills\Domain\Repository\VehicleFilter;
 use App\Waybills\Domain\Repository\VehicleRepositoryInterface;
 use Brick\Math\BigDecimal;
@@ -60,13 +61,14 @@ final class VehicleOperationsTest extends KernelTestCase
         $id = $this->commands->execute($this->createVehicle('Модель', 'A123BC77', new PositiveNumber(8)));
         self::assertIsString($id);
         self::assertTrue(Uuid::isValid($id));
+        self::assertSame(VehicleType::Passenger, $this->vehicles->findOneById($id)?->getType());
 
-        $this->commands->execute(new UpdateVehicleCommand($id, 'Новая модель', 'B124CC77', null, FuelType::Ai98, FuelType::Ai98));
+        $this->commands->execute(new UpdateVehicleCommand($id, 'Новая модель', 'B124CC77', null, FuelType::Ai98, VehicleType::Truck, FuelType::Ai98));
         $this->em->clear();
 
         $vehicle = $this->vehicles->findOneById($id);
-        self::assertNotNull($vehicle);
         self::assertSame('Новая модель', $vehicle->getModel());
+        self::assertSame(VehicleType::Truck, $vehicle->getType());
         self::assertSame('b124cc77', $vehicle->getRegistrationNumber()->value());
         self::assertSame([FuelType::Ai98], $vehicle->getFuelTypes());
         self::assertSame(FuelType::Ai98, $vehicle->getDefaultFuelType());
@@ -89,7 +91,7 @@ final class VehicleOperationsTest extends KernelTestCase
         $id = $this->commands->execute($this->createVehicle('Вторая', 'K127HH77'));
         $this->expectException(AppException::class);
         $this->expectExceptionMessage('Автомобиль с таким госномером уже существует.');
-        $this->commands->execute(new UpdateVehicleCommand($id, 'Вторая', 'e126ec77', null, FuelType::Ai95, FuelType::Ai95));
+        $this->commands->execute(new UpdateVehicleCommand($id, 'Вторая', 'e126ec77', null, FuelType::Ai95, null, FuelType::Ai95));
     }
 
     public function test_query_bus_paginates_search(): void
@@ -110,7 +112,7 @@ final class VehicleOperationsTest extends KernelTestCase
         $this->expectException(ForbiddenException::class);
         match ($operation) {
             'create' => $this->commands->execute($this->createVehicle('Модель', 'O130PP77')),
-            'update' => $this->commands->execute(new UpdateVehicleCommand($id, 'Модель', 'O130PP77', null, FuelType::Ai95, FuelType::Ai95)),
+            'update' => $this->commands->execute(new UpdateVehicleCommand($id, 'Модель', 'O130PP77', null, FuelType::Ai95, null, FuelType::Ai95)),
             'query' => $this->queries->execute(new GetPagedVehiclesQuery(new VehicleFilter())),
             default => throw new \LogicException('Неизвестная операция.'),
         };
@@ -128,7 +130,7 @@ final class VehicleOperationsTest extends KernelTestCase
     {
         return new CreateVehicleCommand(
             $model, $number, new \DateTimeImmutable('2026-01-01'),
-            new Location('Россия', 'База'), 100, BigDecimal::of(10), $rate, FuelType::Ai95, FuelType::Ai95,
+            new Location('Россия', 'База'), 100, BigDecimal::of(10), $rate, FuelType::Ai95, VehicleType::Passenger, FuelType::Ai95,
         );
     }
 
