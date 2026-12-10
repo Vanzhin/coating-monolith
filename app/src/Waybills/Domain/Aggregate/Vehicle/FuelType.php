@@ -10,4 +10,5 @@ enum FuelType: string
     case Ai95 = 'АИ-95';
     case Ai98 = 'АИ-98';
     case Ai100 = 'АИ-100';
+    case Diesel = 'ДТ';
 }

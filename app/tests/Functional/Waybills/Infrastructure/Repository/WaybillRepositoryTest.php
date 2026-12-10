@@ -21,6 +21,9 @@ use App\Shared\Infrastructure\Database\Migrations\Version20261121000009;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000010;
 use App\Shared\Infrastructure\Database\Migrations\Version20261122000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261122000001;
+use App\Shared\Infrastructure\Database\Migrations\Version20261130000000;
+use App\Shared\Infrastructure\Database\Migrations\Version20261208000000;
+use App\Shared\Infrastructure\Database\Migrations\Version20261210000000;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
@@ -78,7 +81,7 @@ final class WaybillRepositoryTest extends KernelTestCase
         $this->connection->executeStatement('CREATE SCHEMA '.$this->schema);
         $this->ownsSchema = true;
         $this->connection->executeStatement('SET search_path TO '.$this->schema);
-        foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000003::class, Version20261121000004::class, Version20261121000005::class, Version20261121000006::class, Version20261121000007::class, Version20261121000008::class, Version20261121000009::class, Version20261121000010::class, Version20261122000000::class, Version20261122000001::class] as $class) {
+        foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000003::class, Version20261121000004::class, Version20261121000005::class, Version20261121000006::class, Version20261121000007::class, Version20261121000008::class, Version20261121000009::class, Version20261121000010::class, Version20261122000000::class, Version20261122000001::class, Version20261130000000::class, Version20261208000000::class, Version20261210000000::class] as $class) {
             // Run each migration twice to verify its idempotence.
             for ($i = 0; $i < 2; ++$i) {
                 $migration = new $class($this->connection, new NullLogger());
@@ -162,6 +165,7 @@ final class WaybillRepositoryTest extends KernelTestCase
         $this->repository->add($draft);
         $beforeTrips = $this->connection->fetchAllAssociative('SELECT * FROM waybills_route_log ORDER BY id');
         $beforeSheets = $this->connection->fetchAllAssociative('SELECT * FROM waybills_waybill ORDER BY id');
+        $beforeNumber = $this->repository->suggestedNumber('owner-OWN');
 
         $own = $draft->trips()[0];
         $updated = new RouteLog($own->id, $draft->vehicle(), null, $own->date, new Destination(new Location('Изменённая точка'), 19), RouteLogOrigin::Manual);
@@ -169,6 +173,7 @@ final class WaybillRepositoryTest extends KernelTestCase
         $foreignId = $foreign->trips()[0]->id;
         $collision = new RouteLog($foreignId, $draft->vehicle(), $new, $own->date, new Destination(new Location('Подменённая точка'), 7), RouteLogOrigin::Manual);
         $draft->setTrips($updated, $new, $collision);
+        $draft->changeNumber(7);
 
         try {
             $this->repository->add($draft);
@@ -177,8 +182,12 @@ final class WaybillRepositoryTest extends KernelTestCase
             self::assertSame('Поездка не принадлежит этому черновику.', $exception->getMessage());
         }
 
+        self::assertTrue($this->em->isOpen());
+        self::assertFalse($this->em->contains($draft));
+        $this->em->flush();
         self::assertSame($beforeTrips, $this->connection->fetchAllAssociative('SELECT * FROM waybills_route_log ORDER BY id'));
         self::assertSame($beforeSheets, $this->connection->fetchAllAssociative('SELECT * FROM waybills_waybill ORDER BY id'));
+        self::assertSame($beforeNumber, $this->repository->suggestedNumber('owner-OWN'));
     }
 
     /** @return iterable<string, array{bool}> */
@@ -742,18 +751,58 @@ final class WaybillRepositoryTest extends KernelTestCase
         $this->em->persist($secondDriver);
         $this->em->flush();
         $next = $this->sheet($vehicle, '2026-11-01', '2026-11-30', owner: 'second');
+        $draftId = $draft->getId();
+        $nextId = $next->getId();
+        self::assertTrue($this->em->contains($draft));
+        self::assertTrue($this->em->contains($vehicle));
+        self::assertTrue($this->em->contains($secondDriver));
+        self::assertSame(1, $this->repository->suggestedNumber('second'));
+        $draft->changeNumber(77);
 
         try {
-            $this->repository->add($next);
+            $this->repository->transactional(function () use ($next): void {
+                $next->changeNumber($this->repository->nextNumber('second'));
+                self::assertSame(1, $next->getNumber());
+                self::assertSame(2, $this->repository->suggestedNumber('second'));
+                $this->repository->add($next);
+            });
             self::fail('Второй черновик автомобиля должен быть отклонён.');
         } catch (AppException $e) {
             self::assertStringContainsString('черновик', $e->getMessage());
             self::assertStringNotContainsString('first', $e->getMessage());
         }
+        self::assertTrue($this->em->isOpen());
+        self::assertFalse($this->em->contains($draft));
+        self::assertFalse($this->em->contains($vehicle));
+        self::assertFalse($this->em->contains($secondDriver));
+        $this->em->flush();
+        self::assertSame(1, (int) $this->connection->fetchOne('SELECT number FROM waybills_waybill WHERE id = ?', [$draftId]));
+        self::assertSame(1, (int) $this->connection->fetchOne('SELECT version FROM waybills_waybill WHERE id = ?', [$draftId]));
+        self::assertSame(1, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM waybills_waybill'));
+        self::assertSame(0, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM waybills_waybill WHERE id = ?', [$nextId]));
+        self::assertSame(1, $this->repository->suggestedNumber('second'));
 
-        $this->repository->finalize($draft);
-        $this->repository->add($next);
+        $restored = $this->repository->findOneById($draftId);
+        self::assertInstanceOf(Waybill::class, $restored);
+        self::assertNotSame($draft, $restored);
+        $restoredVehicle = $restored->vehicle();
+        self::assertNotSame($vehicle, $restoredVehicle);
+        self::assertTrue($this->em->contains($restored));
+        self::assertTrue($this->em->contains($restoredVehicle));
+        self::assertSame('second', $restoredVehicle->driver()?->getOwnerId());
+        $this->repository->finalize($restored);
+        $next = $this->repository->transactional(function () use ($restoredVehicle): Waybill {
+            $number = $this->repository->nextNumber('second');
+            self::assertSame(1, $number);
+            $next = $this->sheet($restoredVehicle, '2026-11-01', '2026-11-30', owner: 'second');
+            $next->changeNumber($number);
+            $this->repository->add($next);
+
+            return $next;
+        });
         self::assertNotNull($this->repository->findOneById($next->getId()));
+        self::assertSame(1, (int) $this->connection->fetchOne('SELECT number FROM waybills_waybill WHERE id = ?', [$next->getId()]));
+        self::assertSame(2, $this->repository->suggestedNumber('second'));
     }
 
     public function test_database_rejects_second_draft_even_when_application_checks_are_bypassed(): void

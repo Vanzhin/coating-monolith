@@ -1,0 +1,27 @@
+{% extends '/cabinet/index.html.twig' %}
+
+{% block title %}{{ parent() }} | Путевой лист недоступен{% endblock %}
+
+{% block content %}
+    <div class="container py-5" data-waybill-input-recovery>
+        <div class="row justify-content-center">
+            <div class="col-md-8">
+                <h1 class="display-6 mb-3">Путевой лист недоступен</h1>
+                <div class="alert alert-warning" role="alert">{{ message }}</div>
+                <p>Сохранение недоступно. Ниже показаны только отправленные вами данные.</p>
+                {% for section in sections %}
+                    {% if section.fields is not empty %}
+                        <h2 class="h5 mt-4">{{ section.title }}</h2>
+                        <dl>
+                            {% for label, value in section.fields %}
+                                <dt>{{ label }}</dt>
+                                <dd><pre class="mb-2">{{ value }}</pre></dd>
+                            {% endfor %}
+                        </dl>
+                    {% endif %}
+                {% endfor %}
+                <a href="{{ path('app_cabinet_waybill_sheet_list') }}" class="btn btn-outline-secondary">К списку путевых листов</a>
+            </div>
+        </div>
+    </div>
+{% endblock %}

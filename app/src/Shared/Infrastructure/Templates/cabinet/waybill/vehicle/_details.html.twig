@@ -5,6 +5,7 @@
 </div>
 <div class="pv-sec">Автомобиль</div>
 <div class="kv-grid">
+    <div class="kvi"><span class="k">Тип автомобиля</span><span class="v">{{ vehicle.type ?: 'Не указан' }}</span></div>
     <div class="kvi"><span class="k">Госномер</span><span class="v">{{ vehicle.registrationNumber|upper }}</span></div>
     <div class="kvi"><span class="k">Марки топлива</span><span class="v">{{ vehicle.fuelTypes|join(', ') }}</span></div>
     <div class="kvi"><span class="k">Топливо по умолчанию</span><span class="v">{{ vehicle.defaultFuelType }}</span></div>

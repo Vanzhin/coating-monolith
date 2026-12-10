@@ -177,10 +177,13 @@ final class FuelOperationTest extends TestCase
 
     public function test_rejects_fuel_type_not_supported_by_vehicle(): void
     {
+        $vehicle = $this->vehicle();
+        $vehicle->changeFuelTypes(FuelType::Ai95, FuelType::Ai95, FuelType::Ai92);
+        $vehicle->changeFuelTypes(FuelType::Ai95, FuelType::Ai95);
         $this->expectException(AppException::class);
-        $this->expectExceptionMessage('вид топлива');
+        $this->expectExceptionMessage('Марка топлива «АИ-92» удалена из карточки автомобиля. Добавьте её обратно или исправьте заправку.');
 
-        $this->operation($this->vehicle(), '1', FuelOperationType::Refueling, fuelType: FuelType::Ai92);
+        $this->operation($vehicle, '1', FuelOperationType::Refueling, fuelType: FuelType::Ai92);
     }
 
     public function test_rejects_operation_before_vehicle_history(): void

@@ -12,10 +12,22 @@ use App\Waybills\Domain\Aggregate\Waybill\Waybill;
 
 interface WaybillRepositoryInterface
 {
+    /**
+     * @template T
+     *
+     * @param callable(): T $operation
+     *
+     * @return T
+     */
+    public function transactional(callable $operation): mixed;
+
     public function add(Waybill $waybill): void;
 
     /** Выделяет номер внутри транзакции создания листа. */
     public function nextNumber(string $driverOwnerId): int;
+
+    /** Показывает следующий номер без изменения счётчика. */
+    public function suggestedNumber(string $driverOwnerId): int;
 
     /** Утверждает лист, переводит журналы и обновляет состояние автомобиля в одной транзакции. */
     public function finalize(Waybill $waybill): bool;

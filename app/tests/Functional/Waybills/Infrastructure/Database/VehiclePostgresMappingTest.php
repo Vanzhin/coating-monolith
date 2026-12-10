@@ -6,14 +6,18 @@ namespace App\Tests\Functional\Waybills\Infrastructure\Database;
 
 use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000000;
+use App\Shared\Infrastructure\Database\Migrations\Version20261121000001;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000002;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000006;
+use App\Shared\Infrastructure\Database\Migrations\Version20261130000000;
+use App\Shared\Infrastructure\Database\Migrations\Version20261210000000;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelType;
 use App\Waybills\Domain\Aggregate\Vehicle\RegistrationNumber;
 use App\Waybills\Domain\Aggregate\Vehicle\Vehicle;
+use App\Waybills\Domain\Aggregate\Vehicle\VehicleType;
 use Brick\Math\BigDecimal;
 use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Schema\Schema;
@@ -33,7 +37,7 @@ final class VehiclePostgresMappingTest extends KernelTestCase
         self::assertSame('app_test', $connection->getParams()['dbname'] ?? null);
 
         // Run the real migration SQL against connection-local temporary tables, never the existing tables.
-        foreach ([Version20261121000000::class, Version20261121000002::class, Version20261121000006::class] as $migrationClass) {
+        foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000006::class, Version20261130000000::class, Version20261210000000::class] as $migrationClass) {
             $migration = new $migrationClass($connection, new NullLogger());
             $migration->up(new Schema());
             foreach ($migration->getSql() as $query) {
@@ -52,6 +56,8 @@ final class VehiclePostgresMappingTest extends KernelTestCase
             new Location('Россия', 'Москва', 'База', '1'), 100, BigDecimal::of('30.00000000000000000001'),
             null, FuelType::Ai95, FuelType::Ai92, FuelType::Ai95,
         );
+        $vehicle->changeType(VehicleType::Passenger);
+        $vehicle->changeFuelTypes(FuelType::Diesel, FuelType::Ai92, FuelType::Ai95, FuelType::Diesel);
         $vehicle->enter($driver);
         $em->persist($driver);
         $em->persist($vehicle);
@@ -67,7 +73,9 @@ final class VehiclePostgresMappingTest extends KernelTestCase
         self::assertSame('30.00000000000000000001', (string) $loaded->initialFuelRemaining());
         self::assertSame('30.00000000000000000001', (string) $loaded->fuelRemaining());
         self::assertSame($instant->format('U.u'), $loaded->initialAt()->format('U.u'));
-        self::assertSame([FuelType::Ai92, FuelType::Ai95], $loaded->getFuelTypes());
+        self::assertSame(VehicleType::Passenger, $loaded->getType());
+        self::assertSame([FuelType::Ai92, FuelType::Ai95, FuelType::Diesel], $loaded->getFuelTypes());
+        self::assertSame(FuelType::Diesel, $loaded->getDefaultFuelType());
         self::assertTrue($loaded->isDrivenBy('owner'));
 
         foreach (['a000bc77', 'd123bc77', 'a123bc7', 'A123BC77'] as $invalidNumber) {

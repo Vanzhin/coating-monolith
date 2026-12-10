@@ -43,6 +43,12 @@ final readonly class WaybillPeriod
         return $date >= $this->from && $date <= $this->to;
     }
 
+    public function containsDay(\DateTimeImmutable $date): bool
+    {
+        return $date->format('Y-m-d') >= $this->from->format('Y-m-d')
+            && $date->format('Y-m-d') <= $this->to->format('Y-m-d');
+    }
+
     public function overlaps(self $other): bool
     {
         return $this->from->format('Y-m-d') <= $other->to->format('Y-m-d')

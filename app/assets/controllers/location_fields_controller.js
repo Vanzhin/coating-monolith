@@ -3,7 +3,7 @@ import { Controller } from '@hotwired/stimulus';
 const addressFields = ['country', 'city', 'cityType', 'street', 'house', 'enterprise'];
 
 export default class extends Controller {
-    static targets = [...addressFields, 'locationId', 'searchInput', 'clearButton', 'selectedIndicator', 'manualDetails'];
+    static targets = [...addressFields, 'locationId', 'searchInput', 'clearButton', 'selectedIndicator', 'manualDetails', 'manualIndicator'];
     static values = { card: Boolean };
 
     connect() {
@@ -54,13 +54,40 @@ export default class extends Controller {
                 this.locationIdTarget.value = '';
                 this.locationIdTarget.dispatchEvent(new Event('change', { bubbles: true }));
             }
-            if (this.hasSearchInputTarget) this.searchInputTarget.value = '';
+        }
+        const hasCatalogSelection = this.hasLocationIdTarget && this.locationIdTarget.value !== '';
+        if (this.hasSearchInputTarget && !hasCatalogSelection) {
+            this.searchInputTarget.value = this.manualAddressText();
+        }
+        this.toggleManualFlag(hasCatalogSelection);
+        if (this.hasManualIndicatorTarget) {
+            this.manualIndicatorTarget.hidden = hasCatalogSelection || this.manualAddressText() === '';
         }
         if (this.hasSelectedIndicatorTarget) {
-            this.selectedIndicatorTarget.hidden = !this.hasLocationIdTarget || !this.locationIdTarget.value;
+            this.selectedIndicatorTarget.hidden = !hasCatalogSelection;
         }
         if (!this.cardValue || !this.hasClearButtonTarget) return;
         this.clearButtonTarget.hidden = !this.hasLocation();
+    }
+
+    toggleManualFlag(hasCatalogSelection) {
+        if (!this.hasSearchInputTarget || !this.searchInputTarget.dataset) return;
+        if (hasCatalogSelection || this.manualAddressText() === '') delete this.searchInputTarget.dataset.manualAddress;
+        else this.searchInputTarget.dataset.manualAddress = 'true';
+    }
+
+    manualAddressText() {
+        return ['country', 'city', 'street', 'house', 'enterprise']
+            .map((field) => (this.hasTarget(field) ? this[`${field}Target`].value : ''))
+            .map((value) => (value || '').trim())
+            .filter(Boolean)
+            .join(', ');
+    }
+
+    hasTarget(field) {
+        const target = `has${field.charAt(0).toUpperCase() + field.slice(1)}Target`;
+
+        return this[target] === true;
     }
 
     isAddressField(target) {

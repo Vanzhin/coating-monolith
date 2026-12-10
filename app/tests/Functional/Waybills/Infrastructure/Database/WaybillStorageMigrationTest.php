@@ -18,6 +18,7 @@ use App\Shared\Infrastructure\Database\Migrations\Version20261121000010;
 use App\Shared\Infrastructure\Database\Migrations\Version20261122000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261122000001;
 use App\Shared\Infrastructure\Database\Migrations\Version20261129000000;
+use App\Shared\Infrastructure\Database\Migrations\Version20261130000000;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Schema\Schema;
@@ -242,6 +243,29 @@ final class WaybillStorageMigrationTest extends KernelTestCase
         $this->apply(Version20261121000010::class);
         self::assertSame(1, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM waybills_waybill'));
         self::assertSame(1, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM waybills_fuel_operation'));
+    }
+
+    public function test_vehicle_type_columns_are_nullable_and_migration_is_idempotent(): void
+    {
+        foreach ([Version20261121000007::class, Version20261121000008::class, Version20261121000009::class, Version20261121000010::class] as $migrationClass) {
+            $this->apply($migrationClass);
+        }
+
+        $this->apply(Version20261130000000::class);
+        $this->connection->executeStatement('UPDATE waybills_vehicle SET vehicle_type = ? WHERE id = ?', ['Грузовой', $this->vehicleId]);
+        $id = (string) Uuid::v7();
+        $this->connection->executeStatement(<<<'SQL'
+            INSERT INTO waybills_waybill (id, vehicle_id, number, period_from, period_to, locked, route_present, odometer_start, odometer_end, fuel_start, fuel, approved_driver, approved_base, approved_vehicle_model, approved_registration_number)
+            VALUES (?, ?, 1, '2026-01-01T00:00:00.000000+00:00|UTC', '2026-01-31T00:00:00.000000+00:00|UTC', true, true, 0, 0, 0,
+                '{"initial":0,"remaining":0,"type":"АИ-95","refuelings":null}', '{}', '{}', 'Модель', 'a123bc77')
+            SQL, [$id, $this->vehicleId]);
+
+        $this->apply(Version20261130000000::class);
+
+        self::assertSame('Грузовой', $this->connection->fetchOne('SELECT vehicle_type FROM waybills_vehicle WHERE id = ?', [$this->vehicleId]));
+        self::assertNull($this->connection->fetchOne('SELECT approved_vehicle_type FROM waybills_waybill WHERE id = ?', [$id]));
+        self::assertTrue($this->hasColumn('waybills_vehicle', 'vehicle_type'));
+        self::assertTrue($this->hasColumn('waybills_waybill', 'approved_vehicle_type'));
     }
 
     private function assertMigrationRejected(): void

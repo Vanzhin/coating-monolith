@@ -39,12 +39,12 @@ final class RouteTest extends TestCase
         self::assertSame([$first, $second, $third], iterator_to_array($route->logs(), false));
     }
 
-    public function test_date_order_uses_instants_across_time_zones(): void
+    public function test_later_displayed_day_is_allowed_across_time_zones(): void
     {
         $first = $this->linked(null, '2026-01-01 23:00 -12:00', 'Б');
+        $second = $this->linked($first, '2026-01-02 01:00 +14:00', 'В');
 
-        $this->expectException(AppException::class);
-        $this->linked($first, '2026-01-02 01:00 +14:00', 'В');
+        self::assertSame([$first, $second], iterator_to_array((new Route($this->vehicle(), $first, $second))->logs(), false));
     }
 
     public function test_return_on_same_day_is_also_allowed(): void
@@ -63,12 +63,12 @@ final class RouteTest extends TestCase
         Route::fromUnorderedTrips($this->vehicle(), $first, $unrelated);
     }
 
-    public function test_later_instant_is_allowed_even_if_local_date_is_earlier(): void
+    public function test_later_instant_is_rejected_if_displayed_day_is_earlier(): void
     {
         $first = $this->linked(null, '2026-01-02 00:00 +14:00', 'Б');
-        $second = $this->linked($first, '2026-01-01 23:00 -12:00', 'В');
 
-        self::assertSame([$first, $second], iterator_to_array((new Route($this->vehicle(), $first, $second))->logs(), false));
+        $this->expectException(AppException::class);
+        $this->linked($first, '2026-01-01 23:00 -12:00', 'В');
     }
 
     public function test_append_is_immutable_and_checks_continuity(): void
@@ -219,7 +219,7 @@ final class RouteTest extends TestCase
         }
     }
 
-    public function test_trip_dates_include_both_exact_period_boundaries(): void
+    public function test_trip_dates_include_both_period_boundary_days(): void
     {
         $first = $this->linked(null, '2026-01-01 00:00:00+00:00', 'Б');
         $last = $this->linked($first, '2026-01-03 23:59:59.999999+00:00', 'В');

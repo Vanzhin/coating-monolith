@@ -12,6 +12,7 @@ function element(tagName) {
         parentElement: null,
         attributes: {},
         classList: { add() {}, remove() {} },
+        dataset: {},
         value: '',
         setAttribute(name, value) { this.attributes[name] = String(value); },
         getAttribute(name) { return this.attributes[name] ?? null; },
@@ -82,6 +83,23 @@ function connectedTypeahead(hiddenName, id, title) {
 
     return controller;
 }
+
+test('manual address text does not trigger the unsaved-selection hint and typing clears the flag', () => {
+    const controller = connectedTypeahead('trips[0][locationId]', '', '');
+    const classes = new Set(['d-none']);
+    controller._hint.classList = { add: (name) => classes.add(name), remove: (name) => classes.delete(name), contains: (name) => classes.has(name) };
+    controller.element.value = 'Россия, Курган, Пичугина, 6 к 2';
+    controller.element.dataset.manualAddress = 'true';
+
+    controller._onBlur();
+
+    assert.equal(classes.has('d-none'), true);
+
+    controller.element.value = 'Ро';
+    controller._onInput();
+
+    assert.equal(controller.element.dataset.manualAddress, undefined);
+});
 
 test('nested location title keeps the UUID intact in real PHP POST parsing', () => {
     const id = '018f2f1c-0e7a-7d4a-9d2a-9a7b3d9c8b10';

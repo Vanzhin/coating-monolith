@@ -18,6 +18,7 @@ use App\Waybills\Domain\Aggregate\Route\RouteLogOrigin;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelType;
 use App\Waybills\Domain\Aggregate\Vehicle\RegistrationNumber;
 use App\Waybills\Domain\Aggregate\Vehicle\Vehicle;
+use App\Waybills\Domain\Aggregate\Vehicle\VehicleType;
 use App\Waybills\Domain\Aggregate\Waybill\Fuel\Fuel;
 use App\Waybills\Domain\Aggregate\Waybill\Fuel\Refuelings;
 use App\Waybills\Domain\Aggregate\Waybill\Waybill;
@@ -33,6 +34,7 @@ final class WaybillSealTest extends TestCase
         self::assertSame($vehicle, $waybill->vehicle());
 
         $vehicle->rename('Новая модель');
+        $vehicle->changeType(VehicleType::Passenger);
         $vehicle->changeRegistrationNumber(new RegistrationNumber('B124CC77'));
         $vehicle->changeFuelTypes(FuelType::Ai92, FuelType::Ai92);
         $vehicle->setConsumptionRate(new PositiveNumber(10));
@@ -40,6 +42,7 @@ final class WaybillSealTest extends TestCase
         $driver->changeBase(new Location('Новая база'));
 
         self::assertSame('Новая модель', $waybill->vehicleModel());
+        self::assertSame(VehicleType::Passenger, $waybill->vehicleType());
         self::assertSame('b124cc77', $waybill->vehicleRegistrationNumber()->value());
         self::assertSame([FuelType::Ai92], $waybill->vehicleFuelTypes());
         self::assertSame(10, $waybill->vehicleConsumptionRate()?->value());
@@ -63,6 +66,7 @@ final class WaybillSealTest extends TestCase
         $currentDriver = $this->driver('second', 'Водитель при утверждении', 'База при утверждении');
         $vehicle->enter($currentDriver);
         $vehicle->rename('Модель при утверждении');
+        $vehicle->changeType(VehicleType::Truck);
         $vehicle->changeRegistrationNumber(new RegistrationNumber('B124CC77'));
         $vehicle->changeFuelTypes(FuelType::Ai95, FuelType::Ai92, FuelType::Ai95);
         $vehicle->setConsumptionRate(new PositiveNumber(10));
@@ -72,6 +76,7 @@ final class WaybillSealTest extends TestCase
         $waybill->lock();
 
         $vehicle->rename('Другая модель');
+        $vehicle->changeType(VehicleType::Passenger);
         $vehicle->changeRegistrationNumber(new RegistrationNumber('M001MM797'));
         $vehicle->changeFuelTypes(FuelType::Ai92, FuelType::Ai92);
         $vehicle->setConsumptionRate(new PositiveNumber(20));
@@ -84,6 +89,7 @@ final class WaybillSealTest extends TestCase
         self::assertSame($vehicle, $waybill->vehicle());
         self::assertSame('Другая модель', $waybill->vehicle()->getModel());
         self::assertSame('Модель при утверждении', $waybill->vehicleModel());
+        self::assertSame(VehicleType::Truck, $waybill->vehicleType());
         self::assertSame('b124cc77', $waybill->vehicleRegistrationNumber()->value());
         self::assertSame([FuelType::Ai92], $waybill->vehicleFuelTypes());
         self::assertSame('АИ-95', $waybill->fuel()->type());
@@ -138,10 +144,14 @@ final class WaybillSealTest extends TestCase
             $waybill->lock();
             self::fail('Лист с неподдерживаемым топливом нельзя утвердить.');
         } catch (AppException $exception) {
-            self::assertStringContainsString('марка топлива', $exception->getMessage());
+            self::assertStringContainsString('Марка топлива «АИ-95» не указана в карточке автомобиля. Добавьте её обратно в карточку автомобиля.', $exception->getMessage());
         }
         self::assertFalse($waybill->isLocked());
         self::assertSame([FuelType::Ai92], $waybill->vehicleFuelTypes());
+
+        $vehicle->changeFuelTypes(FuelType::Ai95, FuelType::Ai92, FuelType::Ai95);
+        $waybill->lock();
+        self::assertTrue($waybill->isLocked());
     }
 
     /** @return array{Waybill, Vehicle, DriverProfile} */

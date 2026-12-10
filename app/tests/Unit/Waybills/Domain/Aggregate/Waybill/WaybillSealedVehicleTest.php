@@ -16,6 +16,7 @@ use App\Waybills\Domain\Aggregate\Route\RouteLogOrigin;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelType;
 use App\Waybills\Domain\Aggregate\Vehicle\RegistrationNumber;
 use App\Waybills\Domain\Aggregate\Vehicle\Vehicle;
+use App\Waybills\Domain\Aggregate\Vehicle\VehicleType;
 use App\Waybills\Domain\Aggregate\Waybill\Fuel\Fuel;
 use App\Waybills\Domain\Aggregate\Waybill\Fuel\Refuelings;
 use App\Waybills\Domain\Aggregate\Waybill\Waybill;
@@ -36,12 +37,14 @@ final class WaybillSealedVehicleTest extends TestCase
         $waybill->lock();
 
         $vehicle->rename('Новая модель');
+        $vehicle->changeType(VehicleType::Truck);
         $vehicle->changeRegistrationNumber(new RegistrationNumber('B124CC77'));
         $vehicle->changeFuelTypes(FuelType::Ai92, FuelType::Ai92);
         $vehicle->setConsumptionRate(new PositiveNumber(10));
 
         self::assertSame((string) $id, $waybill->vehicleId());
         self::assertSame('Старая модель', $waybill->vehicleModel());
+        self::assertNull($waybill->vehicleType());
         self::assertSame('a123bc77', $waybill->vehicleRegistrationNumber()->value());
         self::assertSame([FuelType::Ai92], $waybill->vehicleFuelTypes());
         self::assertSame('АИ-95', $waybill->fuel()->type());

@@ -26,6 +26,7 @@ final readonly class CreateWaybillCommand extends Command
         public ?string $expectedFuelStart = null,
         public ?RefuelingInputs $refuelings = null,
         public array $absences = [],
+        public ?int $number = null,
         TripInput ...$trips,
     ) {
         $this->trips = $trips;

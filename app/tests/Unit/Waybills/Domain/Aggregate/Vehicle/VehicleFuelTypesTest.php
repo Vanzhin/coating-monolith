@@ -69,6 +69,25 @@ final class VehicleFuelTypesTest extends TestCase
         self::assertSame([FuelType::Ai95, FuelType::Ai92], $vehicle->getFuelTypes());
     }
 
+    public function test_diesel_can_be_selected_as_default_and_supported_fuel(): void
+    {
+        $vehicle = $this->vehicle(FuelType::Diesel, FuelType::Diesel, FuelType::Ai95);
+
+        self::assertSame(FuelType::Diesel, $vehicle->getDefaultFuelType());
+        self::assertSame([FuelType::Diesel, FuelType::Ai95], $vehicle->getFuelTypes());
+        self::assertTrue($vehicle->supportsFuelType(FuelType::Diesel));
+    }
+
+    public function test_supported_fuel_can_be_removed_from_vehicle(): void
+    {
+        $vehicle = $this->vehicle(FuelType::Ai95, FuelType::Ai92, FuelType::Ai95);
+
+        $vehicle->changeFuelTypes(FuelType::Ai92, FuelType::Ai92);
+
+        self::assertSame([FuelType::Ai92], $vehicle->getFuelTypes());
+        self::assertFalse($vehicle->supportsFuelType(FuelType::Ai95));
+    }
+
     private function vehicle(FuelType $default = FuelType::Ai95, FuelType ...$types): Vehicle
     {
         return new Vehicle(

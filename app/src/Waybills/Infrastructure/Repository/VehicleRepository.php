@@ -12,6 +12,7 @@ use App\Waybills\Domain\Repository\VehicleRepositoryInterface;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\LockMode;
+use Doctrine\ORM\Query;
 use Doctrine\Persistence\ManagerRegistry;
 
 /** @extends ServiceEntityRepository<Vehicle> */
@@ -38,10 +39,15 @@ final class VehicleRepository extends ServiceEntityRepository implements Vehicle
         }
     }
 
-    public function findOneById(string $id, bool $forUpdate = false): ?Vehicle
+    public function findOneById(string $id, bool $forUpdate = false, bool $refresh = false): ?Vehicle
     {
         if ($forUpdate) {
             return $this->getEntityManager()->find(Vehicle::class, $id, LockMode::PESSIMISTIC_WRITE);
+        }
+        if ($refresh) {
+            return $this->createQueryBuilder('vehicle')
+                ->where('vehicle.id = :id')->setParameter('id', $id)
+                ->getQuery()->setHint(Query::HINT_REFRESH, true)->getOneOrNullResult();
         }
 
         return $this->findOneBy(['id' => $id]);

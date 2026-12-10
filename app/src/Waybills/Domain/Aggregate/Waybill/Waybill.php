@@ -18,6 +18,7 @@ use App\Waybills\Domain\Aggregate\Vehicle\FuelType;
 use App\Waybills\Domain\Aggregate\Vehicle\RefuelingOperations;
 use App\Waybills\Domain\Aggregate\Vehicle\RegistrationNumber;
 use App\Waybills\Domain\Aggregate\Vehicle\Vehicle;
+use App\Waybills\Domain\Aggregate\Vehicle\VehicleType;
 use App\Waybills\Domain\Aggregate\Waybill\Fuel\Fuel;
 use Brick\Math\BigDecimal;
 use Brick\Math\Exception\MathException;
@@ -25,6 +26,8 @@ use Symfony\Component\Uid\Uuid;
 
 class Waybill extends Aggregate
 {
+    public const int MAX_NUMBER = 2147483647;
+
     private const float CONSUMPTION_DEVIATION = 0.15;
     private const float CONSUMPTION_COMPARISON_TOLERANCE = 0.000000001;
 
@@ -40,20 +43,19 @@ class Waybill extends Aggregate
     private ?DriverDetails $approvedDriver = null;
     private ?Location $approvedBase = null;
     private ?string $approvedVehicleModel = null;
+    private ?VehicleType $approvedVehicleType = null;
     private ?RegistrationNumber $approvedRegistrationNumber = null;
     private ?PositiveNumber $approvedConsumptionRate = null;
 
     private function __construct(
         private readonly Uuid $id,
-        private readonly int $number,
+        private int $number,
         private readonly Vehicle $vehicle,
         private readonly int $odometerStart,
         private readonly BigDecimal $fuelStart,
         WaybillPeriod $period,
     ) {
-        if ($number < 1) {
-            throw new AppException('Номер путевого листа должен быть положительным.');
-        }
+        self::assertNumberIsValid($number);
         if ($odometerStart < 0) {
             throw new AppException('Начальное показание одометра должно быть неотрицательным.');
         }
@@ -226,6 +228,7 @@ class Waybill extends Aggregate
         $this->approvedDriver = $driver->getDriverDetails();
         $this->approvedBase = $driver->getBase();
         $this->approvedVehicleModel = $this->vehicle->getModel();
+        $this->approvedVehicleType = $this->vehicle->getType();
         $this->approvedRegistrationNumber = $this->vehicle->getRegistrationNumber();
         $this->approvedConsumptionRate = $this->vehicle->getConsumptionRate();
         $this->locked = true;
@@ -260,6 +263,23 @@ class Waybill extends Aggregate
     public function getNumber(): int
     {
         return $this->number;
+    }
+
+    public function changeNumber(int $number): void
+    {
+        $this->assertEditable();
+        self::assertNumberIsValid($number);
+        $this->number = $number;
+    }
+
+    public static function assertNumberIsValid(int $number): void
+    {
+        if ($number < 1) {
+            throw new AppException('Номер путевого листа должен быть положительным.');
+        }
+        if ($number > self::MAX_NUMBER) {
+            throw new AppException('Номер путевого листа не может быть больше '.self::MAX_NUMBER.'.');
+        }
     }
 
     public function vehicleId(): string
@@ -304,6 +324,11 @@ class Waybill extends Aggregate
 
     public function assertRefuelingOperations(WaybillPeriod $period, ?Fuel $fuel, RefuelingOperations $refuelings, WaybillPeriod ...$absences): void
     {
+        $this->validateRefuelingOperations($period, $fuel, $refuelings, true, ...$absences);
+    }
+
+    private function validateRefuelingOperations(WaybillPeriod $period, ?Fuel $fuel, RefuelingOperations $refuelings, bool $validateFuelSupport, WaybillPeriod ...$absences): void
+    {
         $operations = $refuelings->all();
         $hasLegacyRefuelings = $this->hasLegacyRefuelings($fuel) || $this->hasLegacyRefuelings($this->fuel);
         if ([] !== $operations && $hasLegacyRefuelings) {
@@ -312,6 +337,9 @@ class Waybill extends Aggregate
         foreach ($operations as $operation) {
             if (!$operation->belongsTo($this->vehicle)) {
                 throw new AppException('Заправка относится к другому автомобилю.');
+            }
+            if ($validateFuelSupport && !$this->vehicle->supportsFuelType($operation->fuelType)) {
+                throw new AppException(sprintf('Марка топлива «%s» удалена из карточки автомобиля. Добавьте её обратно или исправьте заправку.', $operation->fuelType->value));
             }
             if (!$period->contains($operation->date)) {
                 throw new AppException('Дата заправки находится вне периода путевого листа.');
@@ -341,7 +369,7 @@ class Waybill extends Aggregate
             throw new \LogicException('Заправки путевого листа уже загружены.');
         }
         $this->assertTripsLoaded();
-        $this->assertRefuelingOperations($this->period, $this->fuel, $refuelings, ...$this->absences);
+        $this->validateRefuelingOperations($this->period, $this->fuel, $refuelings, false, ...$this->absences);
         $this->refuelingOperations = $refuelings;
     }
 
@@ -511,6 +539,11 @@ class Waybill extends Aggregate
     public function vehicleModel(): string
     {
         return $this->locked ? ($this->approvedVehicleModel ?? throw new \LogicException('Не зафиксирована модель автомобиля.')) : $this->vehicle->getModel();
+    }
+
+    public function vehicleType(): ?VehicleType
+    {
+        return $this->locked ? $this->approvedVehicleType : $this->vehicle->getType();
     }
 
     public function vehicleRegistrationNumber(): RegistrationNumber
@@ -683,7 +716,7 @@ class Waybill extends Aggregate
     {
         $fuelType = FuelType::tryFrom($fuel->type());
         if (null === $fuelType || !$this->vehicle->supportsFuelType($fuelType)) {
-            throw new AppException('Выбранная марка топлива не указана для автомобиля.');
+            throw new AppException(sprintf('Марка топлива «%s» не указана в карточке автомобиля. Добавьте её обратно в карточку автомобиля.', $fuel->type()));
         }
 
         return $fuelType;
@@ -726,7 +759,7 @@ class Waybill extends Aggregate
             if (!$this->isForVehicle($trip->vehicle)) {
                 throw new AppException('Поездка относится к другому автомобилю.');
             }
-            if ($trip->date < $period->from() || $trip->date > $period->to()) {
+            if (!$period->containsDay($trip->date)) {
                 throw new AppException('Дата поездки находится вне периода путевого листа.');
             }
             $id = (string) $trip->id;
@@ -734,7 +767,7 @@ class Waybill extends Aggregate
                 throw new AppException('Одна поездка не может учитываться дважды.');
             }
             $seen[$id] = true;
-            if (null !== $previous && (!$trip->follows($previous) || $trip->date < $previous->date)) {
+            if (null !== $previous && (!$trip->follows($previous) || $trip->date->format('Y-m-d') < $previous->date->format('Y-m-d'))) {
                 throw new AppException('Поездки путевого листа должны образовывать последовательную цепочку.');
             }
             if ($trip->distanceInKilometers() > PHP_INT_MAX - $distance) {
@@ -768,7 +801,7 @@ class Waybill extends Aggregate
             if (null === $before) {
                 continue;
             }
-            $unchanged = $before->date == $trip->date
+            $unchanged = $before->date->format('Y-m-d') === $trip->date->format('Y-m-d')
                 && $before->destination == $trip->destination
                 && $before->origin === $trip->origin;
             $previousTripWasRemoved = null !== $before->previous && !isset($remaining[(string) $before->previous->id]);
@@ -789,7 +822,7 @@ class Waybill extends Aggregate
     private function assertTripOutsideAbsences(RouteLog $trip, WaybillPeriod ...$absences): void
     {
         foreach ($absences as $absence) {
-            if ($absence->contains($trip->date)) {
+            if ($absence->containsDay($trip->date)) {
                 throw new AppException('Поездка попадает в период без поездок.');
             }
         }
@@ -799,7 +832,7 @@ class Waybill extends Aggregate
     {
         $previous = [];
         foreach ($absences as $absence) {
-            if (!$period->contains($absence->from()) || !$period->contains($absence->to())) {
+            if (!$period->containsDay($absence->from()) || !$period->containsDay($absence->to())) {
                 throw new AppException('Период без поездок должен находиться внутри периода путевого листа.');
             }
             foreach ($previous as $other) {

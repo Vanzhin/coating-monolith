@@ -13,6 +13,7 @@ use App\Waybills\Domain\Aggregate\Route\Route;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelType;
 use App\Waybills\Domain\Aggregate\Vehicle\RegistrationNumber;
 use App\Waybills\Domain\Aggregate\Vehicle\Vehicle;
+use App\Waybills\Domain\Aggregate\Vehicle\VehicleType;
 use Brick\Math\BigDecimal;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
@@ -32,7 +33,7 @@ final class VehicleMappingTest extends KernelTestCase
         $connection = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
         $connection->executeStatement('CREATE TABLE waybills_driver_profile (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL UNIQUE, driver_details TEXT NOT NULL, route_settings TEXT NOT NULL)');
         // SQLite NUMERIC converts decimal strings to floats. TEXT preserves them as PostgreSQL NUMERIC does through PDO.
-        $connection->executeStatement('CREATE TABLE waybills_vehicle (id TEXT PRIMARY KEY, model TEXT NOT NULL, registration_number TEXT NOT NULL UNIQUE, fuel_types TEXT NOT NULL, default_fuel_type TEXT NOT NULL, initial_at TEXT NOT NULL, initial_location TEXT NOT NULL, initial_odometer INTEGER NOT NULL, initial_fuel_remaining TEXT NOT NULL, current_odometer INTEGER NOT NULL, fuel_remaining TEXT NOT NULL, consumption_rate TEXT DEFAULT NULL, driver_id TEXT DEFAULT NULL UNIQUE REFERENCES waybills_driver_profile(id))');
+        $connection->executeStatement('CREATE TABLE waybills_vehicle (id TEXT PRIMARY KEY, model TEXT NOT NULL, vehicle_type TEXT DEFAULT NULL, registration_number TEXT NOT NULL UNIQUE, fuel_types TEXT NOT NULL, default_fuel_type TEXT NOT NULL, initial_at TEXT NOT NULL, initial_location TEXT NOT NULL, current_location TEXT NOT NULL, initial_odometer INTEGER NOT NULL, initial_fuel_remaining TEXT NOT NULL, current_odometer INTEGER NOT NULL, fuel_remaining TEXT NOT NULL, consumption_rate TEXT DEFAULT NULL, driver_id TEXT DEFAULT NULL UNIQUE REFERENCES waybills_driver_profile(id))');
         $this->em = new EntityManager($connection, $configuration);
     }
 
@@ -47,6 +48,8 @@ final class VehicleMappingTest extends KernelTestCase
     {
         $driver = $this->driver();
         $vehicle = $this->vehicle('a123bc77');
+        $vehicle->changeType(VehicleType::Truck);
+        $vehicle->changeFuelTypes(FuelType::Diesel, FuelType::Ai92, FuelType::Ai95, FuelType::Diesel);
         $vehicle->enter($driver);
         $vehicle->approveRoute(new Route($vehicle), null, BigDecimal::of('12.00000000000000000001'));
         $id = $vehicle->getId();
@@ -59,11 +62,13 @@ final class VehicleMappingTest extends KernelTestCase
 
         self::assertInstanceOf(Vehicle::class, $loaded);
         self::assertSame('Модель', $loaded->getModel());
+        self::assertSame(VehicleType::Truck, $loaded->getType());
         self::assertSame('a123bc77', $loaded->getRegistrationNumber()->value());
-        self::assertSame([FuelType::Ai92, FuelType::Ai95], $loaded->getFuelTypes());
-        self::assertSame(FuelType::Ai95, $loaded->getDefaultFuelType());
+        self::assertSame([FuelType::Ai92, FuelType::Ai95, FuelType::Diesel], $loaded->getFuelTypes());
+        self::assertSame(FuelType::Diesel, $loaded->getDefaultFuelType());
         self::assertSame('2026-01-02 03:04:05.123456+03:00', $loaded->initialAt()->format('Y-m-d H:i:s.uP'));
         self::assertTrue($loaded->initialLocation()->equals(new Location('Россия', 'Москва', 'База', '1')));
+        self::assertTrue($loaded->currentLocation()->equals(new Location('Россия', 'Москва', 'База', '1')));
         self::assertSame(100, $loaded->initialOdometer());
         self::assertSame(100, $loaded->currentOdometer());
         self::assertSame('30.00000000000000000001', (string) $loaded->initialFuelRemaining());

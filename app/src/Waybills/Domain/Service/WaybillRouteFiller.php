@@ -40,7 +40,7 @@ final class WaybillRouteFiller
                 throw new AppException('Нет доступных участков нахождения на базе.');
             }
 
-            $availableDates = $this->availableDates($period, $calendar, $windows, $fixedRoute->vehicle()->initialAt(), ...$excludedPeriods);
+            $availableDates = $this->availableDates($period, $calendar, $windows, $fixedRoute, ...$excludedPeriods);
             if ([] === $availableDates) {
                 throw new AppException('Нет доступных рабочих дат для автоматических поездок.');
             }
@@ -82,12 +82,18 @@ final class WaybillRouteFiller
      *
      * @return array<string, array{date: \DateTimeImmutable, gap: int, previous: ?RouteLog}>
      */
-    private function availableDates(WaybillPeriod $period, ProductionCalendar $calendar, array $windows, \DateTimeImmutable $historyStart, WaybillPeriod ...$excludedPeriods): array
+    private function availableDates(WaybillPeriod $period, ProductionCalendar $calendar, array $windows, Route $fixedRoute, WaybillPeriod ...$excludedPeriods): array
     {
         $availableDates = [];
+        $occupiedDates = $this->occupiedCalendarDates($period, $fixedRoute);
+        $historyStart = $fixedRoute->vehicle()->initialAt();
         foreach ($calendar->workingDays($period->from(), $period->to()) as $calendarDay) {
             $date = $calendarDay->date;
-            if (!$period->contains($date) || $date->format('Y-m-d') < $historyStart->setTimezone($date->getTimezone())->format('Y-m-d')) {
+            $key = $date->format('Y-m-d');
+            if (isset($occupiedDates[$key])) {
+                continue;
+            }
+            if (!$period->contains($date) || $key < $historyStart->setTimezone($date->getTimezone())->format('Y-m-d')) {
                 continue;
             }
             foreach ($excludedPeriods as $excludedPeriod) {
@@ -102,12 +108,32 @@ final class WaybillRouteFiller
                 if (null !== $window['before'] && $date > $window['before']) {
                     continue;
                 }
-                $key = $date->format('Y-m-d');
                 $availableDates[$key] ??= ['date' => $date, 'gap' => $window['gap'], 'previous' => $window['previous']];
             }
         }
 
         return $availableDates;
+    }
+
+    /** @return array<string, true> */
+    private function occupiedCalendarDates(WaybillPeriod $period, Route $fixedRoute): array
+    {
+        $periodStart = $period->from()->format('Y-m-d');
+        $periodEnd = $period->to()->format('Y-m-d');
+        $trips = iterator_to_array($fixedRoute->logs(), false);
+        if (null !== $fixedRoute->predecessor()) {
+            $trips[] = $fixedRoute->predecessor();
+        }
+
+        $occupiedDates = [];
+        foreach ($trips as $trip) {
+            $date = $trip->date->format('Y-m-d');
+            if ($date >= $periodStart && $date <= $periodEnd) {
+                $occupiedDates[$date] = true;
+            }
+        }
+
+        return $occupiedDates;
     }
 
     /** @param array<string, array{date: \DateTimeImmutable, gap: int, previous: ?RouteLog}> $availableDates */

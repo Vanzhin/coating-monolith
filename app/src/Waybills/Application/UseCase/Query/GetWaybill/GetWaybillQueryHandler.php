@@ -23,7 +23,7 @@ final readonly class GetWaybillQueryHandler implements QueryHandlerInterface
     {
         $waybill = $this->waybills->findOneById($query->waybillId)
             ?? throw new AppException('Путевой лист не найден.', Response::HTTP_NOT_FOUND);
-        $vehicle = $this->vehicles->findOneById($waybill->vehicleId())
+        $vehicle = $this->vehicles->findOneById($waybill->vehicleId(), refresh: $query->refreshVehicle)
             ?? throw new AppException('Автомобиль путевого листа не найден.', Response::HTTP_NOT_FOUND);
         if (!$this->access->canEdit($vehicle)) {
             throw new ForbiddenException();

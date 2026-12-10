@@ -23,6 +23,9 @@ use App\Shared\Infrastructure\Database\Migrations\Version20261121000009;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000010;
 use App\Shared\Infrastructure\Database\Migrations\Version20261122000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261122000001;
+use App\Shared\Infrastructure\Database\Migrations\Version20261130000000;
+use App\Shared\Infrastructure\Database\Migrations\Version20261208000000;
+use App\Shared\Infrastructure\Database\Migrations\Version20261210000000;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Shared\Infrastructure\Exception\ForbiddenException;
 use App\Waybills\Application\DTO\TripInput;
@@ -30,7 +33,10 @@ use App\Waybills\Application\Service\AccessControl\LocationAccessControl;
 use App\Waybills\Application\Service\AccessControl\WaybillAccessControl;
 use App\Waybills\Application\Service\LocationCatalog;
 use App\Waybills\Application\Service\RefuelingOperationBuilder;
+use App\Waybills\Application\Service\WaybillDraftSaver;
 use App\Waybills\Application\Service\WaybillRouteBuilder;
+use App\Waybills\Application\UseCase\Command\CreateWaybill\CreateWaybillCommand;
+use App\Waybills\Application\UseCase\Command\CreateWaybill\CreateWaybillCommandHandler;
 use App\Waybills\Application\UseCase\Command\UpdateWaybill\UpdateWaybillCommand;
 use App\Waybills\Application\UseCase\Command\UpdateWaybill\UpdateWaybillCommandHandler;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
@@ -61,9 +67,16 @@ use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Event\OnFlushEventArgs;
+use Doctrine\ORM\Event\PostFlushEventArgs;
+use Doctrine\ORM\Events;
 use Doctrine\Persistence\AbstractManagerRegistry;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
+use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
+use Symfony\Component\Security\Core\User\InMemoryUser;
 use Symfony\Component\Uid\Uuid;
 
 /** Две сессии в отдельной схеме тестовой БД; к рабочей БД не подключается. */
@@ -92,7 +105,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
         $this->first->executeStatement('SET search_path TO '.$this->schema);
         $this->second->executeStatement('SET search_path TO '.$this->schema);
         $this->second->executeStatement("SET lock_timeout = '100ms'");
-        foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000003::class, Version20261121000004::class, Version20261121000005::class, Version20261121000006::class, Version20261121000007::class, Version20261121000008::class, Version20261121000009::class, Version20261121000010::class, Version20261122000000::class, Version20261122000001::class] as $migrationClass) {
+        foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000003::class, Version20261121000004::class, Version20261121000005::class, Version20261121000006::class, Version20261121000007::class, Version20261121000008::class, Version20261121000009::class, Version20261121000010::class, Version20261122000000::class, Version20261122000001::class, Version20261130000000::class, Version20261208000000::class, Version20261210000000::class] as $migrationClass) {
             $this->applyMigration($migrationClass);
         }
         $config = static::getContainer()->get(EntityManagerInterface::class)->getConfiguration();
@@ -132,6 +145,66 @@ final class WaybillConcurrencyTest extends KernelTestCase
         parent::tearDown();
     }
 
+    #[DataProvider('transactionEndModes')]
+    public function test_waiting_automatic_creation_continues_after_commit_or_rollback(bool $commitFirst): void
+    {
+        [, $repository, $create] = self::handlersFor($this->firstManager, $this->first, 'owner');
+        $period = WaybillPeriod::fromDates(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31'));
+        $command = new CreateWaybillCommand($this->vehicle->getId(), $period, fuel: new Fuel(30, 25, new Refuelings(), 'АИ-95'));
+        $firstId = null;
+        $worker = null;
+        try {
+            try {
+                $repository->transactional(function () use ($create, $command, $commitFirst, &$firstId, &$worker): void {
+                    $firstId = $create($command);
+                    $worker = $this->startWorker(['operation' => 'create', 'vehicle' => $this->vehicle->getId()]);
+                    $this->assertWorkerIsBlocked($worker['pid']);
+                    if (!$commitFirst) {
+                        throw new \RuntimeException('Откат первой попытки создания.');
+                    }
+                });
+            } catch (\RuntimeException $exception) {
+                if ($commitFirst || 'Откат первой попытки создания.' !== $exception->getMessage()) {
+                    throw $exception;
+                }
+            }
+            self::assertIsString($firstId);
+            $result = $this->finishWorker($worker);
+            self::assertTrue($result['managerOpen']);
+            self::assertTrue($result['flushed']);
+            self::assertFalse($result['isManager']);
+            if ($commitFirst) {
+                self::assertSame('error', $result['outcome']);
+                self::assertSame(AppException::class, $result['exception']);
+                self::assertStringContainsString('черновик', $result['message']);
+                $savedId = $firstId;
+            } else {
+                self::assertSame('success', $result['outcome']);
+                self::assertIsString($result['value']);
+                self::assertNotSame($firstId, $result['value']);
+                self::assertTrue($this->firstManager->isOpen());
+                self::assertFalse($this->firstManager->contains($this->vehicle));
+                $this->firstManager->flush();
+                self::assertSame(0, (int) $this->first->fetchOne('SELECT COUNT(*) FROM waybills_waybill WHERE id = ?', [$firstId]));
+                $savedId = $result['value'];
+            }
+            self::assertSame(1, (int) $this->first->fetchOne('SELECT COUNT(*) FROM waybills_waybill'));
+            self::assertSame($savedId, $this->first->fetchOne('SELECT id FROM waybills_waybill'));
+            self::assertSame(1, (int) $this->first->fetchOne('SELECT number FROM waybills_waybill'));
+            self::assertSame(1, (int) $this->first->fetchOne('SELECT version FROM waybills_waybill'));
+            self::assertSame(2, $repository->suggestedNumber('owner'));
+        } finally {
+            $this->stopWorker($worker);
+        }
+    }
+
+    /** @return iterable<string, array{bool}> */
+    public static function transactionEndModes(): iterable
+    {
+        yield 'first transaction commits' => [true];
+        yield 'first transaction rolls back' => [false];
+    }
+
     public function test_second_creation_waits_for_vehicle_then_refuses_a_second_draft(): void
     {
         $firstRepo = new WaybillRepository($this->firstManager, $this->first);
@@ -158,6 +231,33 @@ final class WaybillConcurrencyTest extends KernelTestCase
         }
         self::assertSame(1, (int) $this->first->fetchOne('SELECT COUNT(*) FROM waybills_waybill'));
         self::assertSame($firstDraft->getId(), $this->first->fetchOne('SELECT id FROM waybills_waybill'));
+        self::assertSame(2, $firstRepo->suggestedNumber('owner'));
+    }
+
+    public function test_second_automatic_creation_does_not_consume_a_number_after_waiting_for_the_vehicle(): void
+    {
+        $firstRepo = new WaybillRepository($this->firstManager, $this->first);
+        $draft = $this->draft($this->vehicle, 1);
+        [, , $create] = $this->handlers();
+        $command = new CreateWaybillCommand($this->vehicle->getId(), $draft->period(), fuel: new Fuel(30, 25, new Refuelings(), 'АИ-95'));
+        $this->first->beginTransaction();
+        $firstRepo->add($draft);
+        try {
+            $create($command);
+            self::fail('Создание должно ждать блокировку автомобиля.');
+        } catch (DriverException $exception) {
+            self::assertSame('55P03', $exception->getSQLState());
+        }
+        $this->first->commit();
+        try {
+            $create($command);
+            self::fail('Второй черновик должен быть отклонён.');
+        } catch (AppException $exception) {
+            self::assertStringContainsString('черновик', $exception->getMessage());
+        }
+        $this->secondManager->flush();
+        self::assertSame(1, (int) $this->first->fetchOne('SELECT COUNT(*) FROM waybills_waybill'));
+        self::assertSame(2, $firstRepo->suggestedNumber('owner'));
     }
 
     public function test_driver_exit_blocks_a_waiting_save_after_the_lock_is_released(): void
@@ -209,6 +309,346 @@ final class WaybillConcurrencyTest extends KernelTestCase
         self::assertSame(1, $secondRepo->nextNumber('owner'));
         $this->second->commit();
         self::assertSame(2, (int) $this->first->fetchOne("SELECT next_waybill_number FROM waybills_driver_profile WHERE owner_id = 'owner'"));
+    }
+
+    public function test_stale_number_change_does_not_reset_driver_sequence(): void
+    {
+        $firstRepo = new WaybillRepository($this->firstManager, $this->first);
+        $draft = $this->draft($this->vehicle, 10);
+        $firstRepo->add($draft);
+        $secondRepo = new WaybillRepository($this->secondManager, $this->second);
+        $stale = $secondRepo->findOneById($draft->getId());
+        self::assertInstanceOf(Waybill::class, $stale);
+        $draft->changeNumber(20);
+        $firstRepo->add($draft);
+        $stale->changeNumber(30);
+
+        try {
+            $secondRepo->add($stale);
+            self::fail('Устаревшее изменение номера должно быть отклонено.');
+        } catch (AppException $exception) {
+            self::assertStringContainsString('изменился', $exception->getMessage());
+        }
+
+        self::assertFalse($this->secondManager->contains($stale));
+        $this->secondManager->flush();
+        self::assertSame(20, (int) $this->first->fetchOne('SELECT number FROM waybills_waybill WHERE id = ?', [$draft->getId()]));
+        self::assertSame(21, $firstRepo->suggestedNumber('owner'));
+        $restored = $secondRepo->findOneById($draft->getId());
+        self::assertInstanceOf(Waybill::class, $restored);
+        self::assertSame(20, $restored->getNumber());
+        self::assertSame(2, $secondRepo->versionOf($restored));
+    }
+
+    #[DataProvider('waitingActors')]
+    public function test_waiting_stale_edit_is_rejected_for_driver_and_administrator(bool $admin): void
+    {
+        $adminProfile = new DriverProfile(Uuid::v7(), 'admin', new DriverDetails(FullName::of('Администратор', 'Другой'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), new Location('База'));
+        $this->firstManager->persist($adminProfile);
+        $this->firstManager->flush();
+        $repository = new WaybillRepository($this->firstManager, $this->first);
+        $draft = $this->draft($this->vehicle, 41);
+        $repository->add($draft);
+        $worker = null;
+        try {
+            $repository->transactional(function () use ($repository, $draft, $admin, &$worker): void {
+                $draft->changeNumber(20);
+                $repository->add($draft);
+                $worker = $this->startWorker([
+                    'operation' => 'update', 'waybill' => $draft->getId(),
+                    'actor' => $admin ? 'admin' : 'owner', 'admin' => $admin,
+                ]);
+                $this->assertWorkerIsBlocked($worker['pid']);
+            });
+            $result = $this->finishWorker($worker);
+            self::assertSame('error', $result['outcome']);
+            self::assertSame(AppException::class, $result['exception']);
+            self::assertStringContainsString('изменился', $result['message']);
+            self::assertSame($admin, $result['isManager']);
+            self::assertTrue($result['managerOpen']);
+            self::assertTrue($result['flushed']);
+            self::assertSame(20, (int) $this->first->fetchOne('SELECT number FROM waybills_waybill WHERE id = ?', [$draft->getId()]));
+            self::assertSame(2, (int) $this->first->fetchOne('SELECT version FROM waybills_waybill WHERE id = ?', [$draft->getId()]));
+            self::assertSame(21, $repository->suggestedNumber('owner'));
+            self::assertSame(1, $repository->suggestedNumber('admin'));
+        } finally {
+            $this->stopWorker($worker);
+        }
+    }
+
+    /** @return iterable<string, array{bool}> */
+    public static function waitingActors(): iterable
+    {
+        yield 'current driver' => [false];
+        yield 'other administrator' => [true];
+    }
+
+    public function test_original_number_is_checked_even_if_the_version_did_not_change(): void
+    {
+        $repository = new WaybillRepository($this->firstManager, $this->first);
+        $draft = $this->draft($this->vehicle, 41);
+        $repository->add($draft);
+        $this->first->executeStatement('UPDATE waybills_waybill SET number = 22 WHERE id = ?', [$draft->getId()]);
+        $draft->changeNumber(7);
+
+        try {
+            $repository->add($draft);
+            self::fail('Изменение исходного номера нельзя скрыть неизменной версией.');
+        } catch (AppException $exception) {
+            self::assertStringContainsString('изменился', $exception->getMessage());
+        }
+        $this->firstManager->flush();
+        self::assertSame(22, (int) $this->first->fetchOne('SELECT number FROM waybills_waybill WHERE id = ?', [$draft->getId()]));
+        self::assertSame(1, (int) $this->first->fetchOne('SELECT version FROM waybills_waybill WHERE id = ?', [$draft->getId()]));
+        self::assertSame(42, $repository->suggestedNumber('owner'));
+    }
+
+    public function test_rejection_before_the_repository_transaction_cannot_leak_into_a_later_flush(): void
+    {
+        $repository = new WaybillRepository($this->firstManager, $this->first);
+        $draft = $this->draft($this->vehicle, 41);
+        $trip = new RouteLog(Uuid::v7(), $this->vehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination(new Location('Назначение'), 5), RouteLogOrigin::Manual);
+        $draft->revise($draft->period(), 105, new Fuel(30, 25, new Refuelings(), 'АИ-95'), new Route($this->vehicle, $trip, $trip));
+        $repository->add($draft);
+        $draft->changeNumber(7);
+        $draft->lock();
+
+        try {
+            $repository->add($draft);
+            self::fail('Утверждённый в памяти лист нельзя сохранить как черновик.');
+        } catch (AppException $exception) {
+            self::assertStringContainsString('Зафиксированный', $exception->getMessage());
+        }
+        self::assertFalse($this->firstManager->contains($draft));
+        $this->firstManager->flush();
+        self::assertSame(41, (int) $this->first->fetchOne('SELECT number FROM waybills_waybill WHERE id = ?', [$draft->getId()]));
+        self::assertFalse((bool) $this->first->convertToPHPValue($this->first->fetchOne('SELECT locked FROM waybills_waybill WHERE id = ?', [$draft->getId()]), 'boolean'));
+        self::assertSame(1, (int) $this->first->fetchOne('SELECT version FROM waybills_waybill WHERE id = ?', [$draft->getId()]));
+        self::assertSame(42, $repository->suggestedNumber('owner'));
+    }
+
+    public function test_closed_manager_can_be_replaced_after_a_failed_flush(): void
+    {
+        $repository = new WaybillRepository($this->firstManager, $this->first);
+        $draft = $this->draft($this->vehicle, 41);
+        $repository->add($draft);
+        $draft->changeNumber(7);
+        $listener = new class {
+            public function onFlush(OnFlushEventArgs $event): void
+            {
+                $event->getObjectManager()->close();
+                throw new \RuntimeException('EntityManager закрыт при ошибке flush.');
+            }
+        };
+        $events = $this->firstManager->getEventManager();
+        $events->addEventListener(Events::onFlush, $listener);
+        try {
+            $repository->add($draft);
+            self::fail('Сохранение должно отклониться при ошибке flush.');
+        } catch (\RuntimeException $exception) {
+            self::assertSame('EntityManager закрыт при ошибке flush.', $exception->getMessage());
+        } finally {
+            $events->removeEventListener(Events::onFlush, $listener);
+        }
+        self::assertFalse($this->firstManager->isOpen());
+        $this->firstManager = new EntityManager($this->first, $this->firstManager->getConfiguration());
+        $restored = new WaybillRepository($this->firstManager, $this->first);
+        $loaded = $restored->findOneById($draft->getId());
+        self::assertInstanceOf(Waybill::class, $loaded);
+        self::assertSame(41, $loaded->getNumber());
+        self::assertSame(1, $restored->versionOf($loaded));
+        self::assertSame(42, $restored->suggestedNumber('owner'));
+        $this->firstManager->flush();
+        self::assertSame(41, (int) $this->first->fetchOne('SELECT number FROM waybills_waybill WHERE id = ?', [$draft->getId()]));
+    }
+
+    public function test_automatic_allocation_waits_for_a_manual_assignment(): void
+    {
+        $firstRepo = new WaybillRepository($this->firstManager, $this->first);
+        $secondRepo = new WaybillRepository($this->secondManager, $this->second);
+        $this->first->beginTransaction();
+        $firstRepo->add($this->draft($this->vehicle, 41));
+        $this->second->beginTransaction();
+        try {
+            $secondRepo->nextNumber('owner');
+            self::fail('Автоматическое выделение должно ждать ручное назначение.');
+        } catch (DriverException $exception) {
+            self::assertSame('55P03', $exception->getSQLState());
+        }
+        $this->second->rollBack();
+        $this->first->commit();
+        $this->second->beginTransaction();
+        self::assertSame(42, $secondRepo->nextNumber('owner'));
+        $this->second->commit();
+        self::assertSame(43, $firstRepo->suggestedNumber('owner'));
+    }
+
+    #[DataProvider('numberLockOrders')]
+    public function test_waiting_manual_and_automatic_number_operations_follow_transaction_outcome(bool $manualFirst, bool $commitFirst): void
+    {
+        $repository = new WaybillRepository($this->firstManager, $this->first);
+        $draft = $this->draft($this->vehicle, 41);
+        $repository->add($draft);
+        self::assertSame(42, $repository->suggestedNumber('owner'));
+        $worker = null;
+        $allocated = null;
+        $advisoryLockHeld = false;
+        try {
+            if (!$manualFirst) {
+                $this->first->executeStatement(<<<'SQL'
+                    CREATE FUNCTION pause_manual_counter_assignment() RETURNS trigger LANGUAGE plpgsql AS $$
+                    BEGIN
+                        PERFORM pg_advisory_xact_lock(hashtextextended(current_schema(), 0));
+                        RETURN NEW;
+                    END;
+                    $$
+                    SQL);
+                $this->first->executeStatement(<<<'SQL'
+                    CREATE TRIGGER pause_manual_counter_assignment
+                    BEFORE UPDATE OF next_waybill_number ON waybills_driver_profile
+                    FOR EACH ROW WHEN (NEW.next_waybill_number = 8)
+                    EXECUTE FUNCTION pause_manual_counter_assignment()
+                    SQL);
+                $this->second->executeStatement('SELECT pg_advisory_lock(hashtextextended(current_schema(), 0))');
+                $advisoryLockHeld = true;
+            }
+            try {
+                $repository->transactional(function () use ($repository, $draft, $manualFirst, $commitFirst, &$allocated, &$worker): void {
+                    if ($manualFirst) {
+                        $draft->changeNumber(7);
+                        $repository->add($draft);
+                        $worker = $this->startWorker(['operation' => 'automatic']);
+                    } else {
+                        $allocated = $repository->nextNumber('owner');
+                        $worker = $this->startWorker(['operation' => 'manual', 'waybill' => $draft->getId()]);
+                    }
+                    $this->assertWorkerIsBlocked($worker['pid']);
+                    if (!$commitFirst) {
+                        throw new \RuntimeException('Откат первого назначения номера.');
+                    }
+                });
+            } catch (\RuntimeException $exception) {
+                if ($commitFirst || 'Откат первого назначения номера.' !== $exception->getMessage()) {
+                    throw $exception;
+                }
+            }
+            if (!$manualFirst) {
+                $this->assertWorkerIsBlocked($worker['pid'], $this->second);
+                self::assertSame($commitFirst ? 43 : 42, $repository->suggestedNumber('owner'));
+                $this->second->executeStatement('SELECT pg_advisory_unlock(hashtextextended(current_schema(), 0))');
+                $advisoryLockHeld = false;
+            }
+            $result = $this->finishWorker($worker);
+            self::assertSame('success', $result['outcome']);
+            self::assertTrue($result['managerOpen']);
+            self::assertTrue($result['flushed']);
+            if ($manualFirst) {
+                self::assertSame($commitFirst ? 8 : 42, $result['value']);
+                $expectedNumber = $commitFirst ? 7 : 41;
+                $expectedVersion = $commitFirst ? 2 : 1;
+                $expectedNext = $commitFirst ? 9 : 43;
+            } else {
+                self::assertSame(42, $allocated);
+                self::assertSame(7, $result['value']);
+                $expectedNumber = 7;
+                $expectedVersion = 2;
+                $expectedNext = 8;
+            }
+            if (!$commitFirst) {
+                self::assertTrue($this->firstManager->isOpen());
+                self::assertFalse($this->firstManager->contains($draft));
+                $this->firstManager->flush();
+            }
+            self::assertSame($expectedNumber, (int) $this->first->fetchOne('SELECT number FROM waybills_waybill WHERE id = ?', [$draft->getId()]));
+            self::assertSame($expectedVersion, (int) $this->first->fetchOne('SELECT version FROM waybills_waybill WHERE id = ?', [$draft->getId()]));
+            self::assertSame($expectedNext, $repository->suggestedNumber('owner'));
+        } finally {
+            try {
+                if ($advisoryLockHeld) {
+                    $this->second->executeStatement('SELECT pg_advisory_unlock(hashtextextended(current_schema(), 0))');
+                }
+            } finally {
+                $this->stopWorker($worker);
+            }
+        }
+    }
+
+    /** @return iterable<string, array{bool, bool}> */
+    public static function numberLockOrders(): iterable
+    {
+        yield 'manual commits, then automatic' => [true, true];
+        yield 'manual rolls back, then automatic' => [true, false];
+        yield 'automatic commits, then manual' => [false, true];
+        yield 'automatic rolls back, then manual' => [false, false];
+    }
+
+    public function test_manual_assignment_waits_for_automatic_allocation_and_resets_the_counter(): void
+    {
+        $firstRepo = new WaybillRepository($this->firstManager, $this->first);
+        $secondRepo = new WaybillRepository($this->secondManager, $this->second);
+        $vehicle = $this->secondManager->find(Vehicle::class, $this->vehicle->getId());
+        self::assertInstanceOf(Vehicle::class, $vehicle);
+        $this->first->beginTransaction();
+        self::assertSame(1, $firstRepo->nextNumber('owner'));
+        try {
+            $secondRepo->add($this->draft($vehicle, 7));
+            self::fail('Ручное назначение должно ждать автоматическое выделение.');
+        } catch (DriverException $exception) {
+            self::assertSame('55P03', $exception->getSQLState());
+        }
+        $this->first->commit();
+        $vehicle = $this->secondManager->find(Vehicle::class, $this->vehicle->getId());
+        self::assertInstanceOf(Vehicle::class, $vehicle);
+        $secondRepo->add($this->draft($vehicle, 7));
+        self::assertSame(8, $firstRepo->suggestedNumber('owner'));
+    }
+
+    public function test_number_locks_are_independent_for_different_drivers(): void
+    {
+        $driver = new DriverProfile(Uuid::v7(), 'other', new DriverDetails(FullName::of('Другой', 'водитель'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), new Location('База'));
+        $this->firstManager->persist($driver);
+        $this->firstManager->flush();
+        $firstRepo = new WaybillRepository($this->firstManager, $this->first);
+        $secondRepo = new WaybillRepository($this->secondManager, $this->second);
+        $this->first->beginTransaction();
+        self::assertSame(1, $firstRepo->nextNumber('owner'));
+        $this->second->beginTransaction();
+        self::assertSame(1, $secondRepo->nextNumber('other'));
+        $this->second->commit();
+        $this->first->rollBack();
+        self::assertSame(1, $firstRepo->suggestedNumber('owner'));
+        self::assertSame(2, $firstRepo->suggestedNumber('other'));
+    }
+
+    public function test_another_driver_can_create_while_the_first_counter_is_locked(): void
+    {
+        $otherDriver = new DriverProfile(Uuid::v7(), 'other', new DriverDetails(FullName::of('Другой', 'водитель'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), new Location('База'));
+        $otherVehicle = new Vehicle(Uuid::v7(), 'Другой', new RegistrationNumber('B124CC77'), new \DateTimeImmutable('2025-01-01'), new Location('База'), 100, BigDecimal::of(30));
+        $otherVehicle->enter($otherDriver);
+        $this->firstManager->persist($otherDriver);
+        $this->firstManager->persist($otherVehicle);
+        $this->firstManager->flush();
+        $repository = new WaybillRepository($this->firstManager, $this->first);
+        $worker = null;
+        try {
+            $this->first->beginTransaction();
+            self::assertSame(1, $repository->nextNumber('owner'));
+            $worker = $this->startWorker(['operation' => 'create', 'actor' => 'other', 'vehicle' => $otherVehicle->getId()]);
+            $result = $this->finishWorker($worker);
+            self::assertSame('success', $result['outcome']);
+            self::assertTrue($result['managerOpen']);
+            self::assertTrue($result['flushed']);
+            $this->first->rollBack();
+            self::assertSame(1, $repository->suggestedNumber('owner'));
+            self::assertSame(2, $repository->suggestedNumber('other'));
+            self::assertSame(1, (int) $this->first->fetchOne('SELECT number FROM waybills_waybill WHERE id = ?', [$result['value']]));
+            self::assertSame($otherVehicle->getId(), $this->first->fetchOne('SELECT vehicle_id FROM waybills_waybill WHERE id = ?', [$result['value']]));
+        } finally {
+            if ($this->first->isTransactionActive()) {
+                $this->first->rollBack();
+            }
+            $this->stopWorker($worker);
+        }
     }
 
     public function test_stale_edit_on_second_connection_does_not_replace_saved_trips(): void
@@ -265,11 +705,62 @@ final class WaybillConcurrencyTest extends KernelTestCase
             self::assertSame('Поездка не принадлежит этому черновику.', $exception->getMessage());
         }
 
+        self::assertTrue($this->secondManager->isOpen());
+        self::assertFalse($this->secondManager->contains($draft));
+        $this->secondManager->flush();
         self::assertSame(0, (int) $this->first->fetchOne('SELECT COUNT(*) FROM waybills_waybill WHERE id = ?', [$draft->getId()]));
         self::assertSame(0, (int) $this->first->fetchOne('SELECT COUNT(*) FROM waybills_route_log WHERE draft_waybill_id = ?', [$draft->getId()]));
         self::assertSame(1, (int) $this->first->fetchOne('SELECT COUNT(*) FROM waybills_route_log'));
         self::assertSame($original, $this->first->fetchAssociative('SELECT * FROM waybills_route_log WHERE id = ?', [(string) $id]));
         self::assertSame(100, (int) $this->first->fetchOne('SELECT current_odometer FROM waybills_vehicle WHERE id = ?', [$vehicle->getId()]));
+    }
+
+    public function test_failed_automatic_creation_rolls_back_number_and_location_before_manager_reuse(): void
+    {
+        $this->first->executeStatement(<<<'SQL'
+            CREATE FUNCTION reject_automatic_creation() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                IF NOT EXISTS (SELECT 1 FROM waybills_location WHERE country = 'Новая точка') THEN
+                    RAISE EXCEPTION 'TEST_LOCATION_NOT_WRITTEN';
+                END IF;
+                IF NOT EXISTS (SELECT 1 FROM waybills_waybill WHERE number = 1) THEN
+                    RAISE EXCEPTION 'TEST_DRAFT_NOT_WRITTEN';
+                END IF;
+                IF NOT EXISTS (SELECT 1 FROM waybills_driver_profile WHERE owner_id = 'owner' AND next_waybill_number = 2) THEN
+                    RAISE EXCEPTION 'TEST_COUNTER_NOT_WRITTEN';
+                END IF;
+                RAISE EXCEPTION 'TEST_AUTOMATIC_CREATION_FAILURE' USING ERRCODE = 'P0001';
+            END;
+            $$
+            SQL);
+        $this->first->executeStatement('CREATE TRIGGER reject_automatic_creation BEFORE INSERT ON waybills_route_log FOR EACH ROW EXECUTE FUNCTION reject_automatic_creation()');
+        $vehicle = $this->secondManager->find(Vehicle::class, $this->vehicle->getId());
+        self::assertInstanceOf(Vehicle::class, $vehicle);
+        [, $repository, $create] = $this->handlers();
+        $period = WaybillPeriod::fromDates(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31'));
+        $command = new CreateWaybillCommand($vehicle->getId(), $period, 105, new Fuel(30, 25, new Refuelings(), 'АИ-95'), true, 100, '30', null, [], null,
+            new TripInput(null, new \DateTimeImmutable('2026-01-10'), new Destination(new Location('Новая точка'), 5)),
+        );
+
+        try {
+            $create($command);
+            self::fail('Ошибка после назначения номера должна откатить создание.');
+        } catch (DriverException $exception) {
+            self::assertStringContainsString('TEST_AUTOMATIC_CREATION_FAILURE', $exception->getMessage());
+        }
+        self::assertTrue($this->secondManager->isOpen());
+        self::assertFalse($this->secondManager->contains($vehicle));
+        $this->secondManager->flush();
+        self::assertSame(0, (int) $this->first->fetchOne('SELECT COUNT(*) FROM waybills_waybill'));
+        self::assertSame(0, (int) $this->first->fetchOne('SELECT COUNT(*) FROM waybills_location'));
+        self::assertSame(0, (int) $this->first->fetchOne('SELECT COUNT(*) FROM waybills_route_log'));
+        self::assertSame(1, $repository->suggestedNumber('owner'));
+
+        $this->first->executeStatement('DROP TRIGGER reject_automatic_creation ON waybills_route_log');
+        $id = $create($command);
+        self::assertSame(1, (int) $this->first->fetchOne('SELECT number FROM waybills_waybill WHERE id = ?', [$id]));
+        self::assertSame(2, $repository->suggestedNumber('owner'));
+        self::assertSame(1, (int) $this->first->fetchOne('SELECT COUNT(*) FROM waybills_location'));
     }
 
     public function test_stale_edit_cannot_replace_or_delete_saved_refuelings(): void
@@ -308,43 +799,9 @@ final class WaybillConcurrencyTest extends KernelTestCase
         $this->firstManager->flush();
         $draft = $this->draft($this->vehicle, 1);
         (new WaybillRepository($this->firstManager, $this->first))->add($draft);
-        $registry = new class($this->secondManager, $this->second) extends AbstractManagerRegistry {
-            public function __construct(private EntityManager $em, private Connection $connection)
-            {
-                parent::__construct('test', ['default' => 'connection'], ['default' => 'manager'], 'default', 'default');
-            }
-
-            protected function getService(string $name): object
-            {
-                return 'manager' === $name ? $this->em : $this->connection;
-            }
-
-            protected function resetService(string $name): void
-            {
-            }
-        };
-        $fetcher = new class implements AuthUserFetcherInterface {
-            public function getAuthUser(): AuthUserInterface
-            {
-                throw new \LogicException('В тесте используется только идентификатор.');
-            }
-
-            public function getAuthUserId(): string
-            {
-                return 'owner';
-            }
-
-            public function isAuthenticated(): bool
-            {
-                return true;
-            }
-        };
-        $access = new WaybillAccessControl(static::getContainer()->get(AccessGuard::class), $fetcher);
-        $locations = new LocationCatalog(new LocationRepository($registry), new LocationAccessControl(static::getContainer()->get(AccessGuard::class), $fetcher));
-        $repository = new WaybillRepository($this->secondManager, $this->second);
-        $handler = new UpdateWaybillCommandHandler($repository, new VehicleRepository($registry), $access, new WaybillRouteBuilder($repository), new RefuelingOperationBuilder(), $locations);
+        [$handler] = $this->handlers();
         $period = WaybillPeriod::fromDates(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31'));
-        $command = new UpdateWaybillCommand($draft->getId(), 1, $period, null, null, true, [], null, new TripInput(null, new \DateTimeImmutable('2026-01-10'), new Destination(new Location('Назначение'), 1)));
+        $command = new UpdateWaybillCommand($draft->getId(), 1, $period, null, null, true, [], null, null, new TripInput(null, new \DateTimeImmutable('2026-01-10'), new Destination(new Location('Назначение'), 1)));
 
         $this->first->beginTransaction();
         $this->first->executeStatement('UPDATE waybills_vehicle SET driver_id = ? WHERE id = ?', [$newDriver->getId(), $this->vehicle->getId()]);
@@ -362,6 +819,72 @@ final class WaybillConcurrencyTest extends KernelTestCase
             self::assertSame(0, (int) $this->first->fetchOne('SELECT COUNT(*) FROM waybills_route_log'));
         }
         self::assertSame(1, (int) $this->first->fetchOne('SELECT version FROM waybills_waybill WHERE id = ?', [$draft->getId()]));
+    }
+
+    public function test_direct_handler_rolls_back_a_new_location_and_can_be_used_again(): void
+    {
+        $draft = $this->draft($this->vehicle, 41);
+        (new WaybillRepository($this->firstManager, $this->first))->add($draft);
+        [$handler, $repository] = $this->handlers();
+        $period = $draft->period();
+        $date = new \DateTimeImmutable('2026-01-10');
+        $fuel = new Fuel(30, 25, new Refuelings(), 'АИ-95');
+        foreach (['rollBack', 'commit'] as $finishTransaction) {
+            $loaded = $repository->findOneById($draft->getId());
+            self::assertInstanceOf(Waybill::class, $loaded);
+            $loaded->changeNumber(7);
+            $this->second->beginTransaction();
+            $observer = new class($this->second, $draft->getId()) {
+                public int $flushes = 0;
+                public ?int $number = null;
+                public int $locations = 0;
+
+                public function __construct(private Connection $connection, private string $id)
+                {
+                }
+
+                public function postFlush(PostFlushEventArgs $event): void
+                {
+                    ++$this->flushes;
+                    $this->number = (int) $this->connection->fetchOne('SELECT number FROM waybills_waybill WHERE id = ?', [$this->id]);
+                    $this->locations = (int) $this->connection->fetchOne('SELECT COUNT(*) FROM waybills_location');
+                }
+            };
+            $events = $this->secondManager->getEventManager();
+            $events->addEventListener(Events::postFlush, $observer);
+            try {
+                $handler(new UpdateWaybillCommand($draft->getId(), 1, $period, 104, $fuel, true, [], null, 7,
+                    new TripInput(null, $date, new Destination(new Location('Новая точка'), 5)),
+                ));
+                self::fail('Некорректный пробег должен отклонить прямой вызов.');
+            } catch (AppException $exception) {
+                self::assertStringContainsString('не может превышать', $exception->getMessage());
+            } finally {
+                $events->removeEventListener(Events::postFlush, $observer);
+            }
+            self::assertSame(1, $observer->flushes);
+            self::assertSame(7, $observer->number);
+            self::assertSame(1, $observer->locations);
+            self::assertTrue($this->second->isTransactionActive());
+            self::assertSame(0, (int) $this->second->fetchOne('SELECT COUNT(*) FROM waybills_location'));
+            self::assertSame(41, (int) $this->second->fetchOne('SELECT number FROM waybills_waybill WHERE id = ?', [$draft->getId()]));
+            $this->second->$finishTransaction();
+            self::assertTrue($this->secondManager->isOpen());
+            self::assertFalse($this->secondManager->contains($loaded));
+            $this->secondManager->flush();
+            self::assertSame(0, (int) $this->first->fetchOne('SELECT COUNT(*) FROM waybills_location'));
+            self::assertSame(41, (int) $this->first->fetchOne('SELECT number FROM waybills_waybill WHERE id = ?', [$draft->getId()]));
+            self::assertSame(1, (int) $this->first->fetchOne('SELECT version FROM waybills_waybill WHERE id = ?', [$draft->getId()]));
+            self::assertSame(42, $repository->suggestedNumber('owner'));
+        }
+
+        $handler(new UpdateWaybillCommand($draft->getId(), 1, $period, 105, $fuel, true, [], null, 7,
+            new TripInput(null, $date, new Destination(new Location('Новая точка'), 5)),
+        ));
+        self::assertSame(7, (int) $this->first->fetchOne('SELECT number FROM waybills_waybill WHERE id = ?', [$draft->getId()]));
+        self::assertSame(2, (int) $this->first->fetchOne('SELECT version FROM waybills_waybill WHERE id = ?', [$draft->getId()]));
+        self::assertSame(8, $repository->suggestedNumber('owner'));
+        self::assertSame(1, (int) $this->first->fetchOne('SELECT COUNT(*) FROM waybills_location'));
     }
 
     public function test_second_approval_cannot_update_vehicle_and_journal_twice(): void
@@ -416,6 +939,256 @@ final class WaybillConcurrencyTest extends KernelTestCase
     private function draft(Vehicle $vehicle, int $number): Waybill
     {
         return Waybill::createDraft(Uuid::v7(), $number, $vehicle, new DateTimeInterval(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31')));
+    }
+
+    /** @return array{UpdateWaybillCommandHandler, WaybillRepository, CreateWaybillCommandHandler} */
+    private function handlers(): array
+    {
+        return self::handlersFor($this->secondManager, $this->second, 'owner');
+    }
+
+    /** @return array{UpdateWaybillCommandHandler, WaybillRepository, CreateWaybillCommandHandler} */
+    private static function handlersFor(EntityManager $manager, Connection $connection, string $actor): array
+    {
+        $registry = new class($manager, $connection) extends AbstractManagerRegistry {
+            public function __construct(private EntityManager $em, private Connection $connection)
+            {
+                parent::__construct('test', ['default' => 'connection'], ['default' => 'manager'], 'default', 'default');
+            }
+
+            protected function getService(string $name): object
+            {
+                return 'manager' === $name ? $this->em : $this->connection;
+            }
+
+            protected function resetService(string $name): void
+            {
+            }
+        };
+        $fetcher = new class($actor) implements AuthUserFetcherInterface {
+            public function __construct(private string $actor)
+            {
+            }
+
+            public function getAuthUser(): AuthUserInterface
+            {
+                throw new \LogicException('В тесте используется только идентификатор.');
+            }
+
+            public function getAuthUserId(): string
+            {
+                return $this->actor;
+            }
+
+            public function isAuthenticated(): bool
+            {
+                return true;
+            }
+        };
+        $access = new WaybillAccessControl(static::getContainer()->get(AccessGuard::class), $fetcher);
+        $locations = new LocationCatalog(new LocationRepository($registry), new LocationAccessControl(static::getContainer()->get(AccessGuard::class), $fetcher));
+        $repository = new WaybillRepository($manager, $connection);
+
+        $vehicles = new VehicleRepository($registry);
+        $routes = new WaybillRouteBuilder($repository);
+        $refuelings = new RefuelingOperationBuilder();
+
+        return [
+            new UpdateWaybillCommandHandler($repository, new WaybillDraftSaver($repository, $vehicles, $access, $routes, $refuelings, $locations)),
+            $repository,
+            new CreateWaybillCommandHandler($vehicles, $repository, $access, $routes, $refuelings, $locations),
+        ];
+    }
+
+    /** Исполнитель отдельного процесса для операций, которые должны дождаться разблокировки без повторного вызова. */
+    public static function runConcurrentWorker(): void
+    {
+        $input = json_decode((string) fgets(STDIN), true, flags: JSON_THROW_ON_ERROR);
+        if ('test_db' !== $input['database']['host'] || 'app_test' !== $input['database']['dbname']
+            || 1 !== preg_match('/\Awb_test_[0-9a-f]{32}\z/', $input['schema'])) {
+            throw new \RuntimeException('Для конкурентного теста требуется изолированная тестовая схема.');
+        }
+        $_SERVER['KERNEL_CLASS'] = \App\Shared\Infrastructure\Kernel::class;
+        self::bootKernel();
+        $connection = DriverManager::getConnection($input['database']);
+        $connection->executeStatement('SET search_path TO '.$input['schema']);
+        $connection->executeStatement("SET lock_timeout = '12s'");
+        $configuration = static::getContainer()->get(EntityManagerInterface::class)->getConfiguration();
+        $manager = new EntityManager($connection, $configuration);
+        $roles = $input['admin'] ? ['ROLE_ADMIN'] : ['ROLE_USER'];
+        $user = new InMemoryUser($input['actor'], null, $roles);
+        static::getContainer()->get(TokenStorageInterface::class)->setToken(new UsernamePasswordToken($user, 'main', $roles));
+        [$update, $repository, $create] = self::handlersFor($manager, $connection, $input['actor']);
+        $isManager = static::getContainer()->get(AccessGuard::class)->isManager();
+        fwrite(STDOUT, json_encode(['pid' => (int) $connection->fetchOne('SELECT pg_backend_pid()')], JSON_THROW_ON_ERROR)."\n");
+        fflush(STDOUT);
+
+        $period = WaybillPeriod::fromDates(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31'));
+        $fuel = new Fuel(30, 25, new Refuelings(), 'АИ-95');
+        try {
+            $value = match ($input['operation']) {
+                'create' => $create(new CreateWaybillCommand($input['vehicle'], $period, fuel: $fuel)),
+                'update' => $update(new UpdateWaybillCommand($input['waybill'], 1, $period, null, $fuel, false, number: 7)),
+                'automatic' => $repository->transactional(fn (): int => $repository->nextNumber($input['actor'])),
+                'manual' => self::assignWorkerNumber($repository, $input['waybill']),
+                default => throw new \LogicException('Неизвестная операция конкурентного теста.'),
+            };
+            $result = ['outcome' => 'success', 'value' => $value];
+        } catch (\Throwable $exception) {
+            $result = ['outcome' => 'error', 'exception' => $exception::class, 'message' => $exception->getMessage()];
+        }
+        $result['managerOpen'] = $manager->isOpen();
+        if ($manager->isOpen()) {
+            $manager->flush();
+            $result['flushed'] = true;
+        }
+        $result['isManager'] = $isManager;
+        fwrite(STDOUT, json_encode($result, JSON_THROW_ON_ERROR)."\n");
+        $connection->close();
+    }
+
+    private static function assignWorkerNumber(WaybillRepository $repository, string $id): int
+    {
+        $waybill = $repository->findOneById($id) ?? throw new \LogicException('Путевой лист теста не найден.');
+        $waybill->changeNumber(7);
+        $repository->add($waybill);
+
+        return $waybill->getNumber();
+    }
+
+    /**
+     * @param array<string, mixed> $options
+     *
+     * @return array{process: resource, pipes: array<int, resource>, pid: int}
+     */
+    private function startWorker(array $options): array
+    {
+        if (!function_exists('proc_open') || !extension_loaded('pdo_pgsql')) {
+            self::markTestSkipped('Для конкурентной операции нужен отдельный PHP-процесс с PDO PostgreSQL.');
+        }
+        $script = <<<'PHP'
+            putenv('APP_ENV=test');
+            $_ENV['APP_ENV'] = $_SERVER['APP_ENV'] = 'test';
+            require $argv[2].'/tests/bootstrap.php';
+            require $argv[1];
+            App\Tests\Functional\Waybills\Infrastructure\Repository\WaybillConcurrencyTest::runConcurrentWorker();
+            PHP;
+        $process = proc_open([PHP_BINARY, '-r', $script, __FILE__, dirname(__DIR__, 5)], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        self::assertIsResource($process);
+        try {
+            $params = $this->first->getParams();
+            $input = array_merge([
+                'database' => [
+                    'driver' => 'pdo_pgsql', 'host' => $params['host'], 'port' => $params['port'] ?? 5432,
+                    'dbname' => $params['dbname'], 'user' => $params['user'], 'password' => $params['password'] ?? '',
+                ],
+                'schema' => $this->schema, 'actor' => 'owner', 'admin' => false,
+            ], $options);
+            fwrite($pipes[0], json_encode($input, JSON_THROW_ON_ERROR)."\n");
+            fclose($pipes[0]);
+            stream_set_timeout($pipes[1], 15);
+            $line = fgets($pipes[1]);
+            if (false === $line) {
+                stream_set_blocking($pipes[2], false);
+                throw new \RuntimeException('Конкурентный процесс не запустился: '.stream_get_contents($pipes[2]));
+            }
+            $ready = json_decode($line, true, flags: JSON_THROW_ON_ERROR);
+            self::assertIsInt($ready['pid'] ?? null);
+
+            return ['process' => $process, 'pipes' => $pipes, 'pid' => $ready['pid']];
+        } catch (\Throwable $exception) {
+            proc_terminate($process, 9);
+            foreach ($pipes as $pipe) {
+                if (is_resource($pipe)) {
+                    fclose($pipe);
+                }
+            }
+            proc_close($process);
+            throw $exception;
+        }
+    }
+
+    private function assertWorkerIsBlocked(int $workerPid, ?Connection $blocker = null): void
+    {
+        $blockerPid = (int) ($blocker ?? $this->first)->fetchOne('SELECT pg_backend_pid()');
+        $deadline = microtime(true) + 10;
+        do {
+            $blocked = $this->first->fetchOne('SELECT CASE WHEN CAST(? AS integer) = ANY(pg_blocking_pids(CAST(? AS integer))) THEN 1 ELSE 0 END', [$blockerPid, $workerPid]);
+            if (1 === (int) $blocked) {
+                self::assertSame(1, (int) $blocked);
+
+                return;
+            }
+            usleep(10000);
+        } while (microtime(true) < $deadline);
+        self::fail('Операция второго соединения не дождалась первой транзакции.');
+    }
+
+    /**
+     * @param array{process: resource, pipes: array<int, resource>, pid: int}|null $worker
+     *
+     * @param-out null $worker
+     *
+     * @return array<string, mixed>
+     */
+    private function finishWorker(?array &$worker): array
+    {
+        self::assertNotNull($worker);
+        $output = '';
+        $error = '';
+        $deadline = microtime(true) + 20;
+        $timedOut = false;
+        stream_set_blocking($worker['pipes'][1], false);
+        stream_set_blocking($worker['pipes'][2], false);
+        while (true) {
+            $output .= stream_get_contents($worker['pipes'][1]);
+            $error .= stream_get_contents($worker['pipes'][2]);
+            $status = proc_get_status($worker['process']);
+            if (!$status['running']) {
+                break;
+            }
+            if (microtime(true) >= $deadline) {
+                $timedOut = true;
+                proc_terminate($worker['process'], 9);
+                break;
+            }
+            $read = array_values(array_filter([$worker['pipes'][1], $worker['pipes'][2]], static fn ($pipe): bool => !feof($pipe)));
+            if ([] === $read) {
+                usleep(10000);
+                continue;
+            }
+            $write = null;
+            $except = null;
+            stream_select($read, $write, $except, 0, 100000);
+        }
+        $output .= stream_get_contents($worker['pipes'][1]);
+        $error .= stream_get_contents($worker['pipes'][2]);
+        fclose($worker['pipes'][1]);
+        fclose($worker['pipes'][2]);
+        $closedCode = proc_close($worker['process']);
+        $exitCode = $status['exitcode'] >= 0 ? $status['exitcode'] : $closedCode;
+        $worker = null;
+        self::assertFalse($timedOut, 'Конкурентный процесс не завершился: '.$error);
+        self::assertSame(0, $exitCode, $error);
+        $result = json_decode($output, true, flags: JSON_THROW_ON_ERROR);
+        self::assertIsArray($result);
+
+        return $result;
+    }
+
+    /** @param array{process: resource, pipes: array<int, resource>, pid: int}|null $worker */
+    private function stopWorker(?array $worker): void
+    {
+        if (null === $worker || !is_resource($worker['process'])) {
+            return;
+        }
+        proc_terminate($worker['process'], 9);
+        foreach ($worker['pipes'] as $pipe) {
+            if (is_resource($pipe)) {
+                fclose($pipe);
+            }
+        }
+        proc_close($worker['process']);
     }
 
     /** @param class-string<AbstractMigration> $migrationClass */

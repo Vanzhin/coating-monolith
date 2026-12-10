@@ -12,7 +12,7 @@ interface VehicleRepositoryInterface
     public function add(Vehicle $vehicle): void;
 
     /** Блокировка для обновления требует активной транзакции. */
-    public function findOneById(string $id, bool $forUpdate = false): ?Vehicle;
+    public function findOneById(string $id, bool $forUpdate = false, bool $refresh = false): ?Vehicle;
 
     public function findByFilter(VehicleFilter $filter): PaginationResult;
 }

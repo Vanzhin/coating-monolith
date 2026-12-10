@@ -1,0 +1,48 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Waybills\Application\UseCase\Command\ApproveWaybill;
+
+use App\Shared\Application\Command\CommandHandlerInterface;
+use App\Shared\Infrastructure\Exception\AppException;
+use App\Shared\Infrastructure\Exception\ForbiddenException;
+use App\Waybills\Application\Service\AccessControl\WaybillAccessControl;
+use App\Waybills\Application\Service\WaybillDraftSaver;
+use App\Waybills\Domain\Repository\VehicleRepositoryInterface;
+use App\Waybills\Domain\Repository\WaybillRepositoryInterface;
+use Symfony\Component\HttpFoundation\Response;
+
+final readonly class ApproveWaybillCommandHandler implements CommandHandlerInterface
+{
+    public function __construct(
+        private WaybillRepositoryInterface $waybills,
+        private VehicleRepositoryInterface $vehicles,
+        private WaybillAccessControl $access,
+        private WaybillDraftSaver $saver,
+    ) {
+    }
+
+    public function __invoke(ApproveWaybillCommand $command): bool
+    {
+        return $this->waybills->transactional(function () use ($command): bool {
+            if (null !== $command->changes) {
+                $this->saver->save($command->changes);
+            }
+
+            $waybill = $this->waybills->findOneById($command->waybillId)
+                ?? throw new AppException('Путевой лист не найден.', Response::HTTP_NOT_FOUND);
+            $vehicle = $this->vehicles->findOneById($waybill->vehicleId(), forUpdate: true)
+                ?? throw new AppException('Автомобиль путевого листа не найден.', Response::HTTP_NOT_FOUND);
+            if (!$this->access->canEdit($vehicle)) {
+                throw new ForbiddenException();
+            }
+            $waybill->assertCanSave($vehicle);
+            if (null === $command->changes && null !== $command->expectedVersion && $this->waybills->versionOf($waybill) !== $command->expectedVersion) {
+                throw new AppException('Путевой лист изменился. Обновите данные и повторите операцию.');
+            }
+
+            return $this->waybills->finalize($waybill);
+        });
+    }
+}

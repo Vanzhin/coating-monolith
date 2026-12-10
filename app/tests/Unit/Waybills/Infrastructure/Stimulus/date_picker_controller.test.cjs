@@ -148,6 +148,23 @@ test('successful initialization preserves the original field and shows a local c
     assert.deepEqual(FakeCalendar.instances[0].context.selectedDates, ['2026-11-03']);
 });
 
+test('calendar limits update while closed and open without changing the entered date', () => {
+    const { controller } = connectedPicker({ value: '2026-11-03' });
+    const calendar = FakeCalendar.instances[0];
+
+    controller.minDateValue = '2026-11-02';
+    controller.minDateValueChanged();
+    assert.equal(calendar.dateMin, '2026-11-02');
+    assert.equal(controller.inputTarget.value, '2026-11-03');
+
+    controller.open();
+    controller.maxDateValue = '2026-11-04';
+    controller.maxDateValueChanged();
+    assert.equal(calendar.dateMax, '2026-11-04');
+    assert.equal(controller.isOpen, true);
+    assert.equal(controller.inputTarget.value, '2026-11-03');
+});
+
 test('empty and invalid values are not replaced with today or zeros', () => {
     for (const value of ['', 'invalid']) {
         const { controller } = connectedPicker({ value });

@@ -3,10 +3,12 @@ import { Controller } from '@hotwired/stimulus';
 const locationFields = ['locationId', 'country', 'city', 'cityType', 'street', 'house', 'enterprise'];
 const settlementAbbreviations = { city: 'г.', village: 'д.', selo: 'с.', settlement: 'п.', khutor: 'х.', urban_settlement: 'пгт' };
 const tripAnimationDuration = 200;
+const earliestCalendarDate = '0001-01-01';
+const latestCalendarDate = '9999-12-31';
 
 export default class extends Controller {
     static targets = ['end', 'startOdometer', 'distance', 'calculated', 'difference', 'differenceText'];
-    static values = { start: String, initialLocation: Object };
+    static values = { start: String, initialLocation: Object, predecessorDate: String };
 
     connect() {
         this.tripStates = new WeakMap();
@@ -43,6 +45,7 @@ export default class extends Controller {
         if (kind === 'trip') this.refreshTrips();
         if (kind === 'refueling') this.refreshRefuelings();
         if (kind === 'absence') this.refreshCollectionState('absence');
+        if (added) return this.revealTrip(added);
     }
 
     remove(event) {
@@ -71,7 +74,24 @@ export default class extends Controller {
         this.input(inserted, 'date').value = this.input(row, 'date').value;
         this.renumber('trip');
         this.refreshTrips();
-        inserted.querySelector('summary')?.focus();
+
+        return this.revealTrip(inserted);
+    }
+
+    revealTrip(row) {
+        const details = row.querySelector('details');
+        if (!details) return Promise.resolve(false);
+
+        return this.requestTrip(details, true).then((opened) => {
+            const summary = details.querySelector('summary');
+            if (!opened || details.isConnected === false || !this.tripState(details).requestedOpen || !summary) return false;
+
+            summary.focus({ preventScroll: true });
+            const reducedMotion = details.ownerDocument?.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+            summary.scrollIntoView?.({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'nearest', inline: 'nearest' });
+
+            return true;
+        });
     }
 
     toggleTrip(event) {
@@ -205,7 +225,93 @@ export default class extends Controller {
             this.updateTripSummary(row, departure);
         }
         this.refreshTripCollectionState();
+        this.refreshTripDateBounds();
         if (recalculate) this.recalculate();
+    }
+
+    refreshDateBounds(event) {
+        const periodChanged = ['from', 'to'].includes(event.target.name);
+        const tripDateChanged = event.target.matches('[name$="[date]"]') && event.target.closest('[data-waybill-form-target~="tripRow"]');
+        if (periodChanged || tripDateChanged) this.refreshTripDateBounds();
+    }
+
+    refreshTripDateBounds() {
+        const rows = this.tripRows();
+        const periodFrom = this.validCalendarDate(this.element?.querySelector('[name="from"]')?.value) || earliestCalendarDate;
+        const periodTo = this.validCalendarDate(this.element?.querySelector('[name="to"]')?.value) || latestCalendarDate;
+        const predecessor = this.validCalendarDate(this.predecessorDateValue);
+
+        rows.forEach((row, index) => {
+            const previous = index === 0 ? predecessor : this.validCalendarDate(this.input(rows[index - 1], 'date').value);
+            const nextRow = rows[index + 1];
+            const next = nextRow ? this.validCalendarDate(this.input(nextRow, 'date').value) : null;
+            let min = periodFrom;
+            let max = periodTo;
+            if (previous && previous > min) min = previous;
+            if (next && next < max) max = next;
+
+            const input = this.input(row, 'date');
+            input.min = min;
+            input.max = max;
+            const picker = input.closest?.('[data-controller~="date-picker"]');
+            picker?.setAttribute('data-date-picker-min-date-value', min);
+            picker?.setAttribute('data-date-picker-max-date-value', max);
+            const value = this.validCalendarDate(input.value);
+            const invalid = min > max || (value && (value < min || value > max));
+            this.markTripDateValidity(input, invalid, min, max);
+            this.markTripDateValidity(picker?.querySelector?.('[data-date-picker-target="display"]'), invalid, min, max);
+            this.markTripDateMessage(row, invalid, min, max);
+        });
+    }
+
+    markTripDateValidity(control, invalid, min, max) {
+        if (!control) return;
+        control.classList?.toggle('is-invalid', invalid);
+        if (invalid) {
+            control.setAttribute?.('aria-invalid', 'true');
+            control.setAttribute?.('title', `Проверьте дату: доступны даты с ${min} по ${max}.`);
+        } else {
+            control.removeAttribute?.('aria-invalid');
+            control.removeAttribute?.('title');
+        }
+    }
+
+    markTripDateMessage(row, invalid, min, max) {
+        row?.classList?.toggle('wb-trip--invalid', invalid);
+        const warning = row?.querySelector?.('[data-role="trip-date-warning"]');
+        const warningText = row?.querySelector?.('[data-role="trip-date-warning-text"]');
+        const error = row?.querySelector?.('[data-role="trip-date-error"]');
+        if (warningText) warningText.textContent = invalid ? 'Проверьте дату' : '';
+        if (error) error.textContent = invalid ? this.tripDateMessage(min, max) : '';
+        if (warning) warning.hidden = !invalid;
+        if (error) error.hidden = !invalid;
+        this.linkTripDateMessage(row, invalid, error?.id);
+    }
+
+    linkTripDateMessage(row, invalid, errorId) {
+        const dateInput = row?.querySelector?.('[name$="[date]"]');
+        const displayInput = dateInput?.closest?.('[data-controller~="date-picker"]')?.querySelector?.('[data-date-picker-target="display"]');
+        for (const control of [dateInput, displayInput]) {
+            if (!control?.setAttribute) continue;
+            if (invalid && errorId) control.setAttribute('aria-describedby', errorId);
+            else control.removeAttribute?.('aria-describedby');
+        }
+    }
+
+    tripDateMessage(min, max) {
+        const format = (value) => {
+            const [year, month, day] = value.split('-');
+            return `${day}.${month}.${year}`;
+        };
+        if (min > max) {
+            return `Границы дат противоречат друг другу: дата должна быть не раньше ${format(min)} и не позже ${format(max)}.`;
+        }
+
+        return `Доступны даты с ${format(min)} по ${format(max)}.`;
+    }
+
+    validCalendarDate(value) {
+        return /^\d{4}-\d{2}-\d{2}$/.test(value || '') ? value : null;
     }
 
     refreshTripLocations() {
@@ -330,6 +436,25 @@ export default class extends Controller {
         }
         this.input(added, 'distance').value = this.input(source, 'distance').value;
         this.input(added, 'date').value = this.input(source, 'date').value;
+
+        const search = added.querySelector('[data-location-fields-target="searchInput"]');
+        if (!search) return;
+        if (destination.locationId) {
+            const title = this.locationText(destination);
+            search.value = title;
+            search.setAttribute('data-typeahead-existing-value', JSON.stringify({ id: destination.locationId, title }));
+
+            return;
+        }
+
+        search.value = this.manualLocationText(destination);
+    }
+
+    manualLocationText(location) {
+        return ['country', 'city', 'street', 'house', 'enterprise']
+            .map((field) => (location[field] || '').trim())
+            .filter(Boolean)
+            .join(', ');
     }
 
     destination(row) {

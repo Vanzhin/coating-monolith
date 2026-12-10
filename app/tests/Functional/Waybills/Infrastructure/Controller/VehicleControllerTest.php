@@ -55,7 +55,9 @@ final class VehicleControllerTest extends WebTestCase
         $url = '/cabinet/waybill/vehicle/new';
         $this->client->request('GET', $url);
         self::assertSelectorCount(1, '#location-search-vehicle-initial ~ input[name="initialLocationId"][data-location-fields-target="locationId"]');
-        $this->client->request('POST', $url, $this->creationInput($this->token($url), 'Грузовик '.$this->prefix, $registration));
+        $this->client->request('POST', $url, $this->creationInput($this->token($url), 'Грузовик '.$this->prefix, $registration, [
+            'vehicleType' => 'Грузовой', 'fuelTypes' => ['ДТ'], 'defaultFuelType' => 'ДТ',
+        ]));
         self::assertResponseRedirects('/cabinet/waybill/vehicle');
         $crawler = $this->client->request('GET', '/cabinet/waybill/vehicle?q='.$registration);
         self::assertResponseIsSuccessful();
@@ -64,16 +66,34 @@ final class VehicleControllerTest extends WebTestCase
         $edit = $crawler->filter('a:contains("Изменить")')->attr('href');
         self::assertNotNull($edit);
 
+        $this->client->request('GET', substr($edit, 0, -5));
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('body', 'Грузовой');
+        self::assertSelectorTextContains('body', 'ДТ');
         $this->client->request('POST', $edit, [
             '_token' => $this->token($edit), 'model' => 'Новая модель '.$this->prefix, 'registrationNumber' => $registration,
-            'fuelTypes' => ['АИ-95', 'АИ-98'], 'defaultFuelType' => 'АИ-98', 'consumptionRate' => '7.5',
+            'vehicleType' => 'Легковой', 'fuelTypes' => ['АИ-95', 'АИ-98', 'ДТ'], 'defaultFuelType' => 'ДТ', 'consumptionRate' => '7.5',
         ]);
         self::assertResponseRedirects('/cabinet/waybill/vehicle');
         $this->client->request('GET', $edit);
         self::assertSelectorExists('input[name="model"][value="Новая модель '.$this->prefix.'"]');
+        self::assertSelectorExists('select[name="vehicleType"] option[value="Легковой"][selected]');
         self::assertSelectorExists('input[name="fuelTypes[]"][value="АИ-98"][checked]');
-        self::assertSelectorExists('select[name="defaultFuelType"] option[value="АИ-98"][selected]');
+        self::assertSelectorExists('input[name="fuelTypes[]"][value="ДТ"][checked]');
+        self::assertSelectorExists('select[name="defaultFuelType"] option[value="ДТ"][selected]');
         self::assertSelectorExists('input[name="consumptionRate"][value="7.5"]');
+    }
+
+    public function test_vehicle_creation_requires_a_type(): void
+    {
+        $url = '/cabinet/waybill/vehicle/new';
+        $input = $this->creationInput($this->token($url), 'Без типа '.$this->prefix, $this->registration(), ['vehicleType' => '']);
+        $this->client->request('POST', $url, $input);
+
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorTextContains('form [role="alert"]', 'Выберите тип автомобиля');
+        self::assertSelectorExists('input[name="model"][value="Без типа '.$this->prefix.'"]');
+        self::assertCount(0, static::getContainer()->get('doctrine')->getConnection()->fetchAllAssociative('SELECT id FROM waybills_vehicle WHERE model = ?', ['Без типа '.$this->prefix]));
     }
 
     public function test_form_errors_and_csrf_preserve_input(): void
@@ -191,7 +211,7 @@ final class VehicleControllerTest extends WebTestCase
     private function creationInput(string $token, string $model, string $registration, array $overrides = []): array
     {
         return array_merge([
-            '_token' => $token, 'model' => $model, 'registrationNumber' => $registration,
+            '_token' => $token, 'model' => $model, 'registrationNumber' => $registration, 'vehicleType' => 'Легковой',
             'fuelTypes' => ['АИ-95'], 'defaultFuelType' => 'АИ-95', 'consumptionRate' => '',
             'initialAt' => '2026-01-01T00:00', 'initialCountry' => 'Россия', 'initialCity' => 'База',
             'initialStreet' => '', 'initialHouse' => '', 'initialOdometer' => '0', 'initialFuelRemaining' => '0',

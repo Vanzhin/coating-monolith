@@ -25,7 +25,7 @@ final class RouteLog
         if (null !== $previous && $previous->vehicle->getId() !== $vehicle->getId()) {
             throw new AppException('Предыдущая поездка относится к другому автомобилю.');
         }
-        if (null !== $previous && $previous->date > $date) {
+        if (null !== $previous && $previous->date->format('Y-m-d') > $date->format('Y-m-d')) {
             throw new AppException('Дата поездки не может быть раньше предыдущей.');
         }
         if ($this->departure()->samePlace($destination->location)) {

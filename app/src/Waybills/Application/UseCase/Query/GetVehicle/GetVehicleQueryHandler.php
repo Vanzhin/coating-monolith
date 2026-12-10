@@ -31,15 +31,21 @@ final readonly class GetVehicleQueryHandler implements QueryHandlerInterface
         if (!$this->access->canAccess()) {
             throw new ForbiddenException();
         }
-        $vehicle = Uuid::isValid($query->id) ? $this->vehicles->findOneById($query->id) : null;
+        $vehicle = Uuid::isValid($query->id) ? $this->vehicles->findOneById($query->id, refresh: $query->requireWaybillCreationAccess) : null;
         if (null === $vehicle) {
             throw new AppException('Автомобиль не найден.', Response::HTTP_NOT_FOUND);
         }
-
-        $routeStartLocation = null;
-        if ($query->forWaybillCreation && $this->waybillAccess->canCreateFor($vehicle)) {
-            $routeStartLocation = $this->waybills->findPredecessor($vehicle)?->destination->location;
+        if ($query->requireWaybillCreationAccess && !$this->waybillAccess->canCreateFor($vehicle)) {
+            throw new ForbiddenException();
         }
+
+        $previous = null;
+        $suggestedWaybillNumber = null;
+        if ($query->forWaybillCreation && $this->waybillAccess->canCreateFor($vehicle)) {
+            $previous = $this->waybills->findPredecessor($vehicle);
+            $suggestedWaybillNumber = $this->waybills->suggestedNumber($this->waybillAccess->currentUserId());
+        }
+        $routeStartLocation = $previous?->destination->location ?? $vehicle->currentLocation();
 
         return new VehicleDTO(
             $vehicle->getId(), $vehicle->getModel(),
@@ -49,6 +55,10 @@ final readonly class GetVehicleQueryHandler implements QueryHandlerInterface
             $vehicle->currentOdometer(), (string) $vehicle->fuelRemaining(), $vehicle->initialLocation(),
             $vehicle->getDefaultFuelType()->value, null !== $vehicle->driver(), $vehicle->driver()?->getDriverDetails()->fullName->fullString(),
             $routeStartLocation,
+            $previous?->date,
+            $vehicle->getType()?->value,
+            $suggestedWaybillNumber,
+            $vehicle->currentLocation(),
         );
     }
 }

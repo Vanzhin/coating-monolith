@@ -10,6 +10,7 @@
             <span class="wb-trip-route"><span class="from" data-role="departure">{{ departureText }}</span><span data-role="trip-arrow" aria-hidden="true"> → </span><b data-role="destination">{{ destinationText ?: 'Новая поездка' }}</b></span>
             <span class="wb-trip-dist" data-role="trip-distance">{{ trip.distance ? trip.distance ~ ' км' : '' }}</span>
             <span class="wb-badge {{ automatic ? 'wb-badge--auto' : 'wb-badge--manual' }}">{{ automatic ? 'Авто' : 'Ручная' }}</span>
+            <span class="wb-trip-warning" data-role="trip-date-warning" hidden><i class="bi bi-exclamation-triangle" aria-hidden="true"></i><span data-role="trip-date-warning-text"></span></span>
         </summary>
         <div class="waybill-trip-content wb-trip-body">
             <strong data-role="row-title" class="visually-hidden">Поездка {{ number }}</strong>
@@ -38,6 +39,7 @@
                     </div></div>
                 </div>
             </div>
+            <p class="wb-hint wb-hint--error" id="trip-date-error-{{ index }}" data-role="trip-date-error" role="alert" hidden></p>
             <div class="wb-trip-from mb-1">
                 <div class="wb-meta-k">ОТКУДА</div>
                 <div class="wb-meta-v" data-role="departure">{{ departureText }}</div>

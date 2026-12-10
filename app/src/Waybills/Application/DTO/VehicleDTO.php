@@ -22,6 +22,10 @@ final readonly class VehicleDTO
         public bool $occupied = false,
         public ?string $driverName = null,
         public ?Location $routeStartLocation = null,
+        public ?\DateTimeImmutable $routeStartDate = null,
+        public ?string $type = null,
+        public ?int $suggestedWaybillNumber = null,
+        public ?Location $currentLocation = null,
     ) {
     }
 }

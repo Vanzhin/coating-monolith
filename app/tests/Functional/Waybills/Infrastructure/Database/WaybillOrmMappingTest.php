@@ -22,12 +22,16 @@ use App\Shared\Infrastructure\Database\Migrations\Version20261121000008;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000009;
 use App\Shared\Infrastructure\Database\Migrations\Version20261122000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261122000001;
+use App\Shared\Infrastructure\Database\Migrations\Version20261130000000;
+use App\Shared\Infrastructure\Database\Migrations\Version20261208000000;
+use App\Shared\Infrastructure\Database\Migrations\Version20261210000000;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Waybills\Application\DTO\TripInput;
 use App\Waybills\Application\Service\AccessControl\LocationAccessControl;
 use App\Waybills\Application\Service\AccessControl\WaybillAccessControl;
 use App\Waybills\Application\Service\LocationCatalog;
 use App\Waybills\Application\Service\RefuelingOperationBuilder;
+use App\Waybills\Application\Service\WaybillDraftSaver;
 use App\Waybills\Application\Service\WaybillRouteBuilder;
 use App\Waybills\Application\UseCase\Command\CreateWaybill\CreateWaybillCommand;
 use App\Waybills\Application\UseCase\Command\CreateWaybill\CreateWaybillCommandHandler;
@@ -49,6 +53,7 @@ use App\Waybills\Domain\Aggregate\Vehicle\FuelType;
 use App\Waybills\Domain\Aggregate\Vehicle\RefuelingOperations;
 use App\Waybills\Domain\Aggregate\Vehicle\RegistrationNumber;
 use App\Waybills\Domain\Aggregate\Vehicle\Vehicle;
+use App\Waybills\Domain\Aggregate\Vehicle\VehicleType;
 use App\Waybills\Domain\Aggregate\Waybill\Fuel\Fuel;
 use App\Waybills\Domain\Aggregate\Waybill\Fuel\Refuelings;
 use App\Waybills\Domain\Aggregate\Waybill\OdometerRange;
@@ -89,7 +94,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $this->connection = DriverManager::getConnection($params);
         $this->em = new EntityManager($this->connection, $configured->getConfiguration());
 
-        foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000003::class, Version20261121000004::class, Version20261121000005::class, Version20261121000006::class, Version20261121000007::class, Version20261121000008::class, Version20261121000009::class, Version20261122000000::class, Version20261122000001::class] as $migrationClass) {
+        foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000003::class, Version20261121000004::class, Version20261121000005::class, Version20261121000006::class, Version20261121000007::class, Version20261121000008::class, Version20261121000009::class, Version20261122000000::class, Version20261122000001::class, Version20261130000000::class, Version20261208000000::class, Version20261210000000::class] as $migrationClass) {
             $this->applyTemporaryMigration($migrationClass);
         }
     }
@@ -171,8 +176,8 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $loadedDriver = $loaded->vehicle()->driver();
         self::assertNotNull($loadedDriver);
         $loadedDriver->changeDriverDetails($this->details('Несохранённое изменение'));
-        $out = new RouteLog(Uuid::v7(), $loaded->vehicle(), $loadedFirst, new \DateTimeImmutable('2026-01-10 11:00:00+00:00'), new Destination(new Location('Промежуточная'), 1), RouteLogOrigin::Manual);
-        $back = new RouteLog(Uuid::v7(), $loaded->vehicle(), $out, new \DateTimeImmutable('2026-01-10 11:00:00+00:00'), new Destination(new Location('Первая'), 1), RouteLogOrigin::Manual);
+        $out = new RouteLog(Uuid::v7(), $loaded->vehicle(), $loadedFirst, new \DateTimeImmutable('2026-01-10'), new Destination(new Location('Промежуточная'), 1), RouteLogOrigin::Manual);
+        $back = new RouteLog(Uuid::v7(), $loaded->vehicle(), $out, new \DateTimeImmutable('2026-01-10'), new Destination(new Location('Первая'), 1), RouteLogOrigin::Manual);
         $route = $loaded->route()->insertAfter($loadedFirst, $out, $back);
         $loaded->setTrips(...iterator_to_array($route->logs(), false));
         $repository->add($loaded);
@@ -217,7 +222,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $filler = new WaybillRouteFiller();
 
         for ($attempt = 0; $attempt < 2; ++$attempt) {
-            $fixed = $builder->buildFixed($draft, null, true, ...$mapper->updateCommand($draft, $input)->trips);
+            $fixed = $builder->buildFixed($draft, $period, null, true, ...$mapper->updateCommand($draft, $input)->trips);
             self::assertNotNull($fixed);
             $filled = $filler->fill($settings, $period, $fixed, new OdometerRange(100, 142), new ProductionCalendar());
             self::assertTrue($filled->isSuccessful(), $filled->error() ?? '');
@@ -226,7 +231,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
             $input = $mapper->withRoute($input, $route);
         }
 
-        $route = $builder->build($draft, null, true, ...$mapper->updateCommand($draft, $input)->trips);
+        $route = $builder->build($draft, $period, null, true, ...$mapper->updateCommand($draft, $input)->trips);
         self::assertNotNull($route);
         $trips = iterator_to_array($route->logs(), false);
         $expectedIds = array_map(static fn (RouteLog $trip): string => (string) $trip->id, $trips);
@@ -280,19 +285,39 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $repository = new WaybillRepository($this->em, $this->connection);
         $loaded = $repository->findOneById($id);
         self::assertInstanceOf(Waybill::class, $loaded);
+        $loadedVehicle = $loaded->vehicle();
+        self::assertTrue($this->em->contains($loaded));
+        self::assertTrue($this->em->contains($loadedVehicle));
+        self::assertSame(2, $repository->suggestedNumber('owner'));
+        $loaded->changeNumber(77);
         try {
             $repository->add($loaded);
             self::fail('Нельзя сохранить несогласованное показание без поездок.');
         } catch (AppException $exception) {
             self::assertStringContainsString('должен совпадать', $exception->getMessage());
         }
+        self::assertTrue($this->em->isOpen());
+        self::assertFalse($this->em->contains($loaded));
+        self::assertFalse($this->em->contains($loadedVehicle));
+        $this->em->flush();
+        self::assertSame(1, (int) $this->connection->fetchOne('SELECT number FROM waybills_waybill WHERE id = ?', [$id]));
         self::assertSame(105, (int) $this->connection->fetchOne('SELECT odometer_end FROM waybills_waybill WHERE id = ?', [$id]));
         self::assertSame(1, (int) $this->connection->fetchOne('SELECT version FROM waybills_waybill WHERE id = ?', [$id]));
+        self::assertSame(2, $repository->suggestedNumber('owner'));
 
-        $loaded->reviseDraft($loaded->period(), null, new Fuel((string) $loaded->fuelStart(), 25, new Refuelings(), 'АИ-95'), null);
-        $repository->add($loaded);
+        $restored = $repository->findOneById($id);
+        self::assertInstanceOf(Waybill::class, $restored);
+        self::assertNotSame($loaded, $restored);
+        self::assertNotSame($loadedVehicle, $restored->vehicle());
+        self::assertTrue($this->em->contains($restored));
+        self::assertTrue($this->em->contains($restored->vehicle()));
+        $restored->reviseDraft($restored->period(), null, new Fuel((string) $restored->fuelStart(), 25, new Refuelings(), 'АИ-95'), null);
+        $restored->changeNumber(77);
+        $repository->add($restored);
         self::assertSame(100, (int) $this->connection->fetchOne('SELECT odometer_end FROM waybills_waybill WHERE id = ?', [$id]));
         self::assertSame(2, (int) $this->connection->fetchOne('SELECT version FROM waybills_waybill WHERE id = ?', [$id]));
+        self::assertSame(77, (int) $this->connection->fetchOne('SELECT number FROM waybills_waybill WHERE id = ?', [$id]));
+        self::assertSame(78, $repository->suggestedNumber('owner'));
     }
 
     public function test_repository_rolls_back_waybill_if_trip_insert_fails(): void
@@ -620,8 +645,8 @@ final class WaybillOrmMappingTest extends KernelTestCase
         self::assertSame(100, $draft->odometerStart());
         self::assertFalse($draft->hasRoute());
 
-        $update = new UpdateWaybillCommandHandler($repository, $vehicles, $access, new WaybillRouteBuilder($repository), new RefuelingOperationBuilder(), $locations);
-        $command = new UpdateWaybillCommand($id, 1, $period, null, new Fuel((string) $vehicle->fuelRemaining(), 25, new Refuelings(), 'АИ-95'), true, [], null,
+        $update = new UpdateWaybillCommandHandler($repository, new WaybillDraftSaver($repository, $vehicles, $access, new WaybillRouteBuilder($repository), new RefuelingOperationBuilder(), $locations));
+        $command = new UpdateWaybillCommand($id, 1, $period, null, new Fuel((string) $vehicle->fuelRemaining(), 25, new Refuelings(), 'АИ-95'), true, [], null, null,
             new TripInput(null, new \DateTimeImmutable('2026-01-10 10:00:00+00:00'), new Destination(new Location('Первая'), 2)),
             new TripInput(null, new \DateTimeImmutable('2026-01-10 12:00:00+00:00'), new Destination(new Location('Вторая'), 3)),
         );
@@ -703,6 +728,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
     public function test_approved_details_survive_reload_and_changes_to_vehicle_and_driver(): void
     {
         [$vehicle, $driver] = $this->vehicle('30');
+        $vehicle->changeType(VehicleType::Passenger);
         $draft = Waybill::createDraft(Uuid::v7(), 1, $vehicle, new DateTimeInterval(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31')));
         $trip = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-10 10:15:30.123456', new \DateTimeZone('Europe/Berlin')), new Destination(new Location('Назначение'), 3), RouteLogOrigin::Manual);
         $draft->revise($draft->period(), 103, new Fuel(30, 25, new Refuelings(new PositiveNumber(2.5)), 'АИ-95'), new Route($vehicle, $trip, $trip));
@@ -716,6 +742,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $tripId = $trip->id;
 
         $vehicle->rename('Новая модель');
+        $vehicle->changeType(VehicleType::Truck);
         $vehicle->changeRegistrationNumber(new RegistrationNumber('B124CC77'));
         $vehicle->changeFuelTypes(FuelType::Ai92, FuelType::Ai92);
         $vehicle->setConsumptionRate(new PositiveNumber(12));
@@ -731,6 +758,8 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $loaded->restoreTrips($loadedTrip);
         self::assertTrue($loaded->isLocked());
         self::assertSame('Модель', $loaded->vehicleModel());
+        self::assertSame(VehicleType::Passenger, $loaded->vehicleType());
+        self::assertSame(VehicleType::Truck, $loaded->vehicle()->getType());
         self::assertSame('a123bc77', $loaded->vehicleRegistrationNumber()->value());
         self::assertSame([FuelType::Ai92], $loaded->vehicleFuelTypes());
         self::assertSame('АИ-95', $loaded->fuel()->type());
@@ -740,9 +769,16 @@ final class WaybillOrmMappingTest extends KernelTestCase
         self::assertSame('База', $loaded->base()?->toString());
         self::assertSame('Новая модель', $loaded->vehicle()->getModel());
         self::assertSame(2.5, $loaded->fuel()->refuelings()->total());
-        self::assertSame('Europe/Berlin', $loadedTrip->date->getTimezone()->getName());
-        self::assertSame($trip->date->format('U.uP'), $loadedTrip->date->format('U.uP'));
+        self::assertSame('2026-01-10', $loadedTrip->date->format('Y-m-d'));
+        self::assertSame('00:00:00.000000', $loadedTrip->date->format('H:i:s.u'));
         self::assertSame([$loadedTrip], $loaded->trips());
+
+        $this->connection->executeStatement('UPDATE waybills_waybill SET approved_vehicle_type = NULL WHERE id = ?', [$id]);
+        $this->em->clear();
+        $legacy = $this->em->find(Waybill::class, $id);
+        self::assertInstanceOf(Waybill::class, $legacy);
+        self::assertSame(VehicleType::Truck, $legacy->vehicle()->getType());
+        self::assertNull($legacy->vehicleType());
     }
 
     public function test_empty_draft_starts_with_the_initial_odometer(): void

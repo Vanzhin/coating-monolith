@@ -11,7 +11,7 @@ const LocationFieldsController = vm.runInNewContext(`${source}\nLocationFieldsCo
 const fields = ['country', 'city', 'cityType', 'street', 'house', 'enterprise'];
 
 function input(value = '') {
-    return { value, events: [], dispatchEvent(event) { this.events.push(event.type); } };
+    return { value, events: [], dataset: {}, dispatchEvent(event) { this.events.push(event.type); } };
 }
 
 function locationFields(values = {}, card = true) {
@@ -25,6 +25,8 @@ function locationFields(values = {}, card = true) {
     controller.hasSearchInputTarget = true;
     controller.clearButtonTarget = { hidden: false };
     controller.hasClearButtonTarget = true;
+    controller.manualIndicatorTarget = { hidden: true };
+    controller.hasManualIndicatorTarget = true;
     return controller;
 }
 
@@ -147,7 +149,9 @@ test('manual address editing clears the stale catalog selection', () => {
     controller.refresh({ type: 'input', target: controller.cityTarget });
 
     assert.equal(controller.locationIdTarget.value, '');
-    assert.equal(controller.searchInputTarget.value, '');
+    assert.equal(controller.searchInputTarget.value, 'Россия, Новый адрес');
+    assert.equal(controller.searchInputTarget.dataset.manualAddress, 'true');
+    assert.equal(controller.manualIndicatorTarget.hidden, false);
     assert.equal(controller.cityTarget.value, 'Новый адрес');
     assert.deepEqual(controller.locationIdTarget.events, ['change']);
     assert.equal(controller.selectedIndicatorTarget.hidden, true);
@@ -156,6 +160,20 @@ test('manual address editing clears the stale catalog selection', () => {
     controller.locationIdTarget.value = 'reselected-id';
     controller.refresh({ type: 'change', target: controller.cityTypeTarget });
     assert.equal(controller.locationIdTarget.value, '');
+});
+
+test('manual address without catalog id is visible in the search field', () => {
+    const controller = locationFields({ country: 'Россия', city: 'Курган', street: 'Пичугина', house: '6 к 2' }, false);
+    controller.selectedIndicatorTarget = { hidden: false };
+    controller.hasSelectedIndicatorTarget = true;
+
+    controller.connect();
+
+    assert.equal(controller.locationIdTarget.value, '');
+    assert.equal(controller.searchInputTarget.value, 'Россия, Курган, Пичугина, 6 к 2');
+    assert.equal(controller.searchInputTarget.dataset.manualAddress, 'true');
+    assert.equal(controller.manualIndicatorTarget.hidden, false);
+    assert.equal(controller.selectedIndicatorTarget.hidden, true);
 });
 
 test('programmatic catalog selection keeps its id and visible title', () => {

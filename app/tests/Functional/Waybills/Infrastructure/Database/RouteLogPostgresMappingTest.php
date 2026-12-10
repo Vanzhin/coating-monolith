@@ -14,6 +14,9 @@ use App\Shared\Infrastructure\Database\Migrations\Version20261121000006;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000007;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000008;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000009;
+use App\Shared\Infrastructure\Database\Migrations\Version20261130000000;
+use App\Shared\Infrastructure\Database\Migrations\Version20261208000000;
+use App\Shared\Infrastructure\Database\Migrations\Version20261210000000;
 use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\RouteLog;
@@ -57,7 +60,7 @@ final class RouteLogPostgresMappingTest extends KernelTestCase
         $this->em = new EntityManager($this->connection, $configuredEm->getConfiguration());
 
         // 00002 добавляет driver_id, необходимый существующему ORM-маппингу Vehicle.
-        foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000003::class, Version20261121000004::class, Version20261121000005::class, Version20261121000006::class, Version20261121000007::class, Version20261121000008::class, Version20261121000009::class] as $migrationClass) {
+        foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000003::class, Version20261121000004::class, Version20261121000005::class, Version20261121000006::class, Version20261121000007::class, Version20261121000008::class, Version20261121000009::class, Version20261130000000::class, Version20261208000000::class, Version20261210000000::class] as $migrationClass) {
             $this->applyTemporaryMigration($migrationClass);
         }
     }
@@ -76,7 +79,7 @@ final class RouteLogPostgresMappingTest extends KernelTestCase
         self::assertSame('waybills_route_log', $metadata->getTableName());
         self::assertSame(['id'], $metadata->getIdentifierFieldNames());
         self::assertSame('uuid', $metadata->getTypeOfField('id'));
-        self::assertSame('exact_datetime', $metadata->getTypeOfField('date'));
+        self::assertSame('date_immutable', $metadata->getTypeOfField('date'));
         self::assertSame('occurred_at', $metadata->getColumnName('date'));
         self::assertSame(RouteLogOrigin::class, $metadata->fieldMappings['origin']->enumType);
         self::assertSame(Destination::class, $metadata->embeddedClasses['destination']->class);
@@ -119,14 +122,14 @@ final class RouteLogPostgresMappingTest extends KernelTestCase
         $loaded = $this->em->find(RouteLog::class, $secondId);
         self::assertInstanceOf(RouteLog::class, $loaded);
         self::assertSame((string) $secondId, (string) $loaded->id);
-        self::assertSame($secondDate->format('U.u'), $loaded->date->format('U.u'));
+        self::assertSame($secondDate->format('Y-m-d'), $loaded->date->format('Y-m-d'));
         self::assertSame(RouteLogOrigin::Automatic, $loaded->origin);
         self::assertSame(2, $loaded->distanceInKilometers());
         self::assertNull($loaded->destination->enterprise);
         self::assertSame($second->destination->location->jsonSerialize(), $loaded->destination->location->jsonSerialize());
         self::assertNotNull($loaded->previous);
         self::assertSame((string) $firstId, (string) $loaded->previous->id);
-        self::assertSame($firstDate->format('U.u'), $loaded->previous->date->format('U.u'));
+        self::assertSame($firstDate->format('Y-m-d'), $loaded->previous->date->format('Y-m-d'));
         self::assertSame($loaded->previous, $this->em->find(RouteLog::class, $firstId));
         self::assertSame($loaded->vehicle, $loaded->previous->vehicle);
         self::assertNull($loaded->previous->previous);
@@ -152,7 +155,7 @@ final class RouteLogPostgresMappingTest extends KernelTestCase
         self::assertSame((string) $trip->id, (string) $loaded->id);
         self::assertSame($vehicle->getId(), $loaded->vehicle->getId());
         self::assertNull($loaded->previous);
-        self::assertSame($date->format('U.u'), $loaded->date->format('U.u'));
+        self::assertSame($date->format('Y-m-d'), $loaded->date->format('Y-m-d'));
         self::assertSame(RouteLogOrigin::Manual, $loaded->origin);
         self::assertSame(1, $loaded->distanceInKilometers());
         self::assertSame('Склад', $loaded->destination->enterprise);
@@ -169,7 +172,7 @@ final class RouteLogPostgresMappingTest extends KernelTestCase
         $this->connection->executeStatement("INSERT INTO waybills_waybill (id, vehicle_id, number, period_from, period_to, locked, odometer_start, fuel_start) VALUES (?, ?, 1, '2026-10-01T00:00:00.000000+00:00|UTC', '2026-10-31T23:59:59.000000+00:00|UTC', false, 100, 20)", [$draft, $vehicle->getId()]);
         $this->connection->executeStatement(<<<'SQL'
             INSERT INTO waybills_route_log (id, vehicle_id, previous_id, occurred_at, location, enterprise, distance, origin, draft_waybill_id)
-            VALUES (?, ?, NULL, '2026-10-01T12:00:00.123456+03:00|+03:00', '{"country":"Россия","city":"Москва","street":"Лесная","house":"1"}', 'Склад', 1, 'manual', ?)
+            VALUES (?, ?, NULL, '2026-10-01', '{"country":"Россия","city":"Москва","street":"Лесная","house":"1"}', 'Склад', 1, 'manual', ?)
             SQL, [(string) $id, $vehicle->getId(), $draft]);
         $this->em->clear();
 
@@ -224,7 +227,7 @@ final class RouteLogPostgresMappingTest extends KernelTestCase
         self::assertLessThanOrEqual(5, count($this->em->getUnitOfWork()->getIdentityMap()[RouteLog::class] ?? []));
     }
 
-    public function test_period_fetch_uses_chain_for_equal_times_and_loads_only_one_prior_trip(): void
+    public function test_period_fetch_uses_chain_for_equal_days_and_loads_only_one_prior_trip(): void
     {
         $vehicle = $this->vehicle();
         $this->em->persist($vehicle);
@@ -248,13 +251,12 @@ final class RouteLogPostgresMappingTest extends KernelTestCase
         $this->em->clear();
         $this->queries->reset();
 
-        // Текстовые даты нельзя сравнивать лексикографически: offsets могут различаться.
         $segmentIds = $this->connection->fetchFirstColumn(<<<'SQL'
             SELECT id FROM waybills_route_log
             WHERE vehicle_id = ?
-              AND split_part(occurred_at, '|', 1)::timestamptz >= ?::timestamptz
-              AND split_part(occurred_at, '|', 1)::timestamptz < ?::timestamptz
-            SQL, [$vehicleId, '2026-10-01 00:00:00+00:00', '2026-10-02 00:00:00+00:00']);
+              AND occurred_at >= ?::date
+              AND occurred_at < ?::date
+            SQL, [$vehicleId, '2026-10-01', '2026-10-02']);
         $trips = $this->em->createQuery('SELECT trip, predecessor FROM '.RouteLog::class.' trip LEFT JOIN trip.previous predecessor WHERE trip.id IN (:ids)')
             ->setParameter('ids', $segmentIds)
             ->getResult();

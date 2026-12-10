@@ -161,6 +161,31 @@ final class WaybillTest extends TestCase
         $this->sheet(absence: $this->period('2026-10-01', '2026-10-03'));
     }
 
+    public function test_trip_on_absence_day_is_rejected_even_when_exact_moment_is_outside(): void
+    {
+        $absence = WaybillPeriod::fromDates(
+            new \DateTimeImmutable('2026-10-02 00:00:00+03:00'),
+            new \DateTimeImmutable('2026-10-02 01:00:00+03:00'),
+        );
+        $route = $this->route('2026-10-02 00:30:00+00:00');
+        $this->expectException(AppException::class);
+        $this->expectExceptionMessage('Поездка попадает в период без поездок.');
+
+        $this->sheet(route: $route, absence: $absence);
+    }
+
+    public function test_absence_on_period_boundary_day_can_extend_beyond_exact_period_end(): void
+    {
+        $absence = WaybillPeriod::fromDates(
+            new \DateTimeImmutable('2026-10-31 23:30:00-03:00'),
+            new \DateTimeImmutable('2026-10-31 23:45:00-03:00'),
+        );
+
+        $sheet = $this->sheet(absence: $absence);
+
+        self::assertSame([$absence], $sheet->absences());
+    }
+
     public function test_absence_must_be_inside_sheet_period(): void
     {
         $this->expectException(AppException::class);

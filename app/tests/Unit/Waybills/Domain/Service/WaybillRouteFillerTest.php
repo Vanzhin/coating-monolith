@@ -172,6 +172,82 @@ final class WaybillRouteFillerTest extends TestCase
         self::assertCount(2, $this->logs($route));
     }
 
+    public function test_manual_trips_block_their_single_calendar_day_and_preserve_input(): void
+    {
+        $settings = $this->settings(new Destination(new Location('Направление'), 10));
+        $vehicle = $this->vehicle();
+        $outward = $this->trip($vehicle, null, '2026-02-02 10:00', 'Клиент', 5);
+        $back = $this->trip($vehicle, $outward, '2026-02-02 18:00', 'База', 5);
+        $route = $this->route($vehicle, null, $outward, $back);
+
+        $result = $this->fill($settings, $route, 1030, $this->period('2026-02-02', '2026-02-02'));
+
+        self::assertStringContainsString('Нет доступных рабочих дат', $this->assertFailure($result));
+        self::assertSame([$outward, $back], $this->logs($route));
+    }
+
+    public function test_multiple_manual_trips_on_one_day_leave_another_day_available(): void
+    {
+        $settings = $this->settings(new Destination(new Location('Направление'), 10));
+        $vehicle = $this->vehicle();
+        $outward = $this->trip($vehicle, null, '2026-02-02 10:00', 'Клиент', 5);
+        $back = $this->trip($vehicle, $outward, '2026-02-02 18:00', 'База', 5);
+        $route = $this->route($vehicle, null, $outward, $back);
+
+        $filled = $this->assertFilled($this->fill($settings, $route, 1030, $this->period('2026-02-02', '2026-02-03')));
+        $automatic = $this->automaticOutward($filled, $settings->base);
+
+        self::assertCount(1, $automatic);
+        self::assertSame('2026-02-03', $automatic[0]->date->format('Y-m-d'));
+        self::assertSame($automatic[0]->date, $this->logs($filled)[3]->date);
+        self::assertSame([$outward->id, $back->id], array_map(static fn (RouteLog $log): Uuid => $log->id, $this->manualTrips($filled)));
+        self::assertSame([$outward, $back], $this->logs($route));
+    }
+
+    public function test_multiple_occupied_days_are_excluded_before_combination_search(): void
+    {
+        $settings = $this->settings(new Destination(new Location('Направление'), 10));
+        $vehicle = $this->vehicle();
+        $first = $this->trip($vehicle, null, '2026-02-02', 'Клиент', 5);
+        $second = $this->trip($vehicle, $first, '2026-02-02', 'База', 5);
+        $third = $this->trip($vehicle, $second, '2026-02-03', 'Клиент', 5);
+        $fourth = $this->trip($vehicle, $third, '2026-02-03', 'База', 5);
+        $route = $this->route($vehicle, null, $first, $second, $third, $fourth);
+
+        $result = $this->fill($settings, $route, 1060, $this->period('2026-02-02', '2026-02-04'));
+
+        self::assertStringContainsString('за доступные рабочие дни', $this->assertFailure($result));
+        self::assertSame([$first, $second, $third, $fourth], $this->logs($route));
+    }
+
+    public function test_predecessor_inside_period_occupies_its_calendar_day(): void
+    {
+        $settings = $this->settings(new Destination(new Location('Направление'), 10));
+        $vehicle = $this->vehicle('Старт');
+        $previous = $this->trip($vehicle, null, '2026-02-02', 'База', 5);
+        $route = $this->route($vehicle, $previous);
+
+        $result = $this->fill($settings, $route, 1020, $this->period('2026-02-02', '2026-02-02'));
+
+        self::assertStringContainsString('Нет доступных рабочих дат', $this->assertFailure($result));
+        self::assertSame($previous, $route->predecessor());
+        self::assertSame([], $this->logs($route));
+    }
+
+    public function test_occupied_calendar_days_are_not_shifted_through_utc(): void
+    {
+        $settings = $this->settings(new Destination(new Location('Направление'), 10));
+        $vehicle = $this->vehicle();
+        $outward = $this->trip($vehicle, null, '2026-02-03 00:30:00+14:00', 'Клиент', 5);
+        $back = $this->trip($vehicle, $outward, '2026-02-03 01:00:00+14:00', 'База', 5);
+        $route = $this->route($vehicle, null, $outward, $back);
+
+        $result = $this->fill($settings, $route, 1050, $this->period('2026-02-01', '2026-02-03'));
+
+        self::assertStringContainsString('за доступные рабочие дни', $this->assertFailure($result));
+        self::assertSame([$outward, $back], $this->logs($route));
+    }
+
     public function test_vehicle_history_start_limits_available_dates(): void
     {
         $settings = $this->settings(new Destination(new Location('Направление'), 10));
@@ -234,7 +310,7 @@ final class WaybillRouteFillerTest extends TestCase
         $settings = new RouteSettings($updatedBase, new Destination(new Location('Направление'), 10));
         $vehicle = $this->vehicle('Старт');
         $previous = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-30'), new Destination($original, 5), RouteLogOrigin::Manual);
-        $manual = $this->trip($vehicle, $previous, '2026-02-02 18:00', 'Командировка', 5);
+        $manual = $this->trip($vehicle, $previous, '2026-02-03 18:00', 'Командировка', 5);
         $route = $this->route($vehicle, $previous, $manual);
 
         $filled = $this->assertFilled($this->fill($settings, $route, 1025, $this->period('2026-02-02', '2026-02-02')));
@@ -257,7 +333,7 @@ final class WaybillRouteFillerTest extends TestCase
         $settings = new RouteSettings($updatedBase, new Destination(new Location('Направление'), 10));
         $vehicle = $this->vehicle('Старт');
         $first = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-02-02'), new Destination($original, 5), RouteLogOrigin::Manual);
-        $next = $this->trip($vehicle, $first, '2026-02-03 18:00', 'Командировка', 5);
+        $next = $this->trip($vehicle, $first, '2026-02-04 18:00', 'Командировка', 5);
         $route = $this->route($vehicle, null, $first, $next);
 
         $filled = $this->assertFilled($this->fill($settings, $route, 1030, $this->period('2026-02-03', '2026-02-03')));
