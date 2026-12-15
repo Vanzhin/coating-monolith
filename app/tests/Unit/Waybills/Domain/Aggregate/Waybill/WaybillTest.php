@@ -231,6 +231,50 @@ final class WaybillTest extends TestCase
         $sheet->revise($this->period('2026-10-01', '2026-10-31'), 100030, new Fuel(10, 7, new Refuelings(), 'АИ-95'), $this->route('2026-10-01'));
     }
 
+    public function test_lock_records_the_departure_of_the_first_trip(): void
+    {
+        $vehicle = $this->vehicle();
+        $predecessor = new RouteLog(
+            Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-09-30'),
+            new Destination(new Location('Старая база'), 20), RouteLogOrigin::Manual,
+        );
+        $first = new RouteLog(
+            Uuid::v7(), $vehicle, $predecessor, new \DateTimeImmutable('2026-10-01'),
+            new Destination(new Location('Точка А'), 15), RouteLogOrigin::Manual,
+        );
+        $last = new RouteLog(
+            Uuid::v7(), $vehicle, $first, new \DateTimeImmutable('2026-10-01'),
+            new Destination(new Location('База'), 15), RouteLogOrigin::Manual,
+        );
+        $sheet = $this->sheet(route: new Route($vehicle, $first, $last));
+
+        $sheet->lock();
+
+        self::assertNotNull($sheet->approvedDeparture());
+        self::assertTrue($sheet->approvedDeparture()->samePlace($predecessor->destination->location));
+        self::assertTrue($sheet->departureOf($first)->hasSameSnapshot($sheet->approvedDeparture()));
+        self::assertTrue($sheet->departureOf($last)->samePlace($first->destination->location));
+    }
+
+    public function test_locked_sheet_without_recorded_departure_falls_back_to_the_predecessor(): void
+    {
+        $vehicle = $this->vehicle();
+        $predecessor = new RouteLog(
+            Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-09-30'),
+            new Destination(new Location('Старая база'), 20), RouteLogOrigin::Manual,
+        );
+        $first = new RouteLog(
+            Uuid::v7(), $vehicle, $predecessor, new \DateTimeImmutable('2026-10-01'),
+            new Destination(new Location('Точка А'), 15), RouteLogOrigin::Manual,
+        );
+        $sheet = $this->sheet(route: new Route($vehicle, $first, $first), odometerEnd: 100015);
+        $sheet->lock();
+        $property = new \ReflectionProperty(Waybill::class, 'approvedDeparture');
+        $property->setValue($sheet, null);
+
+        self::assertTrue($sheet->departureOf($first)->samePlace($predecessor->destination->location));
+    }
+
     public function test_failed_revision_keeps_existing_state(): void
     {
         $sheet = $this->sheet();

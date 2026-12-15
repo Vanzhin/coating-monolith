@@ -42,6 +42,7 @@ class Waybill extends Aggregate
     private array $absences = [];
     private ?DriverDetails $approvedDriver = null;
     private ?Location $approvedBase = null;
+    private ?Location $approvedDeparture = null;
     private ?string $approvedVehicleModel = null;
     private ?VehicleType $approvedVehicleType = null;
     private ?RegistrationNumber $approvedRegistrationNumber = null;
@@ -171,7 +172,6 @@ class Waybill extends Aggregate
         $distance = $this->assertTripsConsistent($period, $odometerEnd, ...$trips);
         $odometerEnd ??= $this->odometerStart + $distance;
         $this->assertCompleteTripDistance($odometerEnd, $distance);
-        $this->assertUnchangedTripsKeepTheirDeparture(...$trips);
         foreach ($trips as $trip) {
             $this->assertTripOutsideAbsences($trip, ...$absences);
         }
@@ -227,6 +227,8 @@ class Waybill extends Aggregate
 
         $this->approvedDriver = $driver->getDriverDetails();
         $this->approvedBase = $driver->getBase();
+        $firstTrip = $this->route->first();
+        $this->approvedDeparture ??= null === $firstTrip ? null : $firstTrip->departure();
         $this->approvedVehicleModel = $this->vehicle->getModel();
         $this->approvedVehicleType = $this->vehicle->getType();
         $this->approvedRegistrationNumber = $this->vehicle->getRegistrationNumber();
@@ -408,7 +410,6 @@ class Waybill extends Aggregate
         $this->assertEditable();
         $this->assertTripsLoaded();
         $distance = $this->assertTripsConsistent($this->period, null, ...$trips);
-        $this->assertUnchangedTripsKeepTheirDeparture(...$trips);
         foreach ($trips as $trip) {
             $this->assertTripOutsideAbsences($trip, ...$this->absences);
         }
@@ -534,6 +535,35 @@ class Waybill extends Aggregate
     public function base(): ?Location
     {
         return $this->locked ? $this->approvedBase : $this->vehicle->driver()?->getBase();
+    }
+
+    public function approvedDeparture(): ?Location
+    {
+        return $this->approvedDeparture;
+    }
+
+    /**
+     * Фиксирует увиденное пользователем отправление первой поездки. Вызывается перед
+     * утверждением, чтобы лист сохранил актуальную точку справочника, а не старый снимок.
+     */
+    public function freezeDeparture(Location $departure): void
+    {
+        $this->assertEditable();
+        $this->approvedDeparture = $departure;
+    }
+
+    /**
+     * Отправление поездки, зафиксированное в листе. Для утверждённого листа первая
+     * поездка показывает снимок, увиденный и зафиксированный при утверждении, даже
+     * если предшествующий утверждённый лист хранит более старую точку.
+     */
+    public function departureOf(RouteLog $trip): Location
+    {
+        if ($this->locked && null !== $this->approvedDeparture && $this->route?->first() === $trip) {
+            return $this->approvedDeparture;
+        }
+
+        return $trip->departure();
     }
 
     public function vehicleModel(): string
@@ -784,32 +814,6 @@ class Waybill extends Aggregate
         }
 
         return $distance;
-    }
-
-    private function assertUnchangedTripsKeepTheirDeparture(RouteLog ...$trips): void
-    {
-        if (null === $this->route) {
-            return;
-        }
-        $original = [];
-        foreach ($this->route->logs() as $trip) {
-            $original[(string) $trip->id] = $trip;
-        }
-        $remaining = array_fill_keys(array_map(static fn (RouteLog $trip): string => (string) $trip->id, $trips), true);
-        foreach ($trips as $trip) {
-            $before = $original[(string) $trip->id] ?? null;
-            if (null === $before) {
-                continue;
-            }
-            $unchanged = $before->date->format('Y-m-d') === $trip->date->format('Y-m-d')
-                && $before->destination == $trip->destination
-                && $before->origin === $trip->origin;
-            $previousTripWasRemoved = null !== $before->previous && !isset($remaining[(string) $before->previous->id]);
-            $previousTripWasInserted = null !== $trip->previous && !isset($original[(string) $trip->previous->id]);
-            if ($unchanged && !$previousTripWasRemoved && !$previousTripWasInserted && !$before->departure()->samePlace($trip->departure())) {
-                throw new AppException('Изменение затрагивает следующую поездку. Исправьте её явно.');
-            }
-        }
     }
 
     private function assertCompleteTripDistance(int $odometerEnd, int $distance): void

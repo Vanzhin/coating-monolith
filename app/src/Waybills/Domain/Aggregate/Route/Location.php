@@ -27,12 +27,13 @@ final readonly class Location implements \JsonSerializable
         public ?float $latitude = null,
         public ?float $longitude = null,
         public ?Uuid $id = null,
+        private bool $reference = false,
     ) {
         $country = trim($country);
         $city = is_string($city) || null === $city ? Settlement::fromArray($city) : $city;
         $street = trim($street);
         $house = trim($house);
-        if (1 === preg_match('/\A[\s\p{Z}]*\z/u', $country.(null === $city ? '' : $city->name).$street.$house)) {
+        if (!$reference && 1 === preg_match('/\A[\s\p{Z}]*\z/u', $country.(null === $city ? '' : $city->name).$street.$house)) {
             throw new AppException('Укажите адрес точки маршрута.');
         }
         if ((null === $latitude) !== (null === $longitude)) {
@@ -55,6 +56,26 @@ final readonly class Location implements \JsonSerializable
         $this->house = $house;
         $this->enterprise = '' === $enterprise ? null : $enterprise;
         $this->name = implode(', ', array_filter([$country, $city?->toString(), $street, $house], static fn (?string $part): bool => null !== $part && '' !== $part));
+    }
+
+    /**
+     * Ссылка на точку справочника без адресных данных: значение адреса берётся из
+     * актуальной записи Locations при чтении и сохранении. Такой объект нельзя
+     * показывать пользователю и нельзя сохранять как снимок.
+     */
+    public static function reference(Uuid $id): self
+    {
+        return new self('', '', '', '', null, null, null, $id, true);
+    }
+
+    public function isReference(): bool
+    {
+        return $this->reference;
+    }
+
+    public function hasAddress(): bool
+    {
+        return 1 !== preg_match('/\A[\s\p{Z}]*\z/u', $this->country.(null === $this->city ? '' : $this->city->name).$this->street.$this->house);
     }
 
     public function equals(self $other): bool
@@ -80,7 +101,7 @@ final readonly class Location implements \JsonSerializable
             return $this;
         }
 
-        return new self($this->country, $this->city, $this->street, $this->house, $this->enterprise, $original->latitude, $original->longitude, $this->id);
+        return new self($this->country, $this->city, $this->street, $this->house, $this->enterprise, $original->latitude, $original->longitude, $this->id, $this->reference);
     }
 
     public function reconcileWithCatalog(self $catalog): self
@@ -112,6 +133,12 @@ final readonly class Location implements \JsonSerializable
         return $this->latitude === $other->latitude && $this->longitude === $other->longitude;
     }
 
+    /** Стабильный отпечаток отображаемых данных точки для проверки актуальности. */
+    public function snapshotHash(): string
+    {
+        return hash('sha256', json_encode($this->jsonSerialize(), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
+    }
+
     public function hasSameSnapshot(self $other): bool
     {
         return $this->hasSameIdentity($other)
@@ -121,12 +148,12 @@ final readonly class Location implements \JsonSerializable
 
     public function withId(?Uuid $id): self
     {
-        return new self($this->country, $this->city, $this->street, $this->house, $this->enterprise, $this->latitude, $this->longitude, $id);
+        return new self($this->country, $this->city, $this->street, $this->house, $this->enterprise, $this->latitude, $this->longitude, $id, $this->reference);
     }
 
     public function withEnterprise(?string $enterprise): self
     {
-        return new self($this->country, $this->city, $this->street, $this->house, $enterprise, $this->latitude, $this->longitude, $this->id);
+        return new self($this->country, $this->city, $this->street, $this->house, $enterprise, $this->latitude, $this->longitude, $this->id, $this->reference);
     }
 
     public function toString(): string

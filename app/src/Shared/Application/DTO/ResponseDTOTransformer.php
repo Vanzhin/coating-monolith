@@ -18,21 +18,27 @@ readonly class ResponseDTOTransformer
                 null
             );
         } else {
+            $decoded = json_decode((string) $response->getContent(), true);
+            $data = null;
+            if (is_array($decoded)) {
+                $message = $decoded['message'] ?? null;
+                // Конфликт точки несёт актуальную версию и свежую подпись для явного
+                // подтверждения повтора; остальные ошибки сохраняют прежний контракт.
+                if (array_key_exists('current', $decoded)) {
+                    unset($decoded['message']);
+                    $data = $decoded;
+                }
+            } else {
+                $message = null;
+            }
             $result = new ResponseDTO(
                 'error',
                 $response->getStatusCode(),
-                null,
-                $this->getMessageFromContent($response->getContent())
+                $data,
+                is_string($message) ? $message : null
             );
         }
 
         return $result;
-    }
-
-    private function getMessageFromContent(string $jsonString): ?string
-    {
-        $data = json_decode($jsonString, true);
-
-        return $data['message'] ?? null;
     }
 }

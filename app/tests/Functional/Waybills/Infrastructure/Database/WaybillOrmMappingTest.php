@@ -25,6 +25,7 @@ use App\Shared\Infrastructure\Database\Migrations\Version20261122000001;
 use App\Shared\Infrastructure\Database\Migrations\Version20261130000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261208000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261210000000;
+use App\Shared\Infrastructure\Database\Migrations\Version20261212000000;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Waybills\Application\DTO\TripInput;
 use App\Waybills\Application\Service\AccessControl\LocationAccessControl;
@@ -33,10 +34,10 @@ use App\Waybills\Application\Service\LocationCatalog;
 use App\Waybills\Application\Service\RefuelingOperationBuilder;
 use App\Waybills\Application\Service\WaybillDraftSaver;
 use App\Waybills\Application\Service\WaybillRouteBuilder;
+use App\Waybills\Application\UseCase\Command\ApproveWaybill\ApproveWaybillCommand;
+use App\Waybills\Application\UseCase\Command\ApproveWaybill\ApproveWaybillCommandHandler;
 use App\Waybills\Application\UseCase\Command\CreateWaybill\CreateWaybillCommand;
 use App\Waybills\Application\UseCase\Command\CreateWaybill\CreateWaybillCommandHandler;
-use App\Waybills\Application\UseCase\Command\LockWaybill\LockWaybillCommand;
-use App\Waybills\Application\UseCase\Command\LockWaybill\LockWaybillCommandHandler;
 use App\Waybills\Application\UseCase\Command\UpdateWaybill\UpdateWaybillCommand;
 use App\Waybills\Application\UseCase\Command\UpdateWaybill\UpdateWaybillCommandHandler;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
@@ -67,6 +68,7 @@ use App\Waybills\Infrastructure\Mapper\LocationFormMapper;
 use App\Waybills\Infrastructure\Repository\LocationRepository;
 use App\Waybills\Infrastructure\Repository\VehicleRepository;
 use App\Waybills\Infrastructure\Repository\WaybillRepository;
+use App\Waybills\Infrastructure\Security\HmacLocationSnapshotSigner;
 use Brick\Math\BigDecimal;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
@@ -94,7 +96,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $this->connection = DriverManager::getConnection($params);
         $this->em = new EntityManager($this->connection, $configured->getConfiguration());
 
-        foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000003::class, Version20261121000004::class, Version20261121000005::class, Version20261121000006::class, Version20261121000007::class, Version20261121000008::class, Version20261121000009::class, Version20261122000000::class, Version20261122000001::class, Version20261130000000::class, Version20261208000000::class, Version20261210000000::class] as $migrationClass) {
+        foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000003::class, Version20261121000004::class, Version20261121000005::class, Version20261121000006::class, Version20261121000007::class, Version20261121000008::class, Version20261121000009::class, Version20261122000000::class, Version20261122000001::class, Version20261130000000::class, Version20261208000000::class, Version20261210000000::class, Version20261212000000::class] as $migrationClass) {
             $this->applyTemporaryMigration($migrationClass);
         }
     }
@@ -636,7 +638,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $vehicles = new VehicleRepository($registry);
         $repository = new WaybillRepository($this->em, $this->connection);
         $period = WaybillPeriod::fromDates(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31'));
-        $locations = new LocationCatalog(new LocationRepository($registry), new LocationAccessControl(static::getContainer()->get(AccessGuard::class), $fetcher));
+        $locations = new LocationCatalog(new LocationRepository($registry), new LocationAccessControl(static::getContainer()->get(AccessGuard::class), $fetcher), new HmacLocationSnapshotSigner('test'));
         $create = new CreateWaybillCommandHandler($vehicles, $repository, $access, new WaybillRouteBuilder($repository), new RefuelingOperationBuilder(), $locations);
         $id = $this->connection->transactional(fn (): string => $create(new CreateWaybillCommand($vehicle->getId(), $period, fuel: new Fuel((string) $vehicle->fuelRemaining(), 25, new Refuelings(), 'АИ-95'))));
         $draft = $repository->findOneById($id);
@@ -653,9 +655,15 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $this->connection->transactional(fn () => $update($command));
         $this->connection->executeStatement('UPDATE waybills_waybill SET fuel = NULL WHERE id = ?', [$id]);
         $this->em->clear();
-        $lock = new LockWaybillCommandHandler($repository, $vehicles, $access);
+        $draftForApproval = $repository->findOneById($id);
+        self::assertInstanceOf(Waybill::class, $draftForApproval);
+        $signer = new HmacLocationSnapshotSigner('test');
+        $points = [$draftForApproval->trips()[0]->departure(), ...array_map(static fn (RouteLog $trip): Location => $trip->destination->location, $draftForApproval->trips())];
+        $receipt = $signer->sign('waybill-approve-v1|owner|'.$id, ...$points);
+        $saver = new WaybillDraftSaver($repository, $vehicles, $access, new WaybillRouteBuilder($repository), new RefuelingOperationBuilder(), $locations);
+        $approve = new ApproveWaybillCommandHandler($repository, $vehicles, $access, $saver, new LocationRepository($registry), $signer);
         try {
-            $this->connection->transactional(fn () => $lock(new LockWaybillCommand($id)));
+            $this->connection->transactional(fn () => $approve(new ApproveWaybillCommand($id, locationsReceipt: $receipt)));
             self::fail('Нельзя утвердить лист без данных о топливе.');
         } catch (AppException $exception) {
             self::assertStringContainsString('Заполните данные о топливе', $exception->getMessage());

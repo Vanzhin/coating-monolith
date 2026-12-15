@@ -21,6 +21,7 @@ use App\Shared\Infrastructure\Database\Migrations\Version20261122000001;
 use App\Shared\Infrastructure\Database\Migrations\Version20261130000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261208000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261210000000;
+use App\Shared\Infrastructure\Database\Migrations\Version20261212000000;
 use App\Users\Domain\Entity\User;
 use App\Users\Domain\Entity\ValueObject\Email;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
@@ -55,7 +56,7 @@ final class VehicleOccupancyControllerTest extends WebTestCase
         $connection->executeStatement('CREATE TEMPORARY TABLE user_user (ulid VARCHAR(26) PRIMARY KEY, email VARCHAR(255) NOT NULL UNIQUE, password VARCHAR(255), roles JSON NOT NULL, is_active BOOLEAN NOT NULL)');
         $connection->executeStatement('CREATE TEMPORARY TABLE user_channel (id UUID PRIMARY KEY, owner_id VARCHAR(26) NOT NULL REFERENCES user_user(ulid), type VARCHAR(100) NOT NULL, value TEXT NOT NULL, is_verified BOOLEAN NOT NULL, verified_at TIMESTAMP(0) WITHOUT TIME ZONE)');
         $connection->executeStatement('CREATE TEMPORARY TABLE notification (id UUID PRIMARY KEY, owner_id VARCHAR(26) NOT NULL, is_read BOOLEAN NOT NULL)');
-        foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000003::class, Version20261121000004::class, Version20261121000005::class, Version20261121000006::class, Version20261121000007::class, Version20261121000008::class, Version20261121000009::class, Version20261121000010::class, Version20261122000000::class, Version20261122000001::class, Version20261130000000::class, Version20261208000000::class, Version20261210000000::class] as $migrationClass) {
+        foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000003::class, Version20261121000004::class, Version20261121000005::class, Version20261121000006::class, Version20261121000007::class, Version20261121000008::class, Version20261121000009::class, Version20261121000010::class, Version20261122000000::class, Version20261122000001::class, Version20261130000000::class, Version20261208000000::class, Version20261210000000::class, Version20261212000000::class] as $migrationClass) {
             $migration = new $migrationClass($connection, new NullLogger());
             $migration->up(new Schema());
             foreach ($migration->getSql() as $query) {
@@ -88,7 +89,7 @@ final class VehicleOccupancyControllerTest extends WebTestCase
         $crawler = $this->client->request('GET', '/cabinet/waybill/vehicle?q=a123');
         self::assertResponseIsSuccessful();
         self::assertSelectorTextContains('.wb-vehicle', 'Тестовая машина');
-        self::assertSelectorExists('.wb-vehicle .wb-sheet-tile .bi-car-front');
+        self::assertSelectorExists('.wb-vehicle .wb-vehicle-dot');
         self::assertSelectorExists('.wb-vehicle .wb-plate[role="img"][aria-label="Госномер A123BC77"]');
         self::assertSelectorTextContains('.wb-vehicle .wb-plate-series', 'A 123 BC');
         self::assertSelectorTextContains('.wb-vehicle .wb-plate-region', '77 RUS');
@@ -106,15 +107,13 @@ final class VehicleOccupancyControllerTest extends WebTestCase
         self::assertSelectorExists('[data-controller="entity-preview"][data-entity-preview-endpoint-value="/cabinet/waybill/vehicle/00000000-0000-0000-0000-000000000000/preview"]');
         self::assertSelectorExists('.wb-vehicle-kebab[data-bs-toggle="dropdown"] .bi-three-dots-vertical');
         self::assertSelectorExists('.wb-vehicle .dropdown-menu a[href="/cabinet/waybill/vehicle/'.$this->vehicleId.'/edit"]');
-        self::assertSelectorExists('.wb-vehicle noscript a[href="/cabinet/waybill/vehicle/'.$this->vehicleId.'/edit"]');
         $sheets = '/cabinet/waybill/sheets?vehicleId='.$this->vehicleId;
         self::assertSelectorExists('.wb-vehicle .dropdown-menu a[href="'.$sheets.'"]');
-        self::assertSelectorExists('.wb-vehicle noscript a[href="'.$sheets.'"]');
-        self::assertSelectorExists('.wb-page > .bg-body-tertiary > form[method="get"] input[name="q"][value="a123"]');
-        self::assertSelectorExists('.wb-page > div:not(.bg-body-tertiary) > .wb-vehicle-grid');
+        self::assertSelectorExists('.wb-list > .wb-filters-card form[method="get"] input[name="q"][value="a123"]');
+        self::assertSelectorExists('.wb-list > div > .wb-vehicle-grid');
         $enter = '/cabinet/waybill/vehicle/'.$this->vehicleId.'/enter';
         self::assertSelectorExists('.wb-vehicle .dropdown-menu form[action="'.$enter.'"]');
-        $form = $crawler->filter('noscript form[action="'.$enter.'"]');
+        $form = $crawler->filter('.wb-vehicle .dropdown-menu form[action="'.$enter.'"]');
         self::assertCount(1, $form);
         self::assertSame('a123', $form->filter('input[name="q"]')->attr('value'));
         self::assertSame('1', $form->filter('input[name="page"]')->attr('value'));
@@ -125,7 +124,7 @@ final class VehicleOccupancyControllerTest extends WebTestCase
         self::assertSelectorTextContains('.wb-vehicle-driver', 'Водитель Иван');
         $leave = '/cabinet/waybill/vehicle/'.$this->vehicleId.'/leave';
         self::assertSelectorExists('.wb-vehicle .dropdown-menu form[action="'.$leave.'"]');
-        $form = $crawler->filter('noscript form[action="'.$leave.'"]');
+        $form = $crawler->filter('.wb-vehicle .dropdown-menu form[action="'.$leave.'"]');
         self::assertCount(1, $form);
         $this->client->request('POST', $leave, ['_token' => $form->filter('input[name="_token"]')->attr('value')]);
         self::assertResponseRedirects();
@@ -194,8 +193,8 @@ final class VehicleOccupancyControllerTest extends WebTestCase
 
         $this->client->request('GET', $url);
         self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('h2', 'Другая машина');
-        self::assertSelectorTextContains('.kv-grid', '30.00000000000000000001');
+        self::assertSelectorTextContains('h1', 'Другая машина');
+        self::assertSelectorTextContains('.wb-kv-grid', '30.00000000000000000001');
         self::assertSelectorNotExists('.modal');
     }
 

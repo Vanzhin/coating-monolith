@@ -8,6 +8,8 @@ use App\Shared\Domain\Aggregate\Collection\StringCollection;
 use App\Shared\Domain\Repository\PaginationResult;
 use App\Shared\Infrastructure\Database\DBAL\ExactDateTimeType;
 use App\Shared\Infrastructure\Exception\AppException;
+use App\Waybills\Domain\Aggregate\Location\Location as CatalogLocation;
+use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\RouteLog;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelOperation;
@@ -146,12 +148,17 @@ final readonly class WaybillRepository implements WaybillRepositoryInterface
                 $this->assertNoPendingRefuelingChanges($refuelingIds, ...$refuelings);
                 $waybill->assertSavedRefuelingsAreValid();
 
-                $lastApprovedLog = null;
-                if (null !== $predecessor) {
-                    $lastApprovedLog = $this->em->find(RouteLog::class, (string) $predecessor['id']);
-                    if (!$lastApprovedLog instanceof RouteLog) {
-                        throw new \LogicException('Не удалось загрузить последнюю утверждённую поездку.');
-                    }
+                // Предшественник берётся из того же маршрута: живое разрешение точки
+                // справочника пересобирает объект, и сравнение по идентичности в
+                // Vehicle::approveRoute должно видеть именно его.
+                $lastApprovedLog = $waybill->route()->predecessor();
+                $departure = $waybill->route()->first()?->departure();
+                if (null !== $departure?->id) {
+                    $catalog = $this->em->find(CatalogLocation::class, (string) $departure->id);
+                    $departure = null === $catalog ? $departure : $catalog->snapshot();
+                }
+                if (null !== $departure) {
+                    $waybill->freezeDeparture($departure);
                 }
                 $reconciliation = $waybill->approve(Uuid::v7(), $vehicle, ...$refuelings);
                 $vehicle->approveRoute($waybill->route(), $lastApprovedLog, BigDecimal::of((string) $waybill->fuel()->remaining()));
@@ -161,6 +168,8 @@ final readonly class WaybillRepository implements WaybillRepositoryInterface
                 $this->em->persist($vehicle);
                 $flushed = true;
                 $this->em->flush();
+                // Фиксируем именно те данные точек, которые водитель видел при утверждении.
+                $this->syncDraftTrips($waybill, $draftIds, ...$trips);
                 $this->connection->executeStatement('UPDATE waybills_route_log SET draft_waybill_id = NULL WHERE vehicle_id = ? AND draft_waybill_id = ?', [$waybill->vehicleId(), $waybill->getId()]);
                 $this->connection->executeStatement('UPDATE waybills_fuel_operation SET draft_waybill_id = NULL WHERE vehicle_id = ? AND draft_waybill_id = ?', [$waybill->vehicleId(), $waybill->getId()]);
                 $version = (int) $old['version'] + 1;
@@ -315,6 +324,9 @@ final readonly class WaybillRepository implements WaybillRepositoryInterface
         if ((int) $version !== (int) $this->connection->fetchOne('SELECT version FROM waybills_waybill WHERE id = ?', [$id])) {
             throw new AppException('Путевой лист изменился. Обновите данные и повторите операцию.');
         }
+        if (!$waybill->isLocked()) {
+            $trips = $this->actualizeDraftTrips($trips);
+        }
         $waybill->restoreTrips(...$trips);
         $waybill->restoreRefuelingOperations(new RefuelingOperations(...$orderedRefuelings));
         $this->versions[$waybill] = (int) $version;
@@ -395,12 +407,86 @@ final readonly class WaybillRepository implements WaybillRepositoryInterface
             return null;
         }
 
-        return $this->em->find(RouteLog::class, (string) $predecessor['id']);
+        $log = $this->em->find(RouteLog::class, (string) $predecessor['id']);
+        if (!$log instanceof RouteLog) {
+            return null;
+        }
+
+        return $this->withActualLocation($log);
     }
 
     public function versionOf(Waybill $waybill): int
     {
         return $this->versions[$waybill] ?? throw new \LogicException('Версия путевого листа не загружена.');
+    }
+
+    /**
+     * Черновик показывает актуальные данные связанных точек: изменение справочника,
+     * в том числе из другого черновика, видно без повторного сохранения листа.
+     *
+     * @param list<RouteLog> $trips
+     *
+     * @return list<RouteLog>
+     */
+    private function actualizeDraftTrips(array $trips): array
+    {
+        $byId = [];
+        foreach ($trips as $trip) {
+            $byId[(string) $trip->id] = $trip;
+        }
+        $nextByPrevious = [];
+        $first = null;
+        foreach ($trips as $trip) {
+            $previousId = null === $trip->previous ? null : (string) $trip->previous->id;
+            if (null === $previousId || !isset($byId[$previousId])) {
+                $first = $trip;
+                continue;
+            }
+            $nextByPrevious[$previousId] = $trip;
+        }
+
+        $resolved = [];
+        $previous = null === $first || null === $first->previous ? null : $this->withActualLocation($first->previous);
+        $startLocation = null === $first || null !== $first->previous ? null : $this->actualCatalogLocation($first->departure());
+        $current = $first;
+        while (null !== $current) {
+            $log = new RouteLog(
+                $current->id,
+                $current->vehicle,
+                $previous,
+                $current->date,
+                $this->withActualDestination($current->destination),
+                $current->origin,
+                null === $current->previous ? $startLocation : null,
+            );
+            $resolved[] = $log;
+            $previous = $log;
+            $current = $nextByPrevious[(string) $current->id] ?? null;
+        }
+        if (count($resolved) !== count($trips)) {
+            throw new AppException('Журнал поездок черновика содержит разрыв или цикл.');
+        }
+
+        return $resolved;
+    }
+
+    private function withActualLocation(RouteLog $log): RouteLog
+    {
+        return new RouteLog($log->id, $log->vehicle, $log->previous, $log->date, $this->withActualDestination($log->destination), $log->origin);
+    }
+
+    private function withActualDestination(Destination $destination): Destination
+    {
+        return new Destination($this->actualCatalogLocation($destination->location), $destination->distance);
+    }
+
+    private function actualCatalogLocation(Location $location): Location
+    {
+        if (null === $location->id) {
+            return $location;
+        }
+
+        return $this->em->find(CatalogLocation::class, (string) $location->id)?->snapshot() ?? $location;
     }
 
     private function assertPeriodsAvailable(Waybill $waybill): void

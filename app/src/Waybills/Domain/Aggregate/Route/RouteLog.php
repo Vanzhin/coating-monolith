@@ -10,6 +10,8 @@ use Symfony\Component\Uid\Uuid;
 
 final class RouteLog
 {
+    private ?Location $startLocation = null;
+
     public function __construct(
         public private(set) Uuid $id,
         public readonly Vehicle $vehicle,
@@ -17,7 +19,9 @@ final class RouteLog
         public readonly \DateTimeImmutable $date,
         public readonly Destination $destination,
         public readonly RouteLogOrigin $origin,
+        ?Location $startLocation = null,
     ) {
+        $this->startLocation = $startLocation;
         $historyStart = $vehicle->initialAt()->setTimezone($date->getTimezone());
         if ($date->format('Y-m-d') < $historyStart->format('Y-m-d')) {
             throw new AppException('Дата поездки не может быть раньше начала истории автомобиля.');
@@ -37,10 +41,16 @@ final class RouteLog
         }
     }
 
+    /**
+     * Отправление первой поездки без предшественника. Для черновика сюда может быть
+     * передана актуальная точка справочника, чтобы маршрут и автоподбор работали с тем
+     * же отправлением, которое видит пользователь; сохранённая история автомобиля при этом
+     * не меняется.
+     */
     public function departure(): Location
     {
         if (null === $this->previous) {
-            return $this->vehicle->initialLocation();
+            return $this->startLocation ?? $this->vehicle->initialLocation();
         }
 
         return $this->previous->destination->location;
@@ -65,6 +75,6 @@ final class RouteLog
 
     public function withPrevious(?self $previous): self
     {
-        return new self($this->id, $this->vehicle, $previous, $this->date, $this->destination, $this->origin);
+        return new self($this->id, $this->vehicle, $previous, $this->date, $this->destination, $this->origin, $this->startLocation);
     }
 }

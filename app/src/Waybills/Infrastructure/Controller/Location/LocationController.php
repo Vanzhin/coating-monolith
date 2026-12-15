@@ -8,10 +8,17 @@ use App\Shared\Application\Command\CommandBusInterface;
 use App\Shared\Application\Query\QueryBusInterface;
 use App\Shared\Domain\Repository\Pager;
 use App\Shared\Infrastructure\Exception\AppException;
+use App\Waybills\Application\Service\AccessControl\LocationAccessControl;
+use App\Waybills\Application\Service\LocationCatalog;
+use App\Waybills\Application\Service\LocationSnapshotConflictException;
+use App\Waybills\Application\Service\LocationSnapshotSigner;
 use App\Waybills\Application\UseCase\Command\CreateLocation\CreateLocationCommand;
 use App\Waybills\Application\UseCase\Command\CreateLocation\CreateLocationCommandResult;
+use App\Waybills\Application\UseCase\Command\UpdateLocation\UpdateLocationCommand;
+use App\Waybills\Application\UseCase\Command\UpdateLocation\UpdateLocationCommandResult;
 use App\Waybills\Application\UseCase\Query\GetPagedLocations\GetPagedLocationsQuery;
-use App\Waybills\Domain\Aggregate\Location\Location;
+use App\Waybills\Domain\Aggregate\Location\Location as CatalogLocation;
+use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Repository\LocationFilter;
 use App\Waybills\Infrastructure\Mapper\LocationFormMapper;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -19,14 +26,23 @@ use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\Uid\Uuid;
 
 #[Route('/cabinet/waybill/locations')]
 final class LocationController extends AbstractController
 {
     private const int PER_PAGE = 10;
+    private const string EDIT_TOKEN = 'waybill_location_edit';
+    private const string QUICK_TOKEN = 'waybill_location_quick';
 
-    public function __construct(private readonly QueryBusInterface $queries, private readonly CommandBusInterface $commands, private readonly LocationFormMapper $mapper)
-    {
+    public function __construct(
+        private readonly QueryBusInterface $queries,
+        private readonly CommandBusInterface $commands,
+        private readonly LocationFormMapper $mapper,
+        private readonly LocationAccessControl $access,
+        private readonly LocationCatalog $locations,
+        private readonly LocationSnapshotSigner $signer,
+    ) {
     }
 
     #[Route('/suggest', name: 'app_cabinet_waybill_location_suggest', methods: ['GET'])]
@@ -36,7 +52,7 @@ final class LocationController extends AbstractController
         $result = $this->queries->execute(new GetPagedLocationsQuery(new LocationFilter(search: $request->query->getString('q'), pager: Pager::fromPage($page, self::PER_PAGE))));
 
         return new JsonResponse([
-            'items' => array_map(fn (Location $location): array => $this->mapper->present($location->snapshot()), $result->items),
+            'items' => array_map(fn (CatalogLocation $location): array => $this->presentForSelection($location->snapshot(), $this->access->canEdit($location)), $result->items),
             'page' => $page,
             'hasMore' => $page * self::PER_PAGE < $result->total,
         ]);
@@ -45,7 +61,19 @@ final class LocationController extends AbstractController
     #[Route('/quick', name: 'app_cabinet_waybill_location_quick', methods: ['POST'])]
     public function quick(Request $request): JsonResponse
     {
+        $contentType = strtolower(trim(explode(';', (string) $request->headers->get('Content-Type', ''))[0]));
+        if ('application/json' !== $contentType) {
+            return new JsonResponse(['message' => 'Ожидается JSON-запрос.'], Response::HTTP_UNSUPPORTED_MEDIA_TYPE);
+        }
         $payload = json_decode($request->getContent(), true);
+        if (!is_array($payload)) {
+            return new JsonResponse(['message' => 'Некорректный JSON.'], Response::HTTP_BAD_REQUEST);
+        }
+        $token = $payload['_token'] ?? null;
+        if (!is_string($token) || !$this->isCsrfTokenValid(self::QUICK_TOKEN, $token)) {
+            return new JsonResponse(['message' => 'Сессия устарела, обновите страницу и повторите операцию.'], Response::HTTP_FORBIDDEN);
+        }
+        unset($payload['_token']);
         try {
             $result = $this->commands->execute(new CreateLocationCommand($this->mapper->fromArray($payload)));
             \assert($result instanceof CreateLocationCommandResult);
@@ -53,6 +81,72 @@ final class LocationController extends AbstractController
             return new JsonResponse(['message' => $exception->getMessage()], $exception->getCode() ?: Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
-        return new JsonResponse($this->mapper->present($result->location), Response::HTTP_CREATED);
+        return new JsonResponse($this->presentForSelection($result->location), Response::HTTP_CREATED);
+    }
+
+    #[Route('/{id}', name: 'app_cabinet_waybill_location_update', requirements: ['id' => '[0-9a-fA-F-]{36}'], methods: ['POST'])]
+    public function update(Request $request, string $id): Response
+    {
+        try {
+            if (!$this->isCsrfTokenValid(self::EDIT_TOKEN, $request->request->getString('_token'))) {
+                throw new AppException('Сессия устарела, обновите страницу и повторите операцию.', Response::HTTP_FORBIDDEN);
+            }
+            $result = $this->commands->execute(new UpdateLocationCommand(
+                Uuid::fromString($id),
+                $this->address($request),
+                $request->request->getString('locationProof'),
+            ));
+            \assert($result instanceof UpdateLocationCommandResult);
+        } catch (AppException $exception) {
+            $payload = ['message' => $exception->getMessage()];
+            if ($exception instanceof LocationSnapshotConflictException && null !== $exception->currentLocation()) {
+                $payload['current'] = $this->presentForSelection($exception->currentLocation());
+            }
+
+            return new JsonResponse($payload, $exception->getCode() ?: Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        $payload = $this->presentForSelection($result->location);
+        $receipt = $this->refreshReceipt($request, $result->location);
+        if (null !== $receipt) {
+            $payload['receipt'] = $receipt;
+        }
+
+        return $this->json($payload);
+    }
+
+    private function address(Request $request): Location
+    {
+        $payload = $request->request->all('location');
+        if ([] === $payload) {
+            $payload = $request->request->all();
+        }
+
+        return $this->mapper->fromArray($payload);
+    }
+
+    /** @return array<string, mixed> */
+    private function presentForSelection(Location $location, ?bool $canEdit = null): array
+    {
+        return [
+            ...$this->mapper->present($location),
+            'canEdit' => $canEdit ?? $this->locations->canEditReference($location),
+            'approvalProof' => $this->signer->sign(LocationSnapshotSigner::SELECTION_CONTEXT.$this->access->currentUserId(), $location),
+        ];
+    }
+
+    /**
+     * Обновлённая подпись увиденных точек: после явного сохранения точки форма
+     * подтверждает уже новые данные, а не требует перезагрузки и потери ввода.
+     */
+    private function refreshReceipt(Request $request, Location $location): ?string
+    {
+        $waybillId = $request->request->getString('waybillId');
+        $receipt = $request->request->getString('receipt');
+        if ('' === $waybillId || '' === $receipt || !Uuid::isValid($waybillId)) {
+            return null;
+        }
+
+        return $this->signer->refresh('waybill-approve-v1|'.$this->access->currentUserId().'|'.$waybillId, $receipt, $location);
     }
 }

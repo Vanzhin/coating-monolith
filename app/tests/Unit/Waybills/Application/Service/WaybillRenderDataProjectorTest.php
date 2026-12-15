@@ -90,6 +90,29 @@ final class WaybillRenderDataProjectorTest extends TestCase
         self::assertSame('АИ-95, АИ-92, ДТ', $this->text($data->get('fuel_type')));
     }
 
+    public function test_actual_departure_only_changes_the_first_row_of_a_draft(): void
+    {
+        $vehicle = $this->vehicle();
+        $period = WaybillPeriod::fromDates(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31'));
+        $first = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination(new Location('Россия', 'Клиент'), 5), RouteLogOrigin::Manual);
+        $second = new RouteLog(Uuid::v7(), $vehicle, $first, new \DateTimeImmutable('2026-01-11'), new Destination(new Location('Россия', 'Склад'), 5), RouteLogOrigin::Manual);
+        $sheet = Waybill::create(Uuid::v7(), 1, $vehicle, $period, 110, new Fuel('30.00000000000000000001', 20, new Refuelings(), 'АИ-95'), new Route($vehicle, $first, $second));
+        $projector = new WaybillRenderDataProjector();
+        $actualDeparture = new Location('Россия', 'Новая база');
+
+        $routes = $projector->project($sheet, $actualDeparture)->get('routes');
+        self::assertInstanceOf(RepeatValue::class, $routes);
+        self::assertSame('Россия, Новая база', $routes->rows[0]['from']);
+        self::assertSame('Россия, Клиент', $routes->rows[1]['from']);
+
+        $sheet->freezeDeparture(new Location('Россия', 'Зафиксированная база'));
+        $sheet->lock();
+        $routes = $projector->project($sheet, $actualDeparture)->get('routes');
+        self::assertInstanceOf(RepeatValue::class, $routes);
+        self::assertSame('Россия, Зафиксированная база', $routes->rows[0]['from']);
+        self::assertSame('Россия, Клиент', $routes->rows[1]['from']);
+    }
+
     public function test_early_draft_does_not_turn_unknown_fuel_into_zero(): void
     {
         $vehicle = $this->vehicle();

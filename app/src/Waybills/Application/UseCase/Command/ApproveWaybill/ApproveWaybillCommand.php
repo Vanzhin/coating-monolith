@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Waybills\Application\UseCase\Command\ApproveWaybill;
 
 use App\Shared\Application\Command\Command;
+use App\Shared\Domain\Aggregate\Collection\StringCollection;
 use App\Waybills\Application\UseCase\Command\UpdateWaybill\UpdateWaybillCommand;
 
 /**
@@ -17,6 +18,8 @@ final readonly class ApproveWaybillCommand extends Command
         public string $waybillId,
         public ?int $expectedVersion = null,
         public ?UpdateWaybillCommand $changes = null,
+        public ?string $locationsReceipt = null,
+        public ?StringCollection $locationsProofs = null,
     ) {
     }
 }

@@ -10,7 +10,14 @@ use App\Waybills\Application\UseCase\Command\UpdateWaybill\UpdateWaybillCommand;
 
 final readonly class FillWaybillRouteCommand extends Command
 {
-    public function __construct(public CreateWaybillCommand|UpdateWaybillCommand $command)
-    {
+    /**
+     * @param list<int> $destinationIndexes
+     */
+    public function __construct(
+        public CreateWaybillCommand|UpdateWaybillCommand $command,
+        public ?string $destinationMode = null,
+        public array $destinationIndexes = [],
+        public ?string $snapshotSignature = null,
+    ) {
     }
 }

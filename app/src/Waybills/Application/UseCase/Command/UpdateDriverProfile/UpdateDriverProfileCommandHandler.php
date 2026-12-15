@@ -9,6 +9,9 @@ use App\Shared\Infrastructure\Exception\AppException;
 use App\Shared\Infrastructure\Exception\ForbiddenException;
 use App\Waybills\Application\Service\AccessControl\DriverProfileAccessControl;
 use App\Waybills\Application\Service\LocationCatalog;
+use App\Waybills\Application\Service\LocationSnapshotConflictException;
+use App\Waybills\Application\Service\RouteSnapshotSigner;
+use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
 use App\Waybills\Domain\Repository\DriverProfileRepositoryInterface;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -18,19 +21,33 @@ final readonly class UpdateDriverProfileCommandHandler implements CommandHandler
         private DriverProfileRepositoryInterface $profiles,
         private DriverProfileAccessControl $access,
         private LocationCatalog $locations,
+        private RouteSnapshotSigner $signer,
     ) {
     }
 
     public function __invoke(UpdateDriverProfileCommand $command): void
     {
-        $profile = $this->profiles->findOneById((string) $command->id);
+        $this->profiles->withLocked((string) $command->id, fn (?DriverProfile $profile) => $this->write($profile, $command));
+    }
+
+    private function write(?DriverProfile $profile, UpdateDriverProfileCommand $command): void
+    {
         if (null === $profile) {
             throw new AppException('Карточка водителя не найдена.', Response::HTTP_NOT_FOUND);
         }
         if (!$this->access->canEdit($profile)) {
             throw new ForbiddenException();
         }
-        $route = $this->locations->synchronizeSettings($command->routeSettings, $profile->getRouteSettings());
+        $currentSettings = $this->locations->actualizeSettings($profile->getRouteSettings());
+        if (null === $command->snapshotSignature || '' === $command->snapshotSignature || !$this->signer->verify($profile->getId(), $currentSettings, $command->snapshotSignature)) {
+            $changed = $this->locations->changedSeenLocation($command->locationProofs, $currentSettings);
+            if (null !== $changed) {
+                throw new LocationSnapshotConflictException($changed);
+            }
+            throw new LocationSnapshotConflictException(message: 'Направления изменились. Проверьте актуальные данные и повторите операцию.');
+        }
+        $seen = $this->locations->seenLocations(...$command->locationProofs);
+        $route = $this->locations->synchronizeSettings($command->routeSettings, $currentSettings, $seen);
         $profile->changeDriverDetails($command->driverDetails);
         $profile->replaceDestinations();
         $profile->changeBase($route->base);

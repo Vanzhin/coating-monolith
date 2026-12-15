@@ -7,13 +7,14 @@ namespace App\Waybills\Application\UseCase\Query\GetOwnDriverProfile;
 use App\Shared\Application\Query\QueryHandlerInterface;
 use App\Shared\Domain\Repository\Pager;
 use App\Waybills\Application\Service\AccessControl\DriverProfileAccessControl;
+use App\Waybills\Application\Service\LocationCatalog;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
 use App\Waybills\Domain\Repository\DriverProfileRepositoryInterface;
 use App\Waybills\Domain\Repository\ProfileFilter;
 
 final readonly class GetOwnDriverProfileQueryHandler implements QueryHandlerInterface
 {
-    public function __construct(private DriverProfileRepositoryInterface $profiles, private DriverProfileAccessControl $access)
+    public function __construct(private DriverProfileRepositoryInterface $profiles, private DriverProfileAccessControl $access, private LocationCatalog $locations)
     {
     }
 
@@ -23,6 +24,10 @@ final readonly class GetOwnDriverProfileQueryHandler implements QueryHandlerInte
         $profile = $result->items[0] ?? null;
         assert(null === $profile || $profile instanceof DriverProfile);
 
-        return new GetOwnDriverProfileQueryResult($profile?->getId(), $profile?->getDriverDetails(), $profile?->getRouteSettings());
+        return new GetOwnDriverProfileQueryResult(
+            $profile?->getId(),
+            $profile?->getDriverDetails(),
+            null === $profile?->getRouteSettings() ? null : $this->locations->actualizeSettings($profile->getRouteSettings()),
+        );
     }
 }

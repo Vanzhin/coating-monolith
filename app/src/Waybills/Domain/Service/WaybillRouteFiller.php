@@ -35,6 +35,10 @@ final class WaybillRouteFiller
                 return WaybillRouteFillResult::success($fixedRoute);
             }
 
+            if ([] === $settings->destinations()) {
+                throw new AppException('Выберите хотя бы одно направление для автоматических поездок.');
+            }
+
             $windows = $this->baseWindows($fixedRoute, $settings->base);
             if ([] === $windows) {
                 throw new AppException('Нет доступных участков нахождения на базе.');
@@ -47,7 +51,7 @@ final class WaybillRouteFiller
 
             $solution = (new WaybillRouteCombinationFinder())->find($remaining, count($availableDates), ...$settings->destinations());
 
-            return WaybillRouteFillResult::success($this->buildRoute($fixedRoute, $solution, $availableDates, $settings->base));
+            return WaybillRouteFillResult::success($this->buildRoute($fixedRoute, $solution, $availableDates, $settings->base), $solution->usedDirections());
         } catch (AppException $exception) {
             return WaybillRouteFillResult::failure($exception->getMessage());
         }
@@ -58,7 +62,7 @@ final class WaybillRouteFiller
     {
         $fixedTrips = iterator_to_array($fixedRoute->logs(), false);
         $previous = $fixedRoute->predecessor();
-        $location = null === $previous ? $fixedRoute->vehicle()->initialLocation() : $previous->destination->location;
+        $location = null === $previous ? $fixedRoute->startLocation() : $previous->destination->location;
         $after = $previous?->date;
         $windows = [];
         $gapCount = count($fixedTrips) + 1;
@@ -168,6 +172,7 @@ final class WaybillRouteFiller
                 $selectedDate['date'],
                 new Destination($option->destination->location, $option->outwardDistance, $option->destination->enterprise),
                 RouteLogOrigin::Automatic,
+                null === $previous ? $fixedRoute->startLocation() : null,
             );
             $back = new RouteLog(Uuid::v7(), $fixedRoute->vehicle(), $outward, $selectedDate['date'], new Destination($returnLocation, $option->returnDistance), RouteLogOrigin::Automatic);
             $route = $route->insertAfter($previous, $outward, $back);

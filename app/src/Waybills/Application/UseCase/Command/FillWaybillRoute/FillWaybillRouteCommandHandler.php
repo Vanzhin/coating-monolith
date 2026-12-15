@@ -10,6 +10,7 @@ use App\Shared\Infrastructure\Exception\AppException;
 use App\Shared\Infrastructure\Exception\ForbiddenException;
 use App\Waybills\Application\Service\AccessControl\WaybillAccessControl;
 use App\Waybills\Application\Service\LocationCatalog;
+use App\Waybills\Application\Service\RouteSnapshotSigner;
 use App\Waybills\Application\Service\WaybillRouteBuilder;
 use App\Waybills\Application\UseCase\Command\CreateWaybill\CreateWaybillCommand;
 use App\Waybills\Application\UseCase\Command\UpdateWaybill\UpdateWaybillCommand;
@@ -19,7 +20,6 @@ use App\Waybills\Domain\Repository\VehicleRepositoryInterface;
 use App\Waybills\Domain\Repository\WaybillRepositoryInterface;
 use App\Waybills\Domain\Service\Calendar\ProductionCalendar;
 use App\Waybills\Domain\Service\WaybillRouteFiller;
-use App\Waybills\Domain\Service\WaybillRouteFillResult;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Uid\Uuid;
 
@@ -33,10 +33,11 @@ final readonly class FillWaybillRouteCommandHandler implements CommandHandlerInt
         private WaybillRouteFiller $filler,
         private ProductionCalendar $calendar,
         private LocationCatalog $locations,
+        private RouteSnapshotSigner $signer,
     ) {
     }
 
-    public function __invoke(FillWaybillRouteCommand $command): WaybillRouteFillResult
+    public function __invoke(FillWaybillRouteCommand $command): FillWaybillRouteCommandResult
     {
         $source = $command->command;
         [$waybill, $odometerStart] = $this->waybill($source);
@@ -44,26 +45,67 @@ final readonly class FillWaybillRouteCommandHandler implements CommandHandlerInt
             Waybill::assertNumberIsValid($source->number);
         }
         $vehicle = $waybill->vehicle();
-        $settings = $vehicle->driver()?->getRouteSettings()
+        $driver = $vehicle->driver()
             ?? throw new AppException('Для автоматического заполнения укажите водителя автомобиля.');
+        $settings = $this->locations->actualizeSettings($driver->getRouteSettings());
         $odometerEnd = $source->odometerEnd
             ?? throw new AppException('Для автоматического заполнения укажите конечный одометр.');
 
         $previous = $this->waybills->findPredecessor($waybill);
+        $departure = null === $previous ? $this->locations->actualize($vehicle->initialLocation()) : null;
         $trips = $this->locations->restoreTripCoordinates($waybill, $settings, $previous, ...$source->trips);
-        $fixedRoute = $this->routes->buildFixed($waybill, $source->period, $previous, $source->routePresent, ...$trips);
+        $fixedRoute = $this->routes->buildFixedWithDeparture($waybill, $source->period, $previous, $source->routePresent, $departure, ...$trips);
         if (null === $fixedRoute) {
             throw new AppException('Для автоматического заполнения укажите маршрут.');
         }
 
-        return $this->filler->fill(
-            $settings,
+        $destinationCount = count($settings->destinations());
+        $fullPositions = 0 === $destinationCount ? [] : range(0, $destinationCount - 1);
+        $fillSettings = $settings;
+        $restrictedPositions = $fullPositions;
+        if (null !== $command->destinationMode) {
+            $signature = $command->snapshotSignature;
+            if (null === $signature || '' === $signature) {
+                throw new AppException('Выбор направлений не подтверждён. Обновите страницу и повторите операцию.');
+            }
+            if (!$this->signer->verify($driver->getId(), $settings, $signature)) {
+                throw new AppException('Направления изменились. Обновите страницу и выберите направления заново.');
+            }
+            [$fillSettings, $restrictedPositions] = match ($command->destinationMode) {
+                'all' => [$settings, $fullPositions],
+                'include' => [$settings->onlyDestinations(...$command->destinationIndexes), $command->destinationIndexes],
+                'exclude' => [$settings->exceptDestinations(...$command->destinationIndexes), array_values(array_filter($fullPositions, static fn (int $position): bool => !in_array($position, $command->destinationIndexes, true)))],
+                default => throw new AppException('Некорректный режим выбора направлений.'),
+            };
+        }
+
+        $result = $this->filler->fill(
+            $fillSettings,
             $source->period,
             $fixedRoute,
             new OdometerRange($odometerStart, $odometerEnd),
             $this->calendar,
             ...$source->absences,
         );
+        if (!$result->isSuccessful()) {
+            return FillWaybillRouteCommandResult::failure($result->error() ?? 'Не удалось заполнить маршрут.');
+        }
+        $route = $result->route();
+        if (null === $route) {
+            return FillWaybillRouteCommandResult::failure('Не удалось заполнить маршрут.');
+        }
+
+        $destinations = $settings->destinations();
+        $usedDestinations = [];
+        foreach ($result->usedDirections() ?? [] as $localIndex) {
+            $position = $restrictedPositions[$localIndex] ?? null;
+            if (null === $position || !isset($destinations[$position])) {
+                continue;
+            }
+            $usedDestinations[] = ['index' => $position, 'destination' => $destinations[$position]];
+        }
+
+        return FillWaybillRouteCommandResult::success($route, $usedDestinations);
     }
 
     /** @return array{Waybill, int} */
