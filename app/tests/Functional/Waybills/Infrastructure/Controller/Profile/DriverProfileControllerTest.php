@@ -279,10 +279,11 @@ final class DriverProfileControllerTest extends WebTestCase
         $data['destinations'][0]['location']['enterprise'] = '0';
         $this->post($data);
         self::assertResponseRedirects('/cabinet/waybills/profile');
-        $this->client->followRedirect();
-        self::assertSelectorTextContains('.wb-dir-ent', '0');
-        self::assertSelectorTextContains('.wb-dir-addr', 'Склад');
-        self::assertSelectorTextContains('.wb-dir-dist', '10 км');
+        $this->client->request('GET', '/cabinet/waybills/profile/edit');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('input[name="destinations[0][location][enterprise]"][value="0"]');
+        self::assertSelectorExists('input[name="destinations[0][location][street]"][value="Склад"]');
+        self::assertSelectorExists('input[name="destinations[0][distance]"][value="10"]');
     }
 
     public function test_invalid_snils_is_rejected_and_input_is_preserved(): void

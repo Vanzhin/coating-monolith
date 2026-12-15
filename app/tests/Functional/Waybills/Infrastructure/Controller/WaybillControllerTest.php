@@ -142,8 +142,9 @@ final class WaybillControllerTest extends WebTestCase
         self::assertCount(0, $crawler->filter('.app-tabbar'));
         self::assertCount(1, $crawler->filter('.wb-top .wb-topnav-btn.is-active[href="/cabinet/waybill/sheets"]'));
         self::assertCount(1, $crawler->filter('.wb-top a[href="/cabinet"]'));
-        self::assertCount(1, $crawler->filter('.wb-top a[href="/cabinet/waybill/sheets/new"]'));
-        self::assertCount(1, $crawler->filter('.wb-top .wb-topuser[href="/cabinet/waybills/profile"]'));
+        self::assertCount(0, $crawler->filter('.wb-top a[href="/cabinet/waybill/sheets/new"]'));
+        self::assertCount(1, $crawler->filter('.wb-top .wb-topuser[href="/cabinet/waybills/profile/details"][data-bs-target="#driverPreview"]'));
+        self::assertCount(1, $crawler->filter('#driverPreview'));
         self::assertStringContainsString('Иванов', (string) $crawler->filter('.wb-top .wb-topuser-name')->text());
         self::assertStringNotContainsString('@', (string) $crawler->filter('.wb-top .wb-topuser-name')->text());
     }
