@@ -9,6 +9,7 @@ use App\Shared\Domain\Aggregate\ValueObject\Email;
 use App\Shared\Domain\Aggregate\ValueObject\PositiveNumber;
 use App\Shared\Domain\Audit\TrackedClassRepositoryInterface;
 use App\Shared\Domain\Security\AuthUserInterface;
+use App\Shared\Domain\Security\SystemUser;
 use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Audit\CachedAuditPolicy;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000000;
@@ -27,9 +28,11 @@ use App\Shared\Infrastructure\Database\Migrations\Version20261122000001;
 use App\Shared\Infrastructure\Database\Migrations\Version20261130000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261208000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261210000000;
+use App\Shared\Infrastructure\Database\Migrations\Version20261212000000;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Shared\Infrastructure\Exception\ForbiddenException;
 use App\Tests\Support\AuthenticatesActorTrait;
+use App\Waybills\Application\Service\LocationSnapshotSigner;
 use App\Waybills\Application\UseCase\Command\LockWaybill\LockWaybillCommand;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
@@ -80,7 +83,7 @@ final class LockWaybillTest extends KernelTestCase
         self::assertSame('test_db', $connection->getParams()['host'] ?? null);
         self::assertSame('app_test', $connection->getParams()['dbname'] ?? null);
         $connection->executeStatement('CREATE TEMPORARY TABLE audit_tracked_class (id UUID PRIMARY KEY, entity_class TEXT NOT NULL, fields JSON NOT NULL)');
-        foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000003::class, Version20261121000004::class, Version20261121000005::class, Version20261121000006::class, Version20261121000007::class, Version20261121000008::class, Version20261121000009::class, Version20261121000010::class, Version20261122000000::class, Version20261122000001::class, Version20261130000000::class, Version20261208000000::class, Version20261210000000::class] as $migrationClass) {
+        foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000003::class, Version20261121000004::class, Version20261121000005::class, Version20261121000006::class, Version20261121000007::class, Version20261121000008::class, Version20261121000009::class, Version20261121000010::class, Version20261122000000::class, Version20261122000001::class, Version20261130000000::class, Version20261208000000::class, Version20261210000000::class, Version20261212000000::class] as $migrationClass) {
             $this->applyTemporaryMigration($migrationClass);
         }
         $this->bus = $container->get(CommandBusInterface::class);
@@ -100,7 +103,7 @@ final class LockWaybillTest extends KernelTestCase
     public function test_lock_moves_journal_and_updates_vehicle_state(): void
     {
         [$sheet, $vehicle] = $this->createSheet();
-        self::assertTrue($this->bus->execute(new LockWaybillCommand($sheet->getId())));
+        self::assertTrue($this->bus->execute($this->lockCommand($sheet)));
         $this->em->clear();
 
         $stored = $this->waybills->findOneById($sheet->getId());
@@ -120,6 +123,19 @@ final class LockWaybillTest extends KernelTestCase
         self::assertNull($reconciliation['draft_waybill_id']);
     }
 
+    public function test_lock_without_the_viewed_locations_receipt_is_rejected(): void
+    {
+        [$sheet] = $this->createSheet();
+        try {
+            $this->bus->execute(new LockWaybillCommand($sheet->getId()));
+            self::fail('Нельзя утвердить лист без подтверждения просмотренных точек.');
+        } catch (AppException $exception) {
+            self::assertStringContainsString('точек маршрута изменились', $exception->getMessage());
+        }
+        $this->em->clear();
+        self::assertFalse($this->waybills->findOneById($sheet->getId())?->isLocked());
+    }
+
     public function test_lock_rejects_changed_vehicle_odometer_without_approving(): void
     {
         [$sheet, $vehicle] = $this->createSheet();
@@ -127,7 +143,7 @@ final class LockWaybillTest extends KernelTestCase
         $this->em->clear();
 
         try {
-            $this->bus->execute(new LockWaybillCommand($sheet->getId()));
+            $this->bus->execute($this->lockCommand($sheet));
             self::fail('Изменённое показание автомобиля должно отклонять утверждение.');
         } catch (AppException $exception) {
             self::assertStringContainsString('Показания автомобиля изменились', $exception->getMessage());
@@ -145,7 +161,7 @@ final class LockWaybillTest extends KernelTestCase
         $this->em->clear();
 
         try {
-            $this->bus->execute(new LockWaybillCommand($sheet->getId()));
+            $this->bus->execute($this->lockCommand($sheet));
             self::fail('Изменённый остаток автомобиля должен отклонять утверждение.');
         } catch (AppException $exception) {
             self::assertStringContainsString('Показания автомобиля изменились', $exception->getMessage());
@@ -164,7 +180,7 @@ final class LockWaybillTest extends KernelTestCase
         $sheet->reviseDraftWithRefuelingOperations($sheet->period(), 100030, new Fuel(10, 7, null, 'АИ-95'), $sheet->route(), new RefuelingOperations($first, $second));
         $this->waybills->add($sheet);
 
-        $this->bus->execute(new LockWaybillCommand($sheet->getId()));
+        $this->bus->execute($this->lockCommand($sheet));
 
         self::assertSame('-3.30000000000000000001', $this->em->getConnection()->fetchOne("SELECT amount::text FROM waybills_fuel_operation WHERE type = 'reconciliation'"));
         self::assertSame(2, (int) $this->em->getConnection()->fetchOne("SELECT COUNT(*) FROM waybills_fuel_operation WHERE type = 'refueling' AND draft_waybill_id IS NULL"));
@@ -177,7 +193,7 @@ final class LockWaybillTest extends KernelTestCase
         $sheet->reviseDraft($sheet->period(), 100030, new Fuel(10, 7, new Refuelings(new PositiveNumber(12.5)), 'АИ-95'), $sheet->route());
         $this->waybills->add($sheet);
 
-        $this->bus->execute(new LockWaybillCommand($sheet->getId()));
+        $this->bus->execute($this->lockCommand($sheet));
 
         self::assertSame('-15.5', $this->em->getConnection()->fetchOne("SELECT amount::text FROM waybills_fuel_operation WHERE type = 'reconciliation'"));
         self::assertSame(12.5, $this->waybills->findOneById($sheet->getId())?->fuel()->refuelings()->total());
@@ -203,7 +219,7 @@ final class LockWaybillTest extends KernelTestCase
         $this->authenticateAs('another-user');
 
         try {
-            $this->bus->execute(new LockWaybillCommand($sheet->getId()));
+            $this->bus->execute($this->lockCommand($sheet));
             self::fail('Чужой путевой лист нельзя зафиксировать.');
         } catch (ForbiddenException) {
             $this->em->clear();
@@ -215,9 +231,9 @@ final class LockWaybillTest extends KernelTestCase
     public function test_locked_sheet_cannot_be_locked_again(): void
     {
         [$sheet] = $this->createSheet();
-        $this->bus->execute(new LockWaybillCommand($sheet->getId()));
+        $this->bus->execute($this->lockCommand($sheet));
         $this->expectException(AppException::class);
-        $this->bus->execute(new LockWaybillCommand($sheet->getId()));
+        $this->bus->execute($this->lockCommand($sheet));
     }
 
     public function test_sheet_lock_and_vehicle_update_roll_back_together(): void
@@ -228,7 +244,7 @@ final class LockWaybillTest extends KernelTestCase
         $connection->executeStatement("CREATE TRIGGER fail_waybill_reconciliation BEFORE INSERT ON waybills_fuel_operation FOR EACH ROW WHEN (NEW.type = 'reconciliation') EXECUTE FUNCTION pg_temp.fail_waybill_reconciliation()");
 
         try {
-            $this->bus->execute(new LockWaybillCommand($sheet->getId()));
+            $this->bus->execute($this->lockCommand($sheet));
             self::fail('Ожидался сбой записи сверки.');
         } catch (\Throwable $exception) {
             self::assertStringContainsString('Тестовый сбой сверки', $exception->getMessage());
@@ -238,6 +254,19 @@ final class LockWaybillTest extends KernelTestCase
         self::assertSame(100000, $this->vehicles->findOneById($vehicle->getId())?->currentOdometer());
         self::assertSame(2, (int) $connection->fetchOne('SELECT COUNT(*) FROM waybills_route_log WHERE draft_waybill_id = ?', [$sheet->getId()]));
         self::assertSame(0, (int) $connection->fetchOne('SELECT COUNT(*) FROM waybills_fuel_operation'));
+    }
+
+    private function lockCommand(Waybill $sheet): LockWaybillCommand
+    {
+        $locations = [];
+        foreach ($sheet->trips() as $trip) {
+            $locations[] = $trip->departure();
+            $locations[] = $trip->destination->location;
+        }
+        $signer = static::getContainer()->get(LocationSnapshotSigner::class);
+        $receipt = $signer->sign('waybill-approve-v1|'.SystemUser::ID.'|'.$sheet->getId(), ...$locations);
+
+        return new LockWaybillCommand($sheet->getId(), locationsReceipt: $receipt);
     }
 
     /** @return array{Waybill, Vehicle} */

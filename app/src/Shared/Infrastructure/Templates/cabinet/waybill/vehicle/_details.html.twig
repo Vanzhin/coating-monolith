@@ -1,14 +1,26 @@
-<div class="pv-sec">Текущие показания</div>
-<div class="kv-grid">
-    <div class="kvi"><span class="k"><i class="bi bi-speedometer2"></i> Пробег</span><span class="v">{{ vehicle.odometer }}<span class="u">км</span></span></div>
-    <div class="kvi"><span class="k"><i class="bi bi-fuel-pump"></i> Остаток топлива</span><span class="v">{{ vehicle.fuelRemaining }}<span class="u">л</span></span></div>
-</div>
-<div class="pv-sec">Автомобиль</div>
-<div class="kv-grid">
-    <div class="kvi"><span class="k">Тип автомобиля</span><span class="v">{{ vehicle.type ?: 'Не указан' }}</span></div>
-    <div class="kvi"><span class="k">Госномер</span><span class="v">{{ vehicle.registrationNumber|upper }}</span></div>
-    <div class="kvi"><span class="k">Марки топлива</span><span class="v">{{ vehicle.fuelTypes|join(', ') }}</span></div>
-    <div class="kvi"><span class="k">Топливо по умолчанию</span><span class="v">{{ vehicle.defaultFuelType }}</span></div>
-    {% if vehicle.consumptionRate is not null %}<div class="kvi"><span class="k">Норма расхода</span><span class="v">{{ vehicle.consumptionRate }}<span class="u">л/100 км</span></span></div>{% endif %}
-    <div class="kvi"><span class="k">Водитель</span><span class="v">{{ vehicle.occupied ? 'Занят' : 'Свободен' }}</span></div>
-</div>
+{% set fuel = vehicle.fuelRemaining %}
+{% set showDriverName = showDriverName|default(false) %}
+<section class="wb-view-sec">
+    <div class="wb-sec-head">
+        <span class="wb-sec-tile"><i class="bi bi-speedometer2" aria-hidden="true"></i></span>
+        <h2 class="wb-sec-title">Текущие показания</h2>
+    </div>
+    <div class="wb-kv-grid">
+        <div><div class="wb-meta-k">ПРОБЕГ</div><div class="wb-meta-v">{{ vehicle.odometer|number_format(0, '.', ' ') }} км</div></div>
+        <div><div class="wb-meta-k">ОСТАТОК ТОПЛИВА</div><div class="wb-meta-v">{{ fuel is null ? '—' : fuel }} л</div></div>
+    </div>
+</section>
+<section class="wb-view-sec">
+    <div class="wb-sec-head">
+        <span class="wb-sec-tile"><i class="bi bi-car-front" aria-hidden="true"></i></span>
+        <h2 class="wb-sec-title">Автомобиль</h2>
+    </div>
+    <div class="wb-kv-grid">
+        <div><div class="wb-meta-k">ТИП АВТОМОБИЛЯ</div><div class="wb-meta-v">{{ vehicle.type ?: 'Не указан' }}</div></div>
+        <div><div class="wb-meta-k">ГОСНОМЕР</div><div class="wb-meta-v">{{ vehicle.registrationNumber|upper }}</div></div>
+        <div><div class="wb-meta-k">МАРКИ ТОПЛИВА</div><div class="wb-meta-v">{{ vehicle.fuelTypes|join(', ') }}</div></div>
+        <div><div class="wb-meta-k">ТОПЛИВО ПО УМОЛЧАНИЮ</div><div class="wb-meta-v">{{ vehicle.defaultFuelType }}</div></div>
+        {% if vehicle.consumptionRate is not null %}<div><div class="wb-meta-k">НОРМА РАСХОДА</div><div class="wb-meta-v">{{ vehicle.consumptionRate }} л/100 км</div></div>{% endif %}
+        <div><div class="wb-meta-k">ВОДИТЕЛЬ</div><div class="wb-meta-v">{{ showDriverName and vehicle.driverName ? vehicle.driverName : (vehicle.occupied ? 'Занят' : 'Свободен') }}</div></div>
+    </div>
+</section>

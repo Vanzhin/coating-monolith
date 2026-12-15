@@ -184,6 +184,80 @@
 .wb-absence-fallback { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
 .wb-absence-fallback[hidden] { display: none; }
 
+/* Календарь «Дни без поездок» — inline-сетка месяца, как в макете. */
+.wb-calendar[hidden],
+.wb-calendar-hint[hidden] { display: none; }
+.wb-calendar-nav { display: flex; align-items: center; justify-content: space-between; gap: 9px; }
+.wb-calendar-month { font-size: .88rem; font-weight: 650; color: var(--wb-text); }
+.wb-calendar-nav-actions { display: flex; gap: 6px; }
+.wb-calendar-nav-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--wb-input);
+    color: var(--wb-primary);
+    font-size: 1.15rem;
+    line-height: 1;
+}
+.wb-calendar-nav-btn:hover:not(:disabled) { background: var(--bs-secondary-bg, #e9ecef); color: var(--wb-primary); }
+.wb-calendar-nav-btn:disabled { opacity: .32; cursor: default; }
+.wb-calendar-nav-btn:focus-visible { outline: 2px solid var(--wb-primary); outline-offset: 2px; }
+.wb-calendar-weekdays { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; margin: 9px 0 3px; text-align: center; }
+.wb-calendar-weekdays small { padding: 3px; font-size: .75rem; color: var(--wb-sec); }
+.wb-calendar-weekdays small.is-weekend { color: var(--wb-faint); }
+.wb-calendar-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; text-align: center; }
+.wb-calendar-blank { min-height: 34px; }
+.wb-calendar-day {
+    min-height: 34px;
+    border: 0;
+    border-radius: 7px;
+    background: var(--wb-card);
+    color: var(--wb-text);
+    font-size: .88rem;
+}
+.wb-calendar-day:not(:disabled) { cursor: pointer; }
+.wb-calendar-day:not(:disabled):hover { background: var(--wb-input); }
+.wb-calendar-day:disabled { background: transparent; color: var(--wb-faint); opacity: .38; cursor: default; }
+.wb-calendar-day.is-weekend { background: var(--wb-input); }
+.wb-calendar-day.is-today { box-shadow: inset 0 0 0 2px var(--wb-primary); }
+.wb-calendar-day.is-marked { background: var(--wb-danger); color: #fff; font-weight: 700; }
+.wb-calendar-day.is-marked.is-today { box-shadow: inset 0 0 0 2px var(--wb-danger-soft); }
+.wb-calendar-day.is-trip {
+    background-image: radial-gradient(circle at 50% calc(100% - 5px), #b6c1d0 1.6px, transparent 2px);
+    background-repeat: no-repeat;
+}
+.wb-calendar-day.is-trip:not(.is-marked) { color: var(--wb-faint); }
+.wb-calendar-day.is-trip.is-marked {
+    background-image: radial-gradient(circle at 50% calc(100% - 5px), rgba(255, 255, 255, .9) 1.6px, transparent 2px);
+}
+.wb-calendar-state { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 9px; margin-top: 10px; font-size: .81rem; color: var(--wb-sec); }
+.wb-calendar-count { color: var(--wb-primary); font-weight: 700; }
+.wb-calendar-count--marked { color: var(--wb-danger); }
+.wb-calendar-sep { opacity: .45; }
+.wb-calendar-legend { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px; font-size: .75rem; color: var(--wb-sec); }
+.wb-calendar-legend-item { display: inline-flex; align-items: center; gap: 6px; }
+.wb-calendar-legend-item i {
+    width: 11px;
+    height: 11px;
+    border-radius: 3px;
+    background: var(--wb-card);
+    display: inline-block;
+    flex: none;
+    box-shadow: inset 0 0 0 1px var(--wb-border);
+}
+.wb-calendar-legend-item.is-marked i { background: var(--wb-danger); box-shadow: none; }
+.wb-calendar-legend-item.is-trip i {
+    background-image: radial-gradient(circle at 50% 70%, #b6c1d0 1.6px, transparent 2px);
+}
+@media (max-width: 575.98px) {
+    .wb-calendar-day { min-height: 40px; }
+    .wb-calendar-nav-btn { width: 40px; height: 40px; }
+}
+
 .wb-badge {
   display: inline-flex;
   align-items: center;
@@ -201,6 +275,8 @@
 .wb-badge--done .wb-badge-dot { background: var(--wb-ok); }
 .wb-badge--auto { background: var(--wb-primary-soft); color: var(--wb-primary); }
 .wb-badge--manual { background: var(--wb-input); color: var(--wb-sec); }
+.wb-badge--route { background: var(--wb-ok-soft); color: var(--wb-ok); }
+.wb-badge--route i { margin-right: 4px; }
 
 .wb-empty {
   display: flex;
@@ -328,7 +404,12 @@
 .wb-trip-wrap:not(.wb-trip--has-content) .wb-trip-route .from,
 .wb-trip-wrap:not(.wb-trip--has-content) [data-role="trip-arrow"] { display: none; }
 .wb-trip-body { min-width: 0; padding: 0 14px 14px; }
-.wb-trip-from { padding: 10px 14px; background: var(--wb-input); border-radius: var(--wb-radius-sm); }
+.wb-trip-from,
+.wb-trip-to { padding: 10px 14px; background: var(--wb-input); border-radius: var(--wb-radius-sm); }
+.wb-trip-to { display: flex; flex-direction: column; gap: 6px; }
+.wb-trip-to-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.wb-trip-location-actions { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 2px; }
+.wb-trip-location-actions .wb-trip-manual { margin-top: 0; }
 .wb-trip-arrow { padding: 6px 0; text-align: center; color: var(--wb-faint); }
 .wb-trip-menu { position: absolute; z-index: 3; top: 8px; right: 8px; }
 .wb-trip-manual { display: inline-flex; align-items: center; gap: 5px; margin-top: 8px; padding: 0; border: 0; background: transparent; color: var(--wb-primary); font-size: 12.5px; text-decoration: none; cursor: pointer; list-style: none; }
@@ -382,17 +463,41 @@
 .wb-plate-rus { font-size: 6.5px; }
 .wb-plate-flag { width: 16px; height: 9px; border: .5px solid #20242a; background: linear-gradient(to bottom, #fff 0 33.4%, #0039a6 33.4% 66.7%, #d52b1e 66.7% 100%); }
 
-.wb-vehicle-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
-.wb-vehicle { position: relative; display: flex; flex-direction: column; gap: 14px; height: 100%; padding: 16px 18px; background: var(--wb-card); border-radius: var(--wb-radius); }
-.wb-vehicle-top { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
-.wb-vehicle-info { flex: 1 1 auto; display: flex; flex-direction: column; align-items: flex-start; gap: 5px; min-width: 0; }
-.wb-vehicle-name { color: var(--wb-text); font-size: 15px; font-weight: 650; overflow-wrap: anywhere; }
+.wb-filter-field--grow { flex: 1 1 320px; }
+/* Список автомобилей — компактные строки (вариант 02 из макета). */
+.wb-vehicle-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.wb-vehicle { position: relative; display: flex; align-items: center; gap: 14px; padding: 12px 16px; background: var(--wb-card); border-radius: 13px; box-shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 10px 26px -20px rgba(16, 24, 40, .22); }
+.wb-vehicle:hover { background: #f6f8fb; }
+.wb-vehicle-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #2fa36b; }
+.wb-vehicle-dot.is-busy { background: var(--wb-primary); }
+.wb-vehicle-main { flex: 0 1 250px; min-width: 0; }
+.wb-vehicle-name { display: block; overflow: hidden; color: var(--wb-text); font-size: .95rem; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.wb-vehicle-driver { display: flex; align-items: center; gap: 6px; margin-top: 2px; min-width: 0; color: var(--wb-sec); font-size: .78rem; }
+.wb-vehicle-driver span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-vehicle-driver i { flex: 0 0 auto; color: var(--wb-faint); font-size: 12px; }
+.wb-vehicle-plate { flex: none; }
+.wb-vehicle-stats { display: flex; gap: 18px; margin-left: auto; }
+.wb-vehicle-metric { display: inline-flex; align-items: center; gap: 5px; color: var(--wb-sec); font-size: .79rem; white-space: nowrap; }
+.wb-vehicle-metric i { color: var(--wb-faint); font-size: 13px; }
+.wb-vehicle-metric b { color: var(--wb-text); font-weight: 650; }
+.wb-vehicle-status { flex: none; padding: 3px 9px; border-radius: 7px; background: #e6f4ec; color: #1a7f4b; font-size: .74rem; font-weight: 600; white-space: nowrap; }
+.wb-vehicle-status.is-busy { background: #e3ecfb; color: var(--wb-primary); }
 .wb-vehicle-kebab { padding: 4px; color: var(--wb-sec); }
-.wb-vehicle-driver { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--wb-sec); font-size: 13px; overflow-wrap: anywhere; }
-.wb-vehicle-driver i { flex: 0 0 auto; color: var(--wb-faint); font-size: 13px; }
-.wb-vehicle-stats { display: flex; gap: 8px; margin-top: auto; }
-.wb-stat { flex: 1 1 0; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px 12px; background: var(--wb-input); border-radius: 8px; color: var(--wb-text); font-size: 13.5px; font-weight: 650; overflow-wrap: anywhere; }
-.wb-stat i { flex: 0 0 auto; color: var(--wb-faint); font-size: 13px; }
+[data-bs-theme="dark"] .wb-vehicle:hover { background: #1b2331; }
+[data-bs-theme="dark"] .wb-vehicle-status { background: #132a1c; color: #3fb950; }
+[data-bs-theme="dark"] .wb-vehicle-status.is-busy { background: #17233b; color: #8ab4f8; }
+@media (max-width: 991.98px) {
+  .wb-vehicle-status { display: none; }
+}
+@media (max-width: 767.98px) {
+  .wb-vehicle { gap: 10px; padding: 12px; }
+  .wb-vehicle-main { flex: 1 1 auto; }
+  .wb-vehicle-plate,
+  .wb-vehicle-status { display: none; }
+  .wb-vehicle-stats { gap: 10px; }
+  .wb-vehicle-metric { font-size: .75rem; }
+  .wb-vehicle-metric i { display: none; }
+}
 
 .wb-view-sec { padding: 14px; background: var(--wb-input); border-radius: var(--wb-radius-sm); }
 .wb-view-sec + .wb-view-sec { margin-top: 12px; }
@@ -413,14 +518,11 @@
 @media (max-width: 767.98px) {
   .wb-kv-grid { grid-template-columns: minmax(0, 1fr); }
 }
-@media (min-width: 768px) {
-  .wb-vehicle-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
+
 @media (min-width: 992px) {
   .wb-trip-summary { scroll-margin-top: 80px; scroll-margin-bottom: 80px; }
 }
 @media (min-width: 1200px) {
-  .wb-vehicle-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .wb-trips-grid { grid-template-columns: minmax(0, 1fr) 320px; }
   .wb-trips-grid .wb-odo { order: 2; position: sticky; top: 90px; }
 }
@@ -460,3 +562,511 @@
 @media (prefers-reduced-motion: reduce) {
   .wb-trip-caret { transition: none; }
 }
+
+/* ===== Модуль путевых листов: шапка модуля =====
+   Порт шапки прототипа waybill/waybill-prototype.html (header.top): марка,
+   разделы, CTA «Создать лист», профиль. Значения перенесены из прототипа.
+   Глобальный каркас внутри модуля не рендерится (cabinet/waybill/base.html.twig). */
+.wb-top {
+  position: sticky;
+  top: 0;
+  z-index: 1030;
+  background: var(--wb-card);
+  box-shadow: 0 1px 0 rgba(16, 24, 40, .04), 0 10px 24px -24px rgba(16, 24, 40, .45);
+}
+.wb-topin {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding-inline: clamp(20px, 4.4vw, 70px);
+  height: 72px;
+  display: flex;
+  align-items: center;
+  gap: clamp(25px, 6vw, 88px);
+}
+.wb-back {
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 8px;
+  color: var(--wb-sec);
+  background: transparent;
+  text-decoration: none;
+}
+.wb-back:hover { background: var(--bs-secondary-bg); color: var(--wb-text); }
+.wb-back:focus-visible { outline: 2px solid var(--wb-primary); outline-offset: 2px; }
+.wb-back .bi { font-size: 17px; }
+.wb-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  white-space: nowrap;
+  letter-spacing: -.8px;
+  font-size: 1.19rem;
+  font-weight: 700;
+  color: var(--wb-text);
+  text-decoration: none;
+}
+.wb-brand:hover { color: var(--wb-text); }
+.wb-logo {
+  position: relative;
+  width: 35px;
+  height: 35px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 10px;
+  background: #1b2433;
+  transform: rotate(-3deg);
+}
+.wb-logo i {
+  position: absolute;
+  background: #b7d0f7;
+  width: 5px;
+  height: 23px;
+  border-radius: 7px;
+  transform: skewX(-19deg);
+}
+.wb-logo i:first-child { margin-left: -9px; top: 10px; }
+.wb-logo i:last-child { margin-left: 9px; bottom: 10px; }
+[data-bs-theme="dark"] .wb-logo { background: #263041; }
+.wb-topnav {
+  display: flex;
+  height: 100%;
+  gap: 24px;
+  min-width: 0;
+}
+.wb-topnav-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 2px;
+  color: var(--wb-sec);
+  font-size: .91rem;
+  white-space: nowrap;
+  text-decoration: none;
+}
+.wb-topnav-btn:hover { color: var(--wb-text); }
+.wb-topnav-btn.is-active { color: var(--wb-primary); font-weight: 650; }
+.wb-topnav-btn.is-active::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: var(--wb-primary);
+}
+.wb-newcta {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 7px 14px;
+  font-size: .85rem;
+  font-weight: 600;
+  border-radius: 10px;
+  background: var(--wb-primary);
+  color: #fff;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.wb-newcta:hover { color: #fff; filter: brightness(.95); }
+.wb-newcta:focus-visible { outline: 2px solid var(--wb-primary); outline-offset: 2px; }
+.wb-newcta .bi { font-size: 15px; }
+.wb-topuser {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--wb-text);
+  font-size: .88rem;
+  font-weight: 600;
+  white-space: nowrap;
+  text-decoration: none;
+}
+.wb-topuser:hover { color: var(--wb-text); }
+.wb-topuser-name { overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+.wb-topuser .bi { font-size: .8rem; color: var(--wb-sec); }
+.wb-avatar {
+  height: 33px;
+  width: 33px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--bs-secondary-bg);
+  color: var(--wb-text);
+  font-size: .78rem;
+}
+.wb-module-body { min-width: 0; }
+
+/* Мобильная раскладка шапки — как в прототипе: две строки, иконка CTA без текста. */
+@media (max-width: 767.98px) {
+  .wb-topin {
+    height: auto;
+    min-height: 55px;
+    gap: 0;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    padding-top: 10px;
+  }
+  .wb-back { width: 32px; height: 32px; }
+  .wb-brand { font-size: 1.03rem; }
+  .wb-logo { width: 31px; height: 31px; }
+  .wb-logo i { height: 20px; }
+  .wb-logo i:first-child { top: 8px; }
+  .wb-logo i:last-child { bottom: 8px; }
+  .wb-topuser { order: 1; margin-left: 10px; }
+  .wb-topuser-name,
+  .wb-topuser .bi { display: none; }
+  .wb-newcta { order: 1; margin-left: auto; font-size: 0; padding: 8px; min-height: 36px; }
+  .wb-newcta .bi { font-size: 18px; }
+  .wb-topnav { width: 100%; height: 41px; order: 2; gap: 22px; }
+  .wb-topnav-btn { font-size: .85rem; }
+}
+
+
+/* ===== Тема модуля по прототипу: серая страница, белые карточки =====
+   В прототипе body на --page (#f2f4f7), карточки белые с мягкой тенью.
+   Скоуп — body.wb-module, остальное приложение не меняется. */
+body.wb-module {
+  --wb-bg: #f2f4f7;
+  --wb-card: #ffffff;
+  --wb-input: #f4f6f9;
+  --wb-radius: 17px;
+  --wb-radius-sm: 10px;
+  background: var(--wb-bg);
+}
+[data-bs-theme="dark"] body.wb-module {
+  --wb-bg: #0d1117;
+  --wb-card: #161b22;
+  --wb-input: #1c222b;
+}
+body.wb-module .wb-card {
+  box-shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 8px 24px -12px rgba(16, 24, 40, .10);
+}
+
+/* Страница «Мои листы» — порт heading и .sheet-card из прототипа. */
+.wb-list { max-width: 1180px; margin: 0 auto; padding: 6px 0 48px; }
+.wb-form-screen { padding-bottom: 110px; }
+.wb-view-screen { padding-bottom: 64px; }
+.wb-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 25px; }
+.wb-headingline { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.wb-h1 { margin: 0; font-size: clamp(1.86rem, 3.8vw, 2.85rem); line-height: 1.1; letter-spacing: -.055em; font-weight: 720; }
+.wb-tag { display: inline-flex; align-items: center; gap: 6px; border-radius: 8px; padding: 4px 9px; font-size: .79rem; line-height: 1.35; font-weight: 600; white-space: nowrap; background: #e9edf2; color: #59626e; }
+.wb-tag--draft { background: #f2f4f7; color: #5b6571; }
+.wb-tag--done { background: #e6f4ec; color: #1a7f4b; }
+.wb-minor { display: flex; align-items: center; gap: 7px; margin-top: 8px; font-size: .93rem; color: var(--wb-sec); }
+.wb-minor .bi { font-size: 17px; }
+.wb-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; border: 0; padding: 10px 15px; min-height: 42px; border-radius: 10px; background: #e9eef5; color: var(--wb-text); font-size: .875rem; font-weight: 600; line-height: 1.3; text-decoration: none; }
+.wb-btn:hover { background: #dfe7f2; color: var(--wb-text); }
+.wb-btn--primary { background: var(--wb-primary); color: #fff; }
+.wb-btn--primary:hover { background: #2456bd; color: #fff; }
+.wb-btn:focus-visible { outline: 2px solid var(--wb-primary); outline-offset: 2px; }
+.wb-filters-card { margin-bottom: 25px; padding: 14px 16px; border-radius: var(--wb-radius); background: var(--wb-card); box-shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 8px 24px -12px rgba(16, 24, 40, .10); }
+.wb-sheets-groups { display: grid; gap: 8px; }
+.wb-sheet-card { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 13px; background: var(--wb-card); box-shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 10px 26px -20px rgba(16, 24, 40, .22); color: var(--wb-text); text-decoration: none; }
+.wb-sheet-card:hover { background: #f6f8fb; color: var(--wb-text); }
+.wb-sheet-num { flex: none; min-width: 44px; font-weight: 700; font-size: .9rem; color: var(--wb-primary); }
+.wb-sheet-main { flex: 1; min-width: 0; }
+.wb-sheet-main b { display: block; font-weight: 650; font-size: .95rem; }
+.wb-sheet-main small { display: block; margin-top: 2px; font-size: .78rem; color: var(--wb-sec); }
+.wb-sheet-card > .bi-chevron-right { flex: none; color: var(--wb-sec); }
+[data-bs-theme="dark"] .wb-btn { background: #1c2431; }
+[data-bs-theme="dark"] .wb-btn:hover { background: #232d3c; }
+[data-bs-theme="dark"] .wb-tag { background: #1c222b; color: #9aa5b1; }
+[data-bs-theme="dark"] .wb-tag--draft { background: #1c222b; color: #9aa5b1; }
+[data-bs-theme="dark"] .wb-tag--done { background: #132a1c; color: #3fb950; }
+[data-bs-theme="dark"] .wb-sheet-card:hover { background: #1b2331; }
+@media (max-width: 767.98px) {
+  .wb-heading { align-items: flex-end; }
+  .wb-sheet-card { align-items: flex-start; }
+  /* На телефоне заголовок списка и CTA — в столбик: иначе счётчик и кнопка
+     переносятся и «разъезжается» шапка. */
+  .wb-list > .wb-heading { flex-direction: column; align-items: stretch; gap: 14px; }
+  .wb-list > .wb-heading .wb-btn { align-self: flex-start; }
+  .wb-heading .wb-btn { white-space: nowrap; }
+  /* Статус-тег в шапке формы на телефоне не нужен — экономит строку. */
+  .wb-form-screen .wb-tag { display: none; }
+}
+
+/* Экран листа — раскладка прототипа: контент слева, карточка автомобиля справа. */
+.wb-sheet-screen { max-width: 1180px; margin: 0 auto; padding: 6px 0 96px; }
+.wb-layout { display: grid; grid-template-columns: minmax(0, 2.3fr) minmax(265px, 1fr); gap: 19px; align-items: start; }
+.wb-left { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 19px; }
+.wb-right { min-width: 0; display: grid; gap: 19px; }
+.wb-aside { position: sticky; top: 84px; }
+.wb-heading-actions { display: flex; gap: 8px; flex: none; }
+.wb-btn--icon { width: 42px; padding: 0; }
+.wb-btn--icon .bi { font-size: 17px; }
+body.wb-module .form-savebar {
+  bottom: 0;
+  margin-inline: 0;
+  margin-top: 19px;
+  border-radius: var(--wb-radius) var(--wb-radius) 0 0;
+  background: color-mix(in srgb, var(--wb-card) 92%, transparent);
+}
+/* Вариант панели для активной вкладки поездок; остальные вкладки не меняем. */
+body.wb-module .wb-sheet-screen:has(#sec-trips.active) .form-savebar {
+  bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  padding: 12px 16px;
+  border: 1px solid var(--wb-border);
+  border-radius: var(--wb-radius);
+  background: var(--wb-input);
+  box-shadow: 0 -6px 25px color-mix(in srgb, var(--wb-text) 6%, transparent);
+}
+body.wb-module .wb-sheet-screen:has(#sec-trips.active) .form-savebar .btn {
+  min-height: 40px;
+  padding: 9px 14px;
+  border: 0;
+  border-radius: 9px;
+  font-size: .83rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+body.wb-module .wb-sheet-screen:has(#sec-trips.active) .form-savebar .btn-outline-secondary { margin-right: auto; background: transparent; color: var(--wb-sec); }
+body.wb-module .wb-sheet-screen:has(#sec-trips.active) .form-savebar .btn-outline-danger { background: transparent; color: var(--wb-danger); }
+body.wb-module .wb-sheet-screen:has(#sec-trips.active) .form-savebar .btn-success { background: var(--bs-secondary-bg); color: var(--wb-text); }
+body.wb-module .wb-sheet-screen:has(#sec-trips.active) .form-savebar .btn-primary { background: var(--wb-primary); color: #fff; }
+body.wb-module .wb-sheet-screen:has(#sec-trips.active) .form-savebar .btn-outline-secondary:hover { background: var(--bs-secondary-bg); }
+body.wb-module .wb-sheet-screen:has(#sec-trips.active) .form-savebar .btn-outline-danger:hover { background: var(--wb-danger-soft); }
+body.wb-module .wb-sheet-screen:has(#sec-trips.active) .form-savebar .btn:focus-visible { outline: 2px solid var(--wb-primary); outline-offset: 2px; }
+body.wb-module .wb-sheet-screen:has(#sec-trips.active) .form-savebar .btn-success .bi,
+body.wb-module .wb-sheet-screen:has(#sec-trips.active) .form-savebar .btn-outline-danger .bi { display: none; }
+body.wb-module .wb-sheet-screen:has(#sec-trips.active) .form-savebar .d-md-inline { display: inline !important; margin-left: 0 !important; }
+@media (max-width: 991.98px) {
+  .wb-layout { grid-template-columns: minmax(0, 1fr); }
+  .wb-aside { position: static; }
+  .wb-right { order: -1; }
+}
+@media (max-width: 520px) {
+  body.wb-module .wb-sheet-screen:has(#sec-trips.active) .form-savebar { gap: 6px; padding: 9px; }
+  body.wb-module .wb-sheet-screen:has(#sec-trips.active) .form-savebar .btn { padding: 8px 10px; font-size: .75rem; }
+}
+
+/* ===== Тёмная карточка «Сверка пробега» (readout) и табы записей ===== */
+.wb-readout {
+  display: grid;
+  gap: 4px;
+  padding: 25px 29px;
+  border-radius: var(--wb-radius);
+  background: linear-gradient(112deg, #1c2634, #1b2433 70%, #1f2937);
+  color: #fff;
+}
+.wb-readout-head { display: flex; align-items: center; gap: 9px; color: #e6eaf0; }
+.wb-readout-head h2 { margin: 0; font-size: 1rem; font-weight: 550; letter-spacing: -.005em; }
+.wb-readout-head .bi { color: #b7d0f7; font-size: 18px; }
+.wb-readout-big { display: flex; align-items: baseline; gap: 8px; margin: 14px 0 4px; line-height: 1; letter-spacing: -.065em; font-variant-numeric: tabular-nums; font-weight: 650; font-size: clamp(2.4rem, 5vw, 3.7rem); }
+.wb-readout-big .of { color: #c7cfda; font-size: .41em; letter-spacing: -.03em; font-weight: 500; white-space: nowrap; }
+.wb-readout-labels { display: flex; gap: 16px; color: #cbd4de; font-size: .875rem; }
+.wb-readout-labels b { color: #fff; }
+.wb-readout-diff { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; color: #dde2ea; font-size: .86rem; }
+.wb-readout-diff.wb-diff--ok { color: #7ee0a3; }
+.wb-readout-diff.wb-diff--bad { color: #ffb3ad; }
+.wb-readout-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 12px; color: #dde2ea; font-size: .86rem; }
+.wb-readout-line b { color: #fff; }
+.wb-readout-end { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+.wb-readout-label { color: #c7cfda; font-size: .8rem; }
+.wb-readout-input { width: 170px; min-height: 38px; padding: 6px 10px; border: 0; border-radius: 9px; background: rgba(255, 255, 255, .12); color: #fff; font: inherit; font-weight: 600; }
+.wb-readout-input:focus-visible { outline: 2px solid #4d8bf5; outline-offset: 1px; }
+.wb-readout-cta { display: inline-flex; align-items: center; justify-content: center; gap: 6px; margin-top: 12px; min-height: 38px; padding: 8px 14px; border: 0; border-radius: 10px; background: var(--wb-primary); color: #fff; font-size: .85rem; font-weight: 600; }
+.wb-readout-cta:hover { background: #2456bd; color: #fff; }
+.wb-readout-hint { margin-top: 6px; color: #9fb0c4; font-size: .76rem; }
+/* В правой колонке карточка сверки компактнее и не выходит за её ширину. */
+.wb-right .wb-readout { padding: 20px 22px; }
+.wb-right .wb-readout-big { flex-wrap: wrap; font-size: clamp(1.8rem, 2.5vw, 2.4rem); }
+.wb-right .wb-readout-input { width: 100%; max-width: 190px; }
+.wb-entries { padding: 0; }
+.wb-entry-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 14px 18px 0; }
+.wb-entry-tab { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border: 0; border-radius: 9px; background: transparent; color: var(--wb-sec); font-size: .85rem; font-weight: 500; }
+.wb-entry-tab:hover { background: var(--wb-input); color: var(--wb-text); }
+.wb-entry-tab.active { background: #e3ecfb; color: var(--wb-primary); font-weight: 600; }
+[data-bs-theme="dark"] .wb-entry-tab.active { background: #17233b; }
+.wb-entry-count { display: inline-flex; min-width: 20px; justify-content: center; padding: 1px 6px; border-radius: 6px; background: rgba(0, 0, 0, .06); font-size: .74rem; }
+.wb-entry-tab.active .wb-entry-count { background: rgba(47, 111, 235, .12); }
+[data-bs-theme="dark"] .wb-entry-count { background: rgba(255, 255, 255, .08); }
+.wb-entries-body { padding: 16px 18px 18px; }
+
+/* ===== Шапка листа: инлайн-номер и период (как в прототипе) ===== */
+.wb-sheet-form { display: block; }
+.wb-heading-main { min-width: 0; }
+.wb-h1 { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin: 0; }
+.wb-h1-input {
+  width: 3ch;
+  min-width: 2ch;
+  max-width: 9ch;
+  padding: 0 4px;
+  margin: 0 -4px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  line-height: inherit;
+  field-sizing: content;
+}
+.wb-h1-input:hover { background: color-mix(in srgb, var(--wb-text) 5%, transparent); }
+.wb-h1-input:focus-visible { outline: 2px solid var(--wb-primary); outline-offset: 2px; }
+.wb-heading-period { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.wb-heading-period-input {
+  padding: 4px 8px;
+  margin-left: -8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--wb-sec);
+  font-size: .93rem;
+}
+.wb-heading-period-input:hover { background: color-mix(in srgb, var(--wb-text) 5%, transparent); }
+.wb-heading-period-input:focus-visible { outline: 2px solid var(--wb-primary); outline-offset: 2px; }
+.wb-heading-period-fallback { display: flex; align-items: center; gap: 6px; }
+.wb-heading-period-fallback .wb-heading-period-input { margin-left: 0; }
+.wb-heading .wb-hint { margin-top: 6px; }
+.wb-btn--accent { background: var(--wb-primary); color: #fff; }
+.wb-btn--accent:hover { background: #2456bd; color: #fff; }
+
+/* Шкала календарных дней и подписи в readout */
+.wb-timeline { min-width: 0; margin-top: 12px; }
+.wb-timeline-head { color: #cbd4de; font-size: .78rem; }
+.wb-timeline-track { position: relative; min-width: 0; height: 48px; margin-top: 4px; }
+.wb-timeline-track::before { position: absolute; z-index: 1; right: 0; bottom: 13px; left: 0; height: 2px; border-radius: 1px; background: #3a475a; content: ""; pointer-events: none; }
+.wb-timeline-stack { position: absolute; z-index: 2; bottom: 7px; display: flex; flex-direction: column-reverse; align-items: center; gap: 2px; min-width: 14px; padding: 2px 0; transform: translateX(-50%); cursor: pointer; }
+.wb-timeline-stack--first { transform: none; }
+.wb-timeline-stack--last { transform: translateX(-100%); }
+.wb-timeline-stack:focus-visible { border-radius: 5px; outline: 2px solid #4d8bf5; outline-offset: 2px; }
+.wb-timeline-stack--conflict .wb-timeline-dot { box-shadow: 0 0 0 2px rgba(242, 158, 154, .5); }
+.wb-timeline-dot { display: block; flex: none; width: 9px; height: 9px; border: 2px solid #cbd4de; }
+.wb-timeline-dot--auto { border-color: #6fa3f0; border-radius: 50%; background: #6fa3f0; }
+.wb-timeline-dot--manual { border-radius: 2px; background: transparent; }
+.wb-timeline-more { color: #dde2ea; font-size: 8px; line-height: 1; }
+.wb-timeline-range { display: flex; justify-content: space-between; gap: 8px; color: #9fb0c4; font-size: .72rem; }
+.wb-timeline-legend { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; color: #cbd4de; font-size: .7rem; }
+.wb-timeline-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.wb-timeline-legend .wb-timeline-dot { width: 8px; height: 8px; }
+.wb-timeline-info { min-height: 1.4em; margin-top: 7px; color: #9fb0c4; font-size: .72rem; overflow-wrap: anywhere; }
+
+/* Заданные периоды без поездок: полупрозрачная штриховка на фоне шкалы и нижняя граница. */
+.wb-timeline-absence {
+  position: absolute;
+  z-index: 0;
+  top: 0;
+  bottom: 0;
+  min-width: 3px;
+  border-bottom: 2px solid #f29e9a;
+  border-radius: 4px;
+  background: repeating-linear-gradient(135deg, rgba(216, 109, 107, .25) 0 5px, rgba(216, 109, 107, .15) 5px 10px);
+  cursor: pointer;
+}
+.wb-timeline-absence:focus-visible { outline: 2px solid #4d8bf5; outline-offset: 1px; }
+.wb-timeline-absence--clipped { border-right: 1px dashed #f2c9c7; border-left: 1px dashed #f2c9c7; }
+/* Конфликт отмечается пунктирной нижней границей и кольцами у точек: заливка не должна
+   говорить, будто весь объединённый период целиком пересекается с поездками. */
+.wb-timeline-absence--conflict { border-bottom-color: #ffd7a1; border-bottom-style: dashed; }
+.wb-timeline-absence-swatch { display: inline-block; flex: none; width: 15px; height: 9px; border-bottom: 2px solid #f29e9a; border-radius: 2px; background: repeating-linear-gradient(135deg, rgba(216, 109, 107, .25) 0 5px, rgba(216, 109, 107, .15) 5px 10px); }
+.wb-timeline-absences { margin-top: 6px; color: #c7cfda; font-size: .72rem; overflow-wrap: anywhere; }
+.wb-timeline-absences:empty { display: none; }
+.wb-readout-labels { display: flex; justify-content: space-between; gap: 10px; margin-top: 7px; color: #c7cfda; font-size: .78rem; }
+.wb-readout-labels b { color: #fff; }
+.wb-readout-hints { display: grid; gap: 4px; margin-top: 10px; }
+.wb-readout-hints .wb-hint { color: var(--wb-sec); }
+
+/* Поездки по дням: заголовок дня + строки точек */
+.wb-day-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 8px 0; padding: 8px 12px; border-radius: 9px; background: var(--wb-input); color: var(--wb-sec); font-size: .82rem; }
+.wb-day-date { font-weight: 600; }
+.wb-day-sum { font-variant-numeric: tabular-nums; }
+.wb-trip-points { display: flex; flex: 1 1 auto; flex-direction: column; gap: 3px; min-width: 0; }
+.wb-trip-point { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.wb-trip-point .from { overflow: hidden; color: var(--wb-sec); text-overflow: ellipsis; white-space: nowrap; }
+.wb-trip-point b { overflow: hidden; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.wb-trip[open] .wb-trip-point .from,
+.wb-trip[open] .wb-trip-point b { overflow: visible; white-space: normal; overflow-wrap: anywhere; }
+.wb-trip-from .wb-meta-v { overflow-wrap: anywhere; }
+.wb-trip-dot { flex: none; width: 8px; height: 8px; border: 2px solid var(--wb-sec); border-radius: 50%; }
+.wb-trip-dot--to { border-color: var(--wb-text); background: var(--wb-text); }
+
+/* Асида «Мой автомобиль» */
+.wb-aside-kicker { display: flex; align-items: center; gap: 6px; color: var(--wb-sec); font-size: .88rem; font-weight: 570; }
+.wb-aside-model { margin: 8px 0 10px; font-size: 1.35rem; font-weight: 700; letter-spacing: -.035em; line-height: 1.2; }
+.wb-aside-type { margin-left: 8px; color: var(--wb-sec); font-size: .8rem; font-weight: 500; }
+.wb-aside-driver { display: flex; align-items: center; gap: 6px; margin-top: 12px; color: var(--wb-sec); font-size: .86rem; }
+.wb-aside-driver .bi { font-size: 15px; }
+
+/* Карточка «Автоподбор» в асиде */
+.wb-autopick-big { margin: 10px 0 2px; font-size: clamp(1.9rem, 3vw, 2.5rem); font-weight: 650; line-height: 1; letter-spacing: -.05em; font-variant-numeric: tabular-nums; }
+.wb-autopick-desc { color: var(--wb-sec); font-size: .86rem; }
+.wb-autopick-bar { height: 8px; margin-top: 12px; overflow: hidden; border-radius: 4px; background: var(--wb-input); }
+.wb-autopick-bar-fill { display: block; width: 0; max-width: 100%; height: 100%; border-radius: inherit; background: var(--wb-primary); }
+.wb-autopick-cta { width: 100%; margin-top: 14px; }
+.wb-autopick-hint { margin-top: 8px; color: var(--wb-sec); font-size: .76rem; }
+.wb-autopick-selection { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 14px; font-size: .84rem; }
+.wb-autopick-selection a, .wb-autopick-selection button { color: var(--wb-primary); text-decoration: none; white-space: nowrap; }
+.wb-autopick-selected-list { margin-top: 4px; color: var(--wb-sec); font-size: .76rem; overflow-wrap: anywhere; }
+.wb-autopick-selected-list:empty { display: none; }
+.wb-autopick-result { margin-top: 8px; font-size: .8rem; color: var(--wb-sec); }
+.wb-autopick-fallback { margin-top: 14px; padding: 14px; border: 1px solid var(--wb-border); border-radius: 10px; }
+.wb-autopick-fallback-list { display: grid; gap: 6px; margin-top: 8px; max-height: 220px; overflow: auto; }
+
+/* Строки «Моих маршрутов» — как .rrow в прототипе */
+.wb-route-row { display: flex; flex: 1 1 auto; align-items: center; gap: 12px; min-width: 0; padding: 13px 14px; border: 0; border-radius: 10px; background: var(--wb-input); color: var(--wb-text); text-align: left; }
+.wb-route-row:hover { background: var(--bs-secondary-bg); }
+.wb-route-row + .wb-route-row { margin-top: 8px; }
+.wb-route-menu { flex: none; margin-left: auto; }
+.wb-route-icon { flex: none; display: grid; place-items: center; width: 37px; height: 37px; border-radius: 10px; background: var(--bs-secondary-bg); color: var(--wb-primary); }
+.wb-route-icon .bi { font-size: 16px; }
+.wb-route-body { display: grid; flex: 1 1 auto; gap: 2px; min-width: 0; }
+.wb-route-title { font-size: .95rem; font-weight: 650; }
+.wb-route-addr { display: block; margin-top: 2px; overflow: hidden; color: var(--wb-sec); font-size: .78rem; text-overflow: ellipsis; white-space: nowrap; }
+.wb-route-km { font-size: .78rem; color: var(--wb-primary); }
+
+/* Модалка выбора направлений: отдельная прокрутка списка и доступный подвал. */
+#destinationSelectionModal .modal-dialog { max-width: 660px; }
+#destinationSelectionModal .modal-content { max-height: min(790px, calc(100dvh - 40px)); overflow: hidden; }
+body.wb-module #destinationSelectionModal .modal-header { align-items: flex-start; gap: 12px; padding: 22px 24px 10px; }
+#destinationSelectionModal .modal-title { font-size: 1.3rem; font-weight: 650; }
+#destinationSelectionModal .modal-body { display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding: 6px 24px 0; }
+.wb-select-toolbar { flex: none; }
+.wb-select-search-wrap { display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 44px; padding: 0 13px; border: 1px solid var(--wb-border); border-radius: 10px; background: var(--wb-input); color: var(--wb-sec); }
+.wb-select-search-wrap:focus-within { outline: 2px solid var(--wb-primary); outline-offset: 1px; }
+.wb-select-search { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--wb-text); font-size: .875rem; }
+.wb-select-filters { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 14px; }
+.wb-select-filter { padding: 7px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--wb-sec); font-size: .75rem; }
+.wb-select-filter.active { background: color-mix(in srgb, var(--wb-primary) 12%, var(--wb-card)); color: var(--wb-primary); font-weight: 650; }
+.wb-select-filter span { margin-left: 4px; font-size: .7rem; }
+.wb-select-filter:focus-visible { outline: 2px solid var(--wb-primary); outline-offset: 2px; }
+.wb-select-actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; margin-top: 12px; }
+.wb-select-actions > div { display: flex; flex-wrap: wrap; gap: 14px; }
+.wb-select-actions button { text-decoration: none; }
+.wb-select-result-count, .wb-select-counts { color: var(--wb-sec); font-size: .78rem; }
+.wb-select-counts strong { color: var(--wb-text); }
+.wb-select-help { flex: none; margin: 8px 0 10px; color: var(--wb-sec); font-size: .75rem; }
+.wb-select-list { display: grid; flex: 1 1 auto; align-content: start; gap: 6px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 16px; }
+.wb-select-row { display: flex; align-items: center; gap: 12px; min-height: 65px; padding: 10px 12px; border-radius: 10px; background: var(--wb-input); cursor: pointer; }
+.wb-select-row:hover { background: var(--bs-secondary-bg); }
+.wb-select-row[hidden], .wb-select-list .wb-empty[hidden], .wb-select-actions button[hidden] { display: none; }
+.wb-select-row input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--wb-primary); cursor: pointer; }
+.wb-select-body { display: grid; flex: 1 1 auto; gap: 2px; min-width: 0; }
+.wb-select-body strong, .wb-select-body small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-select-body strong { font-size: .82rem; }
+.wb-select-body small { color: var(--wb-sec); font-size: .75rem; }
+.wb-select-km { flex: none; color: var(--wb-sec); font-size: .75rem; white-space: nowrap; }
+#destinationSelectionModal .wb-select-footer { display: flex; justify-content: space-between; gap: 12px; padding: 15px 24px 20px; }
+.wb-select-buttons { display: flex; gap: 8px; }
+@media (max-width: 520px) {
+  #destinationSelectionModal .modal-dialog { margin: 10px; }
+  #destinationSelectionModal .modal-content { max-height: calc(100dvh - 20px); }
+  body.wb-module #destinationSelectionModal .modal-header { padding: 18px 16px 8px; }
+  #destinationSelectionModal .modal-body { padding-inline: 16px; }
+  #destinationSelectionModal .wb-select-footer { flex-wrap: wrap; padding: 12px 16px 16px; }
+  .wb-select-buttons { flex: 1 1 auto; justify-content: flex-end; }
+}
+
+/* Точки-модалки модуля: без линии под шапкой (как в прототипе) */
+body.wb-module .wb-modal .modal-header { border-bottom: 0; }
+body.wb-module .wb-modal .modal-header { padding-bottom: .25rem; }
+
+.wb-trip-footer { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--wb-border); }

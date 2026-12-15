@@ -1,9 +1,8 @@
-<section id="sec-refuel" class="wb-card fsec" data-form-scrollspy-target="section">
-    <div class="wb-sec-head">
-        <span class="wb-sec-tile"><i class="bi bi-fuel-pump"></i></span>
-        <h2 class="wb-sec-title">Заправки</h2>
-        {% if not locked %}<button type="button" class="wb-add" data-action="click->waybill-form#add" data-waybill-form-kind-param="refueling"><i class="bi bi-plus-lg"></i> Добавить заправку</button>{% endif %}
-    </div>
+<div class="wb-sec-head">
+    <span class="wb-sec-tile"><i class="bi bi-fuel-pump"></i></span>
+    <h2 class="wb-sec-title">Заправки</h2>
+    {% if not locked %}<button type="button" class="wb-add" data-action="click->waybill-form#add" data-waybill-form-kind-param="refueling" data-waybill-form-js-control hidden><i class="bi bi-plus-lg"></i> Добавить заправку</button>{% endif %}
+</div>
     <div class="wb-summary mb-2">
         <div class="wb-summary-item">
             <span class="wb-summary-k">Начальный остаток</span>
@@ -24,7 +23,7 @@
     {% endif %}
     <div id="refueling-rows" data-waybill-form-target="refuelingRows">
         {% for refueling in input.refuelings %}
-            {% include 'cabinet/waybill/sheet/_refueling_row.html.twig' with {refueling: refueling, index: loop.index0, number: loop.index} %}
+            {% include 'cabinet/waybill/sheet/_refueling_row.html.twig' with {refueling: refueling, index: loop.index0, number: loop.index, isNew: refueling.date is empty} %}
         {% endfor %}
     </div>
     <div class="wb-empty" data-waybill-form-target="refuelingEmpty" {% if input.refuelings is not empty %}hidden{% endif %}>
@@ -37,4 +36,3 @@
         <div class="wb-hint">Показания автомобиля изменились. Обновите их и проверьте введённые данные.</div>
         <button type="submit" name="action" value="refresh_readings" class="btn btn-outline-secondary btn-sm mt-2">Обновить начальные показания</button>
     {% endif %}
-</section>

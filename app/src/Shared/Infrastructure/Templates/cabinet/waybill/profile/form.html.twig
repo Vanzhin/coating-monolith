@@ -1,18 +1,48 @@
-{% extends '/cabinet/index.html.twig' %}
+{% extends '/cabinet/waybill/base.html.twig' %}
 
 {% block title %}{{ parent() }} | Карточка водителя{% endblock %}
 
 {% block content %}
-    {% embed 'components/form_page.html.twig' with {
-        title: profile.id ? 'Редактирование карточки водителя' : 'Новая карточка водителя',
-        back_url: path('app_cabinet_waybills_profile'),
-        save_form_id: 'driver-profile-form',
-        anchors: [{id: 'driver-details', label: 'Водитель'}, {id: 'driver-route', label: 'Базовая точка'}, {id: 'driver-destinations', label: 'Направления'}],
-    } %}
-        {% block sections %}
-            <form id="driver-profile-form" method="post" class="w-100 wb-profile-form" novalidate>
+    <div class="wb-list wb-form-screen">
+        <div class="wb-heading">
+            <div>
+                <div class="wb-headingline">
+                    <h1 class="wb-h1">{{ profile.id ? 'Карточка водителя' : 'Новая карточка водителя' }}</h1>
+                    {% if profile.id %}<span class="wb-tag">Сохранена</span>{% endif %}
+                </div>
+                <p class="wb-minor"><i class="bi bi-person-vcard" aria-hidden="true"></i>Данные водителя, базовая точка и направления</p>
+            </div>
+        </div>
+            <form id="driver-profile-form" method="post" class="wb-sheet-form" novalidate>
                 <input type="hidden" name="_token" value="{{ csrf_token('waybills_driver_profile') }}">
-                {% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
+                <input type="hidden" name="snapshotSignature" value="{{ snapshotSignature|default('') }}">
+                {% if error %}<div class="form-alert alert alert-danger" role="alert"><i class="bi bi-exclamation-octagon" aria-hidden="true"></i><div><div class="form-alert-title">Проверьте данные</div><div>{{ error }}</div></div></div>{% endif %}
+                {% if canReviewConflict %}
+                    <div class="alert alert-warning" role="status">
+                        Введённые данные сохранены в форме. Перед повторным сохранением проверьте актуальные маршруты.
+                        <button type="submit" name="action" value="review_conflict" class="btn btn-sm btn-outline-secondary" formnovalidate>Показать актуальные маршруты</button>
+                    </div>
+                {% endif %}
+                {% if review %}
+                    <div class="wb-card mb-3">
+                        <h2 class="wb-sec-title">Актуальные маршруты</h2>
+                        <p class="wb-hint">Проверьте базу и направления. Подтверждение сохранит ваши поля формы поверх показанных данных, включая состав направлений и расстояния.</p>
+                        <div class="wb-meta-k">Базовая точка</div>
+                        <div class="wb-meta-v">{{ review.settings.base.title }}</div>
+                        {% for destination in review.settings.destinations %}
+                            <div class="wb-dir"><div class="wb-dir-info"><div class="wb-dir-addr">{{ destination.location.title }}</div></div><div class="wb-dir-dist">{{ destination.distance }} км</div></div>
+                        {% else %}
+                            <div class="text-body-secondary">Направления не добавлены</div>
+                        {% endfor %}
+                        {% if review.additionalLocations is not empty %}
+                            <div class="wb-meta-k mt-2">Выбранные в форме точки</div>
+                            {% for location in review.additionalLocations %}<div class="wb-meta-v">{{ location.title }}</div>{% endfor %}
+                        {% endif %}
+                        <input type="hidden" name="reviewSignature" value="{{ review.signature }}">
+                        {% for proof in review.proofs %}<input type="hidden" name="reviewLocationProofs[]" value="{{ proof }}">{% endfor %}
+                        <button type="submit" name="action" value="confirm_conflict" class="btn btn-warning mt-2">Подтвердить и сохранить мои данные</button>
+                    </div>
+                {% endif %}
                 <section id="driver-details" class="wb-card fsec" data-form-scrollspy-target="section">
                     <div class="wb-sec-head">
                         <span class="wb-sec-tile"><i class="bi bi-person-vcard" aria-hidden="true"></i></span>
@@ -64,7 +94,7 @@
                         <span class="wb-sec-tile"><i class="bi bi-geo-alt" aria-hidden="true"></i></span>
                         <h2 class="wb-sec-title">Базовая точка</h2>
                     </div>
-                    <div class="row g-2">{% include 'cabinet/waybill/location/_fields.html.twig' with {name: 'base', location: data.base, key: 'driver-base', settlementTypes: settlementTypes, styled: true} %}</div>
+                    <div class="row g-2">{% include 'cabinet/waybill/location/_fields.html.twig' with {name: 'base', location: data.base, key: 'driver-base', settlementTypes: settlementTypes, styled: true, proofName: 'base[locationProof]', proofValue: data.base.locationProof|default('')} %}</div>
                 </section>
                 <section id="driver-destinations" class="wb-card fsec" data-form-scrollspy-target="section">
                     <div class="wb-sec-head">
@@ -79,7 +109,7 @@
                                 <span class="wb-subcard-title">Направление {{ loop.index }}</span>
                                 <button class="btn btn-sm btn-link text-danger p-1 ms-auto" type="submit" name="action" value="remove:{{ key }}" formnovalidate aria-label="Удалить направление" title="Удалить направление"><i class="bi bi-trash" aria-hidden="true"></i></button>
                             </div>
-                            <div class="row g-2">{% include 'cabinet/waybill/location/_fields.html.twig' with {name: 'destinations[' ~ key ~ '][location]', location: destination.location, key: 'destination-' ~ key, settlementTypes: settlementTypes, styled: true} %}</div>
+                            <div class="row g-2">{% include 'cabinet/waybill/location/_fields.html.twig' with {name: 'destinations[' ~ key ~ '][location]', location: destination.location, key: 'destination-' ~ key, settlementTypes: settlementTypes, styled: true, proofName: 'destinations[' ~ key ~ '][location][locationProof]', proofValue: destination.location.locationProof|default('')} %}</div>
                             <div class="row g-2 mt-1">
                                 <div class="col-12 col-md-4">
                                     <div class="wb-field"><div class="wb-field-body">
@@ -99,6 +129,9 @@
                 </section>
             </form>
             {% include 'cabinet/waybill/location/_create_modal.html.twig' with {settlementTypes: settlementTypes} %}
-        {% endblock %}
-    {% endembed %}
+        <div class="form-savebar">
+            <a href="{{ path('app_cabinet_waybills_profile') }}" class="btn btn-outline-secondary">Отмена</a>
+            <button type="submit" form="driver-profile-form" class="btn btn-primary">Сохранить</button>
+        </div>
+    </div>
 {% endblock %}

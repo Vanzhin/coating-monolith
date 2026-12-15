@@ -1,64 +1,70 @@
-{% extends '/cabinet/index.html.twig' %}
+{% extends '/cabinet/waybill/base.html.twig' %}
 {% block title %}{{ parent() }} | {{ formTitle }}{% endblock %}
 {% block content %}
-    {% set anchors = [{id: 'sec-period', label: 'Период'}, {id: 'sec-refuel', label: 'Заправки'}, {id: 'sec-absences', label: 'Без поездок'}, {id: 'sec-trips', label: 'Поездки'}] %}
-    {% embed 'components/form_page.html.twig' with {title: formTitle, back_url: backUrl, save_form_id: 'waybill-form', save_label: 'Сохранить', anchors: anchors, save_enabled: not locked} %}
-        {% block appbar_save %}{% endblock %}
-        {% block appbar_extra %}
-            {% if not creating %}
-                <a href="{{ path('app_cabinet_waybill_sheet_download', {id: waybill.getId()}) }}" class="btn btn-outline-secondary btn-sm" title="Скачать XLSX"><i class="bi bi-file-earmark-spreadsheet"></i><span class="d-none d-md-inline ms-1">Скачать XLSX</span></a>
+    {% set months = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'] %}
+    {% set totalRoutes = routeDestinations|length %}
+    {% set selectedRoutes = totalRoutes %}
+    {% if selectedDestinationIndexes is not null %}
+        {% set selectedRoutes = selectedDestinationIndexes|filter(i => i < totalRoutes)|length %}
+    {% endif %}
+    {% set mileage = waybill_mileage(input) %}
+    {% set dayTotals = mileage.dayTotals %}
+    {% set fallbackMode = destinationSelectionMode == 'include' and selectedRoutes == 0 ? 'none' : destinationSelectionMode %}
+    {% set routeIndexByLocationId = {} %}
+    {% for destination in routeDestinations %}
+        {% if destination.location.id %}
+            {% set routeIndexByLocationId = routeIndexByLocationId|merge({(destination.location.id): loop.index0}) %}
+        {% endif %}
+    {% endfor %}
+    {% set selectedRouteNames = [] %}
+    {% for destination in routeDestinations %}
+        {% if selectedDestinationIndexes is null or loop.index0 in selectedDestinationIndexes %}
+            {% set selectedRouteNames = selectedRouteNames|merge([destination.enterprise ?: (destination.location.city ? destination.location.city.name : destination.location.street)]) %}
+        {% endif %}
+    {% endfor %}
+    <div class="wb-sheet-screen" data-controller="route-destination-modal sheet-tabs location-edit{% if not locked %} destination-selection{% endif %}" data-action="shown.bs.tab->sheet-tabs#remember waybill:destinations-updated->destination-selection#refresh" data-destination-current-signature="{{ currentDestinationSnapshotSignature }}"{% if canEditRoutes and not locked %} data-destinations-url="{{ path('app_cabinet_waybills_profile_destination_list') }}"{% endif %} data-route-location-ids="{{ routeIndexByLocationId|keys|join(',')|e('html_attr') }}" data-location-permissions="{{ locationPermissions|default({})|json_encode|e('html_attr') }}">
+        {# Вся шапка и раскладка — внутри формы: номер и период редактируются инлайн,
+           как в прототипе, но остаются полями этой же формы. #}
+        <form id="waybill-form" method="post" {% if not creating %}action="{{ path('app_cabinet_waybill_sheet_edit', {id: waybill.getId()}) }}"{% endif %} class="wb-sheet-form" novalidate data-controller="waybill-form" data-action="input->waybill-form#refreshDateBounds change->waybill-form#refreshDateBounds waybill:absences-changed->waybill-form#renderTimeline" data-waybill-form-start-value="{{ input.initialOdometer }}" data-waybill-form-initial-location-value="{{ input.initialLocation|merge({locationProof: locationProofs[input.initialLocation.id|default('')]|default('')})|json_encode|e('html_attr') }}" data-waybill-form-predecessor-date-value="{{ input.predecessorDate }}">
+        <fieldset class="wb-form-fields" {% if locked %}disabled{% endif %}>
+            <input type="hidden" name="_token" value="{{ csrf_token(tokenId) }}">
+            {% if creating %}
+                <input type="hidden" name="initialOdometer" value="{{ input.initialOdometer }}">
+                <input type="hidden" name="initialFuel" value="{{ input.initialFuel }}">
+            {% else %}
+                <input type="hidden" name="version" value="{{ input.version }}">
             {% endif %}
-        {% endblock %}
-        {% block savebar_extra %}
-            {% if not creating and not locked %}
-                <button type="button" class="btn btn-success" data-bs-toggle="modal" data-bs-target="#approveWaybillModal" title="Утвердить"><i class="bi bi-check2"></i><span class="d-none d-md-inline ms-1">Утвердить</span></button>
-                <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#deleteWaybillModal" title="Удалить"><i class="bi bi-trash3"></i><span class="d-none d-md-inline ms-1">Удалить</span></button>
-            {% endif %}
-        {% endblock %}
-        {% block sections %}
-            <form id="waybill-form" method="post" {% if not creating %}action="{{ path('app_cabinet_waybill_sheet_edit', {id: waybill.getId()}) }}"{% endif %} class="w-100 wb-page" novalidate data-controller="waybill-form" data-action="input->waybill-form#refreshDateBounds change->waybill-form#refreshDateBounds" data-waybill-form-start-value="{{ input.initialOdometer }}" data-waybill-form-initial-location-value="{{ input.initialLocation|json_encode }}" data-waybill-form-predecessor-date-value="{{ input.predecessorDate }}">
-                <fieldset class="wb-form-fields" {% if locked %}disabled{% endif %}>
-                <input type="hidden" name="_token" value="{{ csrf_token(tokenId) }}">
-                {% if creating %}
-                    <input type="hidden" name="initialOdometer" value="{{ input.initialOdometer }}">
-                    <input type="hidden" name="initialFuel" value="{{ input.initialFuel }}">
-                {% else %}
-                    <input type="hidden" name="version" value="{{ input.version }}">
-                {% endif %}
-                {% if error %}<div class="form-alert" role="alert"><i class="bi bi-exclamation-octagon"></i><div><div class="form-alert-title">Проверьте данные</div><div>{{ error }}</div></div></div>{% endif %}
-                <div class="wb-meta mb-3">
-                    <div class="wb-meta-item">
-                        <i class="bi bi-person wb-meta-ic" aria-hidden="true"></i>
-                        <div><div class="wb-meta-k">ВОДИТЕЛЬ</div><div class="wb-meta-v">{{ input.driverName }}</div></div>
+            <input type="hidden" name="destinationSelectionSubmitted" value="1">
+            <input type="hidden" name="destinationSelectionFormat" value="fallback" data-destination-selection-target="format">
+            <input type="hidden" name="destinationSelectionMode" value="{{ destinationSelectionMode }}" data-destination-selection-target="compact" disabled>
+            <input type="hidden" name="destinationSelection" value="{{ destinationSelection }}" data-destination-selection-target="compact" disabled>
+            <input type="hidden" name="destinationSnapshotSignature" value="{{ destinationSnapshotSignature }}" data-destination-selection-target="compact" disabled>
+            <input type="hidden" name="fillReceipt" value="{{ fillReceipt }}">
+            <input type="hidden" name="locationsReceipt" value="{{ locationsReceipt|default('') }}" data-role="locations-receipt">
+            <input type="hidden" name="waybillFormStart" value="1">
+
+            <div class="wb-heading">
+                <div class="wb-heading-main">
+                    <div class="wb-headingline">
+                        <h1 class="wb-h1">Путевой лист № <input id="number" name="number" class="wb-h1-input" type="text" inputmode="numeric" value="{{ input.number }}" aria-label="Номер путевого листа"{% if creating %} aria-describedby="number-hint"{% endif %}></h1>
+                        <span class="wb-tag {{ locked ? 'wb-tag--done' : 'wb-tag--draft' }}">{{ locked ? 'Утверждён' : 'Черновик' }}</span>
                     </div>
-                    <div class="wb-meta-item">
-                        <i class="bi bi-car-front wb-meta-ic" aria-hidden="true"></i>
-                        <div>
-                            <div class="wb-meta-k">АВТОМОБИЛЬ</div>
-                            <div class="wb-meta-v mb-1">{{ input.vehicleModel }}{% if input.vehicleType %} · {{ input.vehicleType }}{% endif %}</div>
-                            {% include 'cabinet/waybill/_plate.html.twig' with {number: input.vehicleRegistrationNumber} only %}
+                    <div id="sec-period" class="wb-heading-period" data-form-scrollspy-target="section" data-controller="date-range">
+                        <div data-date-range-target="enhanced" hidden>
+                            <label class="visually-hidden" for="period-range">Даты путевого листа</label>
+                            <input id="period-range" class="wb-heading-period-input" type="text" readonly placeholder="Выберите период" data-date-range-target="display" data-action="click->date-range#toggle keydown->date-range#onDisplayKeydown" aria-haspopup="dialog" aria-expanded="false" aria-controls="period-range-calendar" aria-describedby="period-range-hint" aria-label="Период путевого листа">
                         </div>
-                    </div>
-                    {% if locked %}
-                        <div class="wb-meta-item">
-                            <i class="bi bi-shield-check wb-meta-ic" aria-hidden="true"></i>
-                            <div><div class="wb-meta-k">СТАТУС</div><div class="wb-meta-v">Утверждён · только чтение</div></div>
+                        <div class="wb-heading-period-fallback" data-date-range-target="fallback">
+                            <label class="visually-hidden" for="from">Начало</label>
+                            <input id="from" name="from" class="wb-heading-period-input" type="date" value="{{ input.from }}" data-date-range-target="from" aria-label="Начало периода" aria-describedby="period-range-hint">
+                            <span aria-hidden="true">—</span>
+                            <label class="visually-hidden" for="to">Окончание</label>
+                            <input id="to" name="to" class="wb-heading-period-input" type="date" value="{{ input.to }}" data-date-range-target="to" aria-label="Окончание периода" aria-describedby="period-range-hint">
                         </div>
-                    {% endif %}
-                </div>
-                <section id="sec-period" class="wb-card fsec" data-form-scrollspy-target="section" data-controller="date-range">
-                    <div class="wb-sec-head">
-                        <span class="wb-sec-tile"><i class="bi bi-calendar3"></i></span>
-                        <h2 class="wb-sec-title">Период</h2>
-                    </div>
-                    <div class="wb-field mb-3">
-                        <div class="wb-field-body">
-                            <label class="wb-field-label" for="number">Номер путевого листа</label>
-                            <input id="number" name="number" class="wb-field-control" type="text" inputmode="numeric" value="{{ input.number }}"{% if creating %} aria-describedby="number-hint"{% endif %}>
-                        </div>
+                        <div id="period-range-calendar" class="date-range-popover" role="dialog" aria-label="Выбор дат путевого листа" data-date-range-target="popup" hidden><div data-date-range-target="calendar"></div></div>
                     </div>
                     {% if creating %}
-                        <div id="number-hint" class="wb-hint mb-3">
+                        <div id="number-hint" class="wb-hint">
                             {% if input.numberSequenceExhausted %}
                                 Автоматическая нумерация исчерпана. Укажите номер вручную.
                             {% elseif input.suggestedNumber is not null %}
@@ -68,75 +74,173 @@
                             {% endif %}
                         </div>
                     {% endif %}
-                    <div data-date-range-target="enhanced" hidden>
-                        <div class="wb-field date-range-field">
-                            <div class="wb-field-body">
-                                <label class="wb-field-label" for="period-range">Даты путевого листа</label>
-                                <input id="period-range" class="wb-field-control" type="text" placeholder="ДД.ММ.ГГГГ — ДД.ММ.ГГГГ" autocomplete="off" readonly data-date-range-target="display" data-action="click->date-range#toggle keydown->date-range#onDisplayKeydown" aria-haspopup="dialog" aria-expanded="false" aria-controls="period-range-calendar" aria-describedby="period-range-hint">
-                            </div>
-                            <i class="bi bi-calendar3 wb-field-ic" aria-hidden="true"></i>
-                        </div>
-                    </div>
-                    <div data-date-range-target="fallback">
-                        <div class="row g-2">
-                            <div class="col-6"><div class="wb-field"><div class="wb-field-body"><label class="wb-field-label" for="from">Начало</label><input id="from" name="from" class="wb-field-control" type="date" value="{{ input.from }}" data-date-range-target="from" aria-describedby="period-range-hint"></div></div></div>
-                            <div class="col-6"><div class="wb-field"><div class="wb-field-body"><label class="wb-field-label" for="to">Окончание</label><input id="to" name="to" class="wb-field-control" type="date" value="{{ input.to }}" data-date-range-target="to" aria-describedby="period-range-hint"></div></div></div>
-                        </div>
-                    </div>
                     <div id="period-range-hint" class="wb-hint">Конечная дата входит в период целиком.</div>
-                    <div id="period-range-calendar" class="date-range-popover" role="dialog" aria-label="Выбор дат путевого листа" data-date-range-target="popup" hidden><div data-date-range-target="calendar"></div></div>
-                </section>
-                {% include 'cabinet/waybill/sheet/_fuel_section.html.twig' %}
-                <section id="sec-absences" class="wb-card fsec" data-form-scrollspy-target="section">
-                    <div class="wb-sec-head">
-                        <span class="wb-sec-tile"><i class="bi bi-calendar-x"></i></span>
-                        <h2 class="wb-sec-title">Периоды без поездок</h2>
-                        {% if not locked %}<button type="button" class="wb-add" data-action="click->waybill-form#add" data-waybill-form-kind-param="absence"><i class="bi bi-plus-lg"></i> Добавить период</button>{% endif %}
-                    </div>
-                    <div id="absence-rows" data-waybill-form-target="absenceRows">
-                        {% for absence in input.absences %}
-                            {% include 'cabinet/waybill/sheet/_absence_row.html.twig' with {absence: absence, index: loop.index0, number: loop.index} %}
-                        {% endfor %}
-                    </div>
-                    <div class="wb-empty" data-waybill-form-target="absenceEmpty" {% if input.absences is not empty %}hidden{% endif %}>
-                        <div class="wb-empty-title">Нет периодов без поездок</div>
-                        <div class="wb-empty-text">Поездки и заправки можно ставить на любые дни периода</div>
-                    </div>
-                    <template data-waybill-form-target="absenceTemplate">{% include 'cabinet/waybill/sheet/_absence_row.html.twig' with {absence: {from: '', to: ''}, index: '__i__', number: 1} %}</template>
-                </section>
-                <section id="sec-trips" class="wb-card fsec" data-form-scrollspy-target="section">
-                    <div class="wb-sec-head">
-                        <span class="wb-sec-tile"><i class="bi bi-signpost-split"></i></span>
-                        <h2 class="wb-sec-title">Поездки</h2>
-                        <span class="wb-sec-count" data-waybill-form-target="tripCount">{{ input.trips|length }}</span>
-                        {% if not locked %}<button type="button" class="wb-add" data-action="click->waybill-form#add" data-waybill-form-kind-param="trip"><i class="bi bi-plus-lg"></i> Добавить поездку</button>{% endif %}
-                    </div>
-                    <div class="wb-trips-grid">
-                        {% include 'cabinet/waybill/sheet/_odometer_fields.html.twig' %}
-                        <div id="trip-journal">
-                            <div id="trip-rows" data-waybill-form-target="tripRows">
-                                {% set departure = input.initialLocation %}
-                                {% for trip in input.trips %}
-                                    {% include 'cabinet/waybill/sheet/_trip_row.html.twig' with {trip: trip, departure: departure, index: loop.index0, number: loop.index, insertable: not loop.last} %}
-                                    {% set departure = trip %}
-                                {% endfor %}
-                            </div>
-                            <div class="wb-empty mt-2" data-waybill-form-target="tripEmpty" {% if input.trips is not empty %}hidden{% endif %}>
-                                <div class="wb-empty-title">Нет добавленных поездок</div>
-                                <div class="wb-empty-text">Добавьте поездку вручную или заполните маршрут автоматически</div>
-                            </div>
-                            {% if not locked %}<button type="button" class="wb-add mt-2" data-action="click->waybill-form#add" data-waybill-form-kind-param="trip"><i class="bi bi-plus-lg"></i> Добавить поездку</button>{% endif %}
-                            <template data-waybill-form-target="tripTemplate">{% include 'cabinet/waybill/sheet/_trip_row.html.twig' with {trip: input.blankTrip, departure: {country: '', city: '', street: '', house: '', enterprise: ''}, index: '__i__', number: 1, insertable: false} %}</template>
-                            <div class="wb-hint">При создании точки страна по умолчанию — «Россия». Следующая поездка копирует предыдущую в обратном направлении с той же датой и расстоянием. Между существующими поездками можно вставить новую.</div>
+                </div>
+                <div class="wb-heading-actions">
+                    {% if not creating %}
+                        <a href="{{ path('app_cabinet_waybill_sheet_download', {id: waybill.getId()}) }}" class="wb-btn wb-btn--icon wb-btn--accent" title="Скачать XLSX" aria-label="Скачать XLSX">
+                            <i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i>
+                        </a>
+                    {% endif %}
+                </div>
+            </div>
+
+            {% if error %}<div class="form-alert" role="alert"><i class="bi bi-exclamation-octagon"></i><div><div class="form-alert-title">Проверьте данные</div><div>{{ error }}</div></div></div>{% endif %}
+            </fieldset>
+
+            <div class="wb-layout">
+                <div class="wb-left">
+                    {# Карточка записей с табами — как в прототипе. #}
+                    <div class="wb-card wb-entries">
+                        {# Вкладки вне disabled-fieldset: на утверждённом листе остаются доступными для просмотра разделов. #}
+                        <div class="wb-entry-tabs" role="tablist" aria-label="Записи путевого листа">
+                            <button type="button" class="wb-entry-tab active" data-bs-toggle="tab" data-bs-target="#sec-trips" role="tab" aria-selected="true">
+                                <i class="bi bi-signpost-split" aria-hidden="true"></i> Поездки <span class="wb-entry-count" data-waybill-form-target="tripCount">{{ input.trips|length }}</span>
+                            </button>
+                            <button type="button" class="wb-entry-tab" data-bs-toggle="tab" data-bs-target="#sec-refuel" role="tab" aria-selected="false">
+                                <i class="bi bi-fuel-pump" aria-hidden="true"></i> Заправки <span class="wb-entry-count" data-waybill-form-target="refuelingCount">{{ input.refuelings|length }}</span>
+                            </button>
+                            <button type="button" class="wb-entry-tab" data-bs-toggle="tab" data-bs-target="#sec-absences" role="tab" aria-selected="false">
+                                <i class="bi bi-calendar-x" aria-hidden="true"></i> Без поездок <span class="wb-entry-count" data-waybill-form-target="absenceCount">{{ input.absences|length }}</span>
+                            </button>
+                            <button type="button" class="wb-entry-tab" data-bs-toggle="tab" data-bs-target="#sec-routes" role="tab" aria-selected="false">
+                                <i class="bi bi-geo-alt" aria-hidden="true"></i> Мои маршруты <span class="wb-entry-count" data-route-destination-modal-target="count">{{ routeDestinations|length }}</span>
+                            </button>
                         </div>
+                        <fieldset class="wb-form-fields" {% if locked %}disabled{% endif %}>
+                        <div class="tab-content wb-entries-body">
+                            <div id="sec-trips" class="tab-pane fade show active" data-form-scrollspy-target="section" role="tabpanel">
+                                <div class="wb-sec-head">
+                                    <h2 class="wb-sec-title">Поездки за период</h2>
+                                    {% if not locked %}<button type="button" class="wb-add" data-action="click->waybill-form#add" data-waybill-form-kind-param="trip" data-waybill-form-js-control hidden><i class="bi bi-plus-lg"></i> Добавить поездку</button>{% endif %}
+                                </div>
+                                <div id="trip-journal">
+                                    <div id="trip-rows" data-waybill-form-target="tripRows">
+                                        {% set departure = input.initialLocation %}
+                                        {% set currentDay = null %}
+                                        {% for trip in input.trips %}
+                                            {% set tripDay = trip.date is not empty ? trip.date|slice(0, 10) : '' %}
+                                            {% if tripDay != currentDay %}
+                                                <div class="wb-day-head" data-day="{{ tripDay }}">
+                                                    {% set monthNumber = tripDay|slice(5, 2) %}
+                                                    <span class="wb-day-date">{% if tripDay is not empty and tripDay matches '/^\\d{4}-\\d{2}-\\d{2}$/' and monthNumber >= '01' and monthNumber <= '12' %}{{ tripDay|slice(8, 2)|number_format(0, '', '') }} {{ months[monthNumber - 1] }}{% elseif tripDay is not empty %}Некорректная дата: {{ tripDay }}{% else %}Без даты{% endif %}</span>
+                                                    <span class="wb-day-sum">{{ dayTotals[tripDay]|default('0 км') }}</span>
+                                                </div>
+                                                {% set currentDay = tripDay %}
+                                            {% endif %}
+                                            {% include 'cabinet/waybill/sheet/_trip_row.html.twig' with {trip: trip, departure: departure, index: loop.index0, number: loop.index, insertable: not loop.last, routeIndexByLocationId: routeIndexByLocationId, canEditRoutes: canEditRoutes|default(false), destinationSnapshotSignature: destinationSnapshotSignature, locationProofs: locationProofs|default({}), locationPermissions: locationPermissions|default({})} %}
+                                            {% set departure = trip %}
+                                        {% endfor %}
+                                    </div>
+                                    <div class="wb-empty mt-2" data-waybill-form-target="tripEmpty" {% if input.trips is not empty %}hidden{% endif %}>
+                                        <div class="wb-empty-title">Нет добавленных поездок</div>
+                                        <div class="wb-empty-text">Добавьте поездку вручную или заполните маршрут автоматически</div>
+                                    </div>
+                                    {% if not locked %}<button type="button" class="wb-add mt-2" data-action="click->waybill-form#add" data-waybill-form-kind-param="trip" data-waybill-form-js-control hidden><i class="bi bi-plus-lg"></i> Добавить поездку</button>{% endif %}
+                                    <template data-waybill-form-target="tripTemplate">{% include 'cabinet/waybill/sheet/_trip_row.html.twig' with {trip: input.blankTrip, departure: {country: '', city: '', street: '', house: '', enterprise: ''}, index: '__i__', number: 1, insertable: false, routeIndexByLocationId: routeIndexByLocationId, canEditRoutes: canEditRoutes|default(false), destinationSnapshotSignature: destinationSnapshotSignature, locationProofs: locationProofs|default({}), locationPermissions: locationPermissions|default({})} %}</template>
+                                    <template data-waybill-form-target="tripDayTemplate"><div class="wb-day-head" data-day=""><span class="wb-day-date"></span><span class="wb-day-sum"></span></div></template>
+                                    <div class="wb-hint">При создании точки страна по умолчанию — «Россия». Следующая поездка копирует предыдущую в обратном направлении с той же датой и расстоянием. Между существующими поездками можно вставить новую.</div>
+                                </div>
+                            </div>
+                            <div id="sec-refuel" class="tab-pane fade" data-form-scrollspy-target="section" role="tabpanel">
+                                {% include 'cabinet/waybill/sheet/_fuel_section.html.twig' %}
+                            </div>
+                            <div id="sec-absences" class="tab-pane fade" data-form-scrollspy-target="section" role="tabpanel">
+                                <div class="wb-sec-head">
+                                    <h2 class="wb-sec-title">Дни без поездок</h2>
+                                </div>
+                                <div data-controller="waybill-absence-calendar" data-waybill-absence-calendar-locked-value="{{ locked ? 'true' : 'false' }}">
+                                    {% include 'cabinet/waybill/sheet/_absence_calendar.html.twig' %}
+                                    <div data-waybill-absence-calendar-target="fallback">
+                                        <div class="wb-sec-head">
+                                            <span class="wb-sec-title">Периоды без поездок</span>
+                                            {% if not locked %}<button type="button" class="wb-add" data-action="click->waybill-form#add" data-waybill-form-kind-param="absence" data-waybill-form-js-control hidden><i class="bi bi-plus-lg"></i> Добавить период</button>{% endif %}
+                                        </div>
+                                        <div id="absence-rows" data-waybill-form-target="absenceRows">
+                                            {% for absence in input.absences %}
+                                                {% include 'cabinet/waybill/sheet/_absence_row.html.twig' with {absence: absence, index: loop.index0, number: loop.index} %}
+                                            {% endfor %}
+                                        </div>
+                                        <div class="wb-empty" data-waybill-form-target="absenceEmpty" {% if input.absences is not empty %}hidden{% endif %}>
+                                            <div class="wb-empty-title">Нет периодов без поездок</div>
+                                            <div class="wb-empty-text">Поездки и заправки можно ставить на любые дни периода</div>
+                                        </div>
+                                        <template data-waybill-form-target="absenceTemplate">{% include 'cabinet/waybill/sheet/_absence_row.html.twig' with {absence: {from: '', to: ''}, index: '__i__', number: 1} %}</template>
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="sec-routes" class="tab-pane fade" role="tabpanel">
+                                <div class="wb-sec-head">
+                                    <h2 class="wb-sec-title">Мои маршруты</h2>
+                                    {% if canEditRoutes and not locked %}<button type="button" class="wb-add" data-action="route-destination-modal#create"><i class="bi bi-plus-lg"></i> Добавить точку</button>{% endif %}
+                                </div>
+                                <div data-route-destination-modal-target="list">
+                                    {% include 'cabinet/waybill/sheet/_route_destinations.html.twig' with {
+                                        routeDestinations: routeDestinations,
+                                        locationProofs: locationProofs|default({}),
+                                        locationPermissions: locationPermissions|default({}),
+                                        canEditRoutes: canEditRoutes,
+                                        locked: locked,
+                                        destinationSnapshotSignature: currentDestinationSnapshotSignature,
+                                    } only %}
+                                </div>
+                            </div>
+                        </div>
+                        </fieldset>
                     </div>
-                </section>
-                <input type="hidden" name="tripsSubmitted" value="1">
-                <input type="hidden" name="refuelingsSubmitted" value="1">
-                <input type="hidden" name="absencesSubmitted" value="1">
-                </fieldset>
-                {# Утверждение отправляет основную форму: сохранение и утверждение идут одной транзакцией. #}
-                {% if not creating and not locked %}
+
+                    <input type="hidden" name="tripsSubmitted" value="1">
+                    <input type="hidden" name="refuelingsSubmitted" value="1">
+                    <input type="hidden" name="absencesSubmitted" value="1">
+                </div>
+
+                <aside class="wb-right" aria-label="Сверка пробега, автоподбор и автомобиль">
+                    <fieldset class="wb-form-fields" {% if locked %}disabled{% endif %}>
+                    {% include 'cabinet/waybill/sheet/_odometer_fields.html.twig' %}
+                    <div class="wb-card wb-aside wb-autopick">
+                        <div class="wb-aside-kicker"><i class="bi bi-magic" aria-hidden="true"></i> Автоподбор</div>
+                        <div class="wb-autopick-big"><span data-waybill-form-target="autopickRemaining">{{ mileage.remainingSigned ?? '—' }}</span></div>
+                        <div class="wb-autopick-desc" data-waybill-form-target="autopickState">{% if mileage.remaining is null %}Нет данных для расчёта{% elseif mileage.remainingNegative %}Превышение пробега{% else %}Осталось распределить{% endif %}</div>
+                        <div class="wb-autopick-bar" data-waybill-form-target="autopickBar" role="img" aria-label="{% if mileage.remaining is null %}Нет данных о пробеге поездок{% else %}Поездки: {{ mileage.distance }} из {{ mileage.target }}. {{ mileage.remainingNegative ? 'Превышение' : 'Осталось' }} {{ mileage.remaining }}{% endif %}"><span class="wb-autopick-bar-fill" data-waybill-form-target="autopickBarFill"></span></div>
+                        {% if not locked %}
+                            <div class="wb-autopick-selection">
+                                <span data-destination-selection-target="cardState">
+                                    {% if totalRoutes == 0 %}Направления не выбраны{% elseif selectedRoutes == totalRoutes %}Все {{ totalRoutes }} направлений{% elseif selectedRoutes == 0 %}Направления не выбраны{% else %}Выбрано {{ selectedRoutes }} из {{ totalRoutes }}{% endif %}
+                                </span>
+                                <button type="button" class="btn btn-link btn-sm p-0" data-destination-selection-target="openButton" data-action="click->destination-selection#open" hidden>Выбрать</button>
+                            </div>
+                            <div class="wb-autopick-selected-list" data-destination-selection-target="cardList">{{ selectedRouteNames[:3]|join(', ') }}{% if selectedRouteNames|length > 3 %} +{{ selectedRouteNames|length - 3 }}{% endif %}</div>
+                            <div class="wb-autopick-result">
+                                {% if fillUsedDestinations is null %}
+                                    <span class="wb-autopick-result-empty">Нет данных о последнем подборе</span>
+                                {% elseif fillUsedDestinations is empty %}
+                                    <span class="wb-autopick-result-empty">Новые автоматические поездки не добавлены</span>
+                                {% else %}
+                                    {% set usedNames = [] %}
+                                    {% for used in fillUsedDestinations %}
+                                        {% set usedName = used.enterprise ?: (used.location.city ? used.location.city.name : used.location.street) %}
+                                        {% set usedNames = usedNames|merge([usedName]) %}
+                                    {% endfor %}
+                                    <span class="wb-autopick-result-used">Использовано: {{ usedNames[:3]|join(', ') }}{% if usedNames|length > 3 %} +{{ usedNames|length - 3 }}{% endif %}</span>
+                                {% endif %}
+                            </div>
+                            <button type="submit" name="action" value="fill_route" class="wb-primary wb-readout-cta wb-autopick-cta"><i class="bi bi-magic"></i> Дополнить лист</button>
+                            <div class="wb-autopick-hint">Подберёт поездки под целевой одометр. Цель можно оставить пустой: конечный одометр рассчитается при сохранении. Для автоподбора нужна указанная цель.</div>
+                            <div class="wb-autopick-hint">Автоподбор использует только отмеченные точки; выбор не сохраняется как изменение профиля.</div>
+                            <div class="wb-autopick-hint">Автоподбор предлагает поездки, но не сохраняет лист. Повторный подбор заменит неизменённые автоматические пары; после правки пара станет ручной.</div>
+                        {% endif %}
+                    </div>
+                    <div class="wb-card wb-aside">
+                        <div class="wb-aside-kicker"><i class="bi bi-car-front" aria-hidden="true"></i> Мой автомобиль</div>
+                        <div class="wb-aside-model">{{ input.vehicleModel }}{% if input.vehicleType %}<span class="wb-aside-type">{{ input.vehicleType }}</span>{% endif %}</div>
+                        {% include 'cabinet/waybill/_plate.html.twig' with {number: input.vehicleRegistrationNumber} only %}
+                        <div class="wb-aside-driver"><i class="bi bi-person" aria-hidden="true"></i> За рулём: {{ input.driverName }}</div>
+                    </div>
+                    </fieldset>
+                </aside>
+            </div>
+
+            {% if not creating and not locked %}
                 <div class="modal fade" id="approveWaybillModal" tabindex="-1" aria-labelledby="approveWaybillModalLabel" aria-hidden="true">
                     <div class="modal-dialog modal-dialog-centered"><div class="modal-content">
                         <div class="modal-body"><h5 class="modal-title mb-2" id="approveWaybillModalLabel">Утвердить путевой лист?</h5><p class="text-body-secondary small mb-0">После утверждения лист нельзя изменить или удалить. Показания и журнал автомобиля будут обновлены.</p></div>
@@ -146,25 +250,121 @@
                         </div>
                     </div></div>
                 </div>
-                {% endif %}
-            </form>
-            {% if not locked %}
-                {% include 'cabinet/waybill/location/_create_modal.html.twig' with {settlementTypes: settlementTypes} %}
             {% endif %}
-            {% if not creating and not locked %}
-                <div class="modal fade" id="deleteWaybillModal" tabindex="-1" aria-labelledby="deleteWaybillModalLabel" aria-hidden="true">
-                    <div class="modal-dialog modal-dialog-centered"><div class="modal-content">
-                        <div class="modal-body text-center pt-4 pb-2"><h5 class="modal-title mb-2" id="deleteWaybillModalLabel">Удалить черновик путевого листа?</h5><p class="text-body-secondary small mb-0">Вместе с ним удалятся его поездки и заправки. Действие необратимо.</p></div>
+            {% if not locked %}
+                <fieldset class="wb-form-fields wb-card wb-autopick-fallback" data-destination-selection-target="fallback">
+                    <input type="hidden" name="destinationFallbackSnapshotSignature" value="{{ currentDestinationSnapshotSignature }}">
+                    <div class="wb-aside-kicker">Направления для автоподбора</div>
+                    <label class="visually-hidden" for="destination-fallback-mode">Выбор направлений для автоподбора</label>
+                    <select id="destination-fallback-mode" name="destinationFallbackMode" class="form-select mb-2" required>
+                        {% if fallbackMode == '' %}<option value="" selected>Выберите режим заново</option>{% endif %}
+                        <option value="all"{% if fallbackMode == 'all' %} selected{% endif %}>Все</option>
+                        <option value="none"{% if fallbackMode == 'none' %} selected{% endif %}>Ни одного</option>
+                        <option value="include"{% if fallbackMode == 'include' %} selected{% endif %}>Только отмеченные</option>
+                        <option value="exclude"{% if fallbackMode == 'exclude' %} selected{% endif %}>Все, кроме отмеченных</option>
+                    </select>
+                    <div class="wb-autopick-fallback-list">
+                        {% for destination in routeDestinations %}
+                            {% set routeTitle = destination.enterprise ?: (destination.location.city ? destination.location.city.name : destination.location.street) %}
+                            <label class="form-check">
+                                <input class="form-check-input" type="checkbox" name="destinationFallback[]" value="{{ loop.index0 }}"{% if selectedDestinationIndexes is not null and ((fallbackMode == 'include' and loop.index0 in selectedDestinationIndexes) or (fallbackMode == 'exclude' and loop.index0 not in selectedDestinationIndexes)) %} checked{% endif %}>
+                                <span class="form-check-label">{{ routeTitle }} — {{ destination.distance }} км</span>
+                            </label>
+                        {% endfor %}
+                    </div>
+                </fieldset>
+            {% endif %}
+            <input type="hidden" name="waybillFormComplete" value="1">
+        </form>
+
+        {% if not locked %}
+            {% include 'cabinet/waybill/location/_create_modal.html.twig' with {settlementTypes: settlementTypes} %}
+            {% include 'cabinet/waybill/location/_edit_modal.html.twig' with {settlementTypes: settlementTypes, editToken: csrf_token('waybill_location_edit'), waybillId: creating ? '' : waybill.getId()} %}
+        {% endif %}
+        {% if not creating and not locked %}
+            <div class="modal fade" id="deleteWaybillModal" tabindex="-1" aria-labelledby="deleteWaybillModalLabel" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+                    <div class="modal-body text-center pt-4 pb-2"><h5 class="modal-title mb-2" id="deleteWaybillModalLabel">Удалить черновик путевого листа?</h5><p class="text-body-secondary small mb-0">Вместе с ним удалятся его поездки и заправки. Действие необратимо.</p></div>
+                    <div class="modal-footer border-0 pt-0 d-flex gap-2">
+                        <button type="button" class="btn btn-secondary flex-fill" data-bs-dismiss="modal">Отмена</button>
+                        <form method="post" action="{{ path('app_cabinet_waybill_sheet_delete', {id: waybill.getId()}) }}" class="flex-fill m-0">
+                            <input type="hidden" name="_token" value="{{ csrf_token('waybill_delete_' ~ waybill.getId()) }}"><input type="hidden" name="version" value="{{ input.version }}">
+                            <button type="submit" class="btn btn-danger w-100"><i class="bi bi-trash3 me-1"></i>Удалить</button>
+                        </form>
+                    </div>
+                </div></div>
+            </div>
+        {% endif %}
+
+        {% if not locked %}
+            <div class="modal fade wb-modal" id="routeDestinationModal" tabindex="-1" aria-labelledby="routeDestinationModalLabel" aria-hidden="true" data-route-destination-modal-target="modal"
+                 data-action="typeahead:selected->route-destination-modal#select">
+                <div class="modal-dialog modal-lg modal-dialog-centered"><div class="modal-content">
+                    <form method="post" action="{{ path('app_cabinet_waybills_profile_destination_add') }}" data-action="submit->route-destination-modal#submit">
+                        <div class="modal-header"><h5 class="modal-title" id="routeDestinationModalLabel" data-route-destination-modal-target="title">Новая точка</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button></div>
+                        <div class="modal-body">
+                            <input type="hidden" name="_token" value="{{ csrf_token('waybills_route_destination') }}">
+                            <input type="hidden" name="index" data-route-destination-modal-target="index">
+                            <input type="hidden" name="snapshotSignature" value="{{ currentDestinationSnapshotSignature }}">
+                            <input type="hidden" name="locationProof" value="" data-route-destination-modal-target="locationProof">
+                            <input type="hidden" name="waybillId" value="{{ creating ? '' : waybill.getId() }}">
+                            <input type="hidden" name="receipt" value="" data-route-destination-modal-target="receipt">
+                            <div class="wb-field mb-3">
+                                <div class="wb-field-body">
+                                    <label class="wb-field-label" for="route-search">Найти в справочнике</label>
+                                    <input id="route-search" class="wb-field-control" placeholder="Начните вводить адрес…" autocomplete="off"
+                                           data-controller="typeahead"
+                                           data-typeahead-endpoint-value="{{ path('app_cabinet_waybill_location_suggest') }}"
+                                           data-typeahead-hidden-name-value="id"
+                                           data-typeahead-min-length-value="1"
+                                           data-typeahead-allow-create-value="false">
+                                </div>
+                                <i class="bi bi-search wb-field-ic" aria-hidden="true"></i>
+                            </div>
+                            <div class="wb-hint" data-route-destination-modal-target="selected" hidden>Точка выбрана из справочника — проверьте адрес и укажите расстояние.</div>
+                            <div class="wb-hint" data-route-destination-modal-target="selected" hidden>Точка выбрана из справочника — проверьте адрес и укажите расстояние.</div>
+                            <div class="alert alert-warning d-none" data-route-destination-modal-target="conflictBox">
+                                <div class="small mb-2">Точку уже изменили. Актуальная версия: <strong data-route-destination-modal-target="conflictAddress"></strong></div>
+                                <div class="small text-body-secondary mb-2">Ваши введённые значения сохранены. Повторная запись выполнится только по вашему подтверждению.</div>
+                                <button type="button" class="btn btn-sm btn-warning" data-action="click->route-destination-modal#retryWithCurrent">Повторить с актуальными данными</button>
+                            </div>
+                            <div class="row g-3">
+                                <div class="col-md-6"><div class="wb-field"><div class="wb-field-body"><label class="wb-field-label" for="route-country">Страна</label><input id="route-country" name="country" class="wb-field-control" value="Россия" data-route-destination-modal-target="country"></div></div></div>
+                                <div class="col-md-6"><div class="wb-field"><div class="wb-field-body"><label class="wb-field-label" for="route-city-type">Тип населённого пункта</label><select id="route-city-type" name="cityType" class="wb-field-control" data-route-destination-modal-target="cityType"><option value="">Не указан</option>{% for type in settlementTypes %}<option value="{{ type.value }}">{{ type.label() }}</option>{% endfor %}</select></div></div></div>
+                                <div class="col-md-6"><div class="wb-field"><div class="wb-field-body"><label class="wb-field-label" for="route-city">Населённый пункт</label><input id="route-city" name="city" class="wb-field-control" data-route-destination-modal-target="city"></div></div></div>
+                                <div class="col-md-6"><div class="wb-field"><div class="wb-field-body"><label class="wb-field-label" for="route-street">Улица</label><input id="route-street" name="street" class="wb-field-control" data-route-destination-modal-target="street"></div></div></div>
+                                <div class="col-md-6"><div class="wb-field"><div class="wb-field-body"><label class="wb-field-label" for="route-house">Дом</label><input id="route-house" name="house" class="wb-field-control" data-route-destination-modal-target="house"></div></div></div>
+                                <div class="col-md-6"><div class="wb-field"><div class="wb-field-body"><label class="wb-field-label" for="route-enterprise">Предприятие</label><input id="route-enterprise" name="enterprise" class="wb-field-control" data-route-destination-modal-target="enterprise"></div></div></div>
+                                <div class="col-md-6"><div class="wb-field"><div class="wb-field-body"><label class="wb-field-label" for="route-distance">Расстояние до базы, км</label><input id="route-distance" name="distance" class="wb-field-control" type="number" min="1" step="1" required data-route-destination-modal-target="distance"></div></div></div>
+                                <input type="hidden" name="latitude" data-route-destination-modal-target="latitude">
+                                <input type="hidden" name="longitude" data-route-destination-modal-target="longitude">
+                            </div>
+                        </div>
                         <div class="modal-footer border-0 pt-0 d-flex gap-2">
                             <button type="button" class="btn btn-secondary flex-fill" data-bs-dismiss="modal">Отмена</button>
-                            <form method="post" action="{{ path('app_cabinet_waybill_sheet_delete', {id: waybill.getId()}) }}" class="flex-fill m-0">
-                                <input type="hidden" name="_token" value="{{ csrf_token('waybill_delete_' ~ waybill.getId()) }}"><input type="hidden" name="version" value="{{ input.version }}">
-                                <button type="submit" class="btn btn-danger w-100"><i class="bi bi-trash3 me-1"></i>Удалить</button>
-                            </form>
+                            <button type="submit" class="btn btn-primary flex-fill" data-route-destination-modal-target="submit">Добавить точку</button>
                         </div>
-                    </div></div>
-                </div>
+                    </form>
+                </div></div>
+            </div>
+
+            {% include 'cabinet/waybill/sheet/_destination_selection_modal.html.twig' with {
+                routeDestinations: routeDestinations,
+                selectedDestinationIndexes: selectedDestinationIndexes,
+            } only %}
+        {% endif %}
+
+        {% include 'components/delete_modal.html.twig' %}
+
+        <div class="form-savebar">
+            <a href="{{ backUrl }}" class="btn btn-outline-secondary">{{ locked ? 'Назад' : 'Отмена' }}</a>
+            {% if not creating and not locked %}
+                <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#deleteWaybillModal" title="Удалить"><i class="bi bi-trash3"></i><span class="d-none d-md-inline ms-1">Удалить</span></button>
+                <button type="button" class="btn btn-success" data-bs-toggle="modal" data-bs-target="#approveWaybillModal" title="Утвердить" hidden><i class="bi bi-check2"></i><span class="d-none d-md-inline ms-1">Утвердить</span></button>
             {% endif %}
-        {% endblock %}
-    {% endembed %}
+            {% if not locked %}
+                <button type="submit" form="waybill-form" class="btn btn-primary">Сохранить</button>
+            {% endif %}
+        </div>
+    </div>
 {% endblock %}

@@ -17,6 +17,7 @@ use App\Shared\Infrastructure\Database\Migrations\Version20261121000009;
 use App\Shared\Infrastructure\Database\Migrations\Version20261130000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261208000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261210000000;
+use App\Shared\Infrastructure\Database\Migrations\Version20261212000000;
 use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\RouteLog;
@@ -60,7 +61,7 @@ final class RouteLogPostgresMappingTest extends KernelTestCase
         $this->em = new EntityManager($this->connection, $configuredEm->getConfiguration());
 
         // 00002 добавляет driver_id, необходимый существующему ORM-маппингу Vehicle.
-        foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000003::class, Version20261121000004::class, Version20261121000005::class, Version20261121000006::class, Version20261121000007::class, Version20261121000008::class, Version20261121000009::class, Version20261130000000::class, Version20261208000000::class, Version20261210000000::class] as $migrationClass) {
+        foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000003::class, Version20261121000004::class, Version20261121000005::class, Version20261121000006::class, Version20261121000007::class, Version20261121000008::class, Version20261121000009::class, Version20261130000000::class, Version20261208000000::class, Version20261210000000::class, Version20261212000000::class] as $migrationClass) {
             $this->applyTemporaryMigration($migrationClass);
         }
     }

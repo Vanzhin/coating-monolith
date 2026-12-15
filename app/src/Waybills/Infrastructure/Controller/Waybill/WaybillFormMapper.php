@@ -53,7 +53,7 @@ final class WaybillFormMapper
             'availableFuelTypes' => array_map(static fn (FuelType $type): string => $type->value, $waybill->vehicleFuelTypes()),
             'defaultFuelType' => $waybill->vehicle()->getDefaultFuelType()->value,
             'legacyRefuelingTotal' => $fuel?->refuelingsOrNull()?->total(),
-            'initialLocation' => $this->locationMapper->present($previous?->destination->location ?? $waybill->vehicle()->initialLocation()),
+            'initialLocation' => $this->locationMapper->present($this->departureOf($waybill, $previous)),
             'predecessorDate' => $previous?->date->format('Y-m-d') ?? '',
             'blankTrip' => $this->blankTrip(),
             'from' => $waybill->period()->from()->format('Y-m-d'),
@@ -75,6 +75,16 @@ final class WaybillFormMapper
         ];
     }
 
+    /** Отправление первой поездки, которое видит пользователь и которое фиксируется при утверждении. */
+    public function departureOf(Waybill $waybill, ?RouteLog $previous): Location
+    {
+        if ($waybill->isLocked() && null !== $waybill->approvedDeparture()) {
+            return $waybill->approvedDeparture();
+        }
+
+        return $previous?->destination->location ?? $waybill->vehicle()->initialLocation();
+    }
+
     /**
      * @param array<string, mixed> $input
      *
@@ -92,6 +102,125 @@ final class WaybillFormMapper
         $input['initialLocation'] = $this->locationMapper->present($route->predecessor()?->destination->location ?? $route->vehicle()->currentLocation());
 
         return $input;
+    }
+
+    /**
+     * Строгий разбор выбора направлений: null — маркер отсутствует и нет новых полей
+     * (старый клиент, все направления); иначе компактный (режим + JSON) или fallback-выбор.
+     *
+     * @param array<string, mixed> $input
+     *
+     * @return array{mode: 'all'|'include'|'exclude', indexes: list<int>, signature: string}|null
+     */
+    public function destinationSelection(array $input): ?array
+    {
+        $submitted = $input['destinationSelectionSubmitted'] ?? '';
+        $format = $input['destinationSelectionFormat'] ?? '';
+        $compactMode = $input['destinationSelectionMode'] ?? '';
+        $json = $input['destinationSelection'] ?? '';
+        $fallbackMode = $input['destinationFallbackMode'] ?? '';
+        $signature = $input['destinationSnapshotSignature'] ?? '';
+        $fallbackSignature = $input['destinationFallbackSnapshotSignature'] ?? '';
+        $hasCompact = array_key_exists('destinationSelectionMode', $input) || array_key_exists('destinationSelection', $input);
+        $hasFallback = array_key_exists('destinationFallbackMode', $input) || array_key_exists('destinationFallback', $input);
+
+        if ('1' !== $submitted) {
+            if ('' === $submitted && '' === $format && !$hasCompact && !$hasFallback && '' === $signature && '' === $fallbackSignature) {
+                return null;
+            }
+
+            throw new AppException('Некорректный выбор направлений.');
+        }
+        if (array_key_exists('destinationFallbackSnapshotSignature', $input)) {
+            if ('fallback' !== $format || array_key_exists('destinationSnapshotSignature', $input)) {
+                throw new AppException('Некорректный формат выбора направлений.');
+            }
+            $signature = $fallbackSignature;
+        }
+        if (!is_string($signature) || '' === $signature) {
+            throw new AppException('Выбор направлений не подтверждён. Обновите страницу и повторите операцию.');
+        }
+
+        if ('fallback' === $format && !$hasCompact && array_key_exists('destinationFallbackMode', $input)) {
+            return $this->fallbackSelection($input, $signature);
+        }
+        if ('compact' !== $format || $hasFallback || !$hasCompact) {
+            throw new AppException('Некорректный формат выбора направлений.');
+        }
+
+        $mode = $compactMode;
+        if (!is_string($mode) || !in_array($mode, ['all', 'include', 'exclude'], true)) {
+            throw new AppException('Некорректный режим выбора направлений.');
+        }
+        if (!is_string($json)) {
+            throw new AppException('Некорректный выбор направлений.');
+        }
+        $indexes = $this->destinationIndexes($json);
+        if ('all' === $mode && [] !== $indexes) {
+            throw new AppException('Некорректный выбор направлений.');
+        }
+
+        return ['mode' => $mode, 'indexes' => $indexes, 'signature' => $signature];
+    }
+
+    /** @param array<string, mixed> $input
+     *  @return array{mode: 'all'|'include'|'exclude', indexes: list<int>, signature: string} */
+    private function fallbackSelection(array $input, string $signature): array
+    {
+        $mode = $input['destinationFallbackMode'];
+        if (!is_string($mode) || !in_array($mode, ['all', 'none', 'include', 'exclude'], true)) {
+            throw new AppException('Некорректный режим выбора направлений.');
+        }
+        if (!is_array($input['destinationFallback'] ?? [])) {
+            throw new AppException('Некорректный выбор направлений.');
+        }
+        $checked = [];
+        foreach ($input['destinationFallback'] ?? [] as $value) {
+            if (!is_string($value) || !ctype_digit($value)) {
+                throw new AppException('Некорректный выбор направлений.');
+            }
+            $index = filter_var($value, FILTER_VALIDATE_INT);
+            if (false === $index) {
+                throw new AppException('Некорректный выбор направлений.');
+            }
+            if (in_array($index, $checked, true)) {
+                throw new AppException('Направление выбрано повторно.');
+            }
+            $checked[] = $index;
+        }
+
+        return match ($mode) {
+            'all' => ['mode' => 'all', 'indexes' => [], 'signature' => $signature],
+            'none' => ['mode' => 'include', 'indexes' => [], 'signature' => $signature],
+            'include' => ['mode' => 'include', 'indexes' => $checked, 'signature' => $signature],
+            'exclude' => ['mode' => 'exclude', 'indexes' => $checked, 'signature' => $signature],
+        };
+    }
+
+    /** @return list<int> */
+    private function destinationIndexes(string $json): array
+    {
+        try {
+            $decoded = json_decode($json, false, 512, JSON_THROW_ON_ERROR);
+        } catch (\JsonException $exception) {
+            throw new AppException('Некорректный выбор направлений.', previous: $exception);
+        }
+        if (!is_array($decoded) || !array_is_list($decoded)) {
+            throw new AppException('Некорректный выбор направлений.');
+        }
+
+        $indexes = [];
+        foreach ($decoded as $value) {
+            if (!is_int($value) || $value < 0) {
+                throw new AppException('Некорректный выбор направлений.');
+            }
+            if (in_array($value, $indexes, true)) {
+                throw new AppException('Направление выбрано повторно.');
+            }
+            $indexes[] = $value;
+        }
+
+        return $indexes;
     }
 
     /**
@@ -124,6 +253,9 @@ final class WaybillFormMapper
                 'id' => $newManual ? '' : (string) $trip->id,
                 'date' => $trip->date->format('Y-m-d'),
                 'locationId' => null === $location->id ? '' : (string) $location->id,
+                'locationProof' => null !== $location->id && ($previous['locationId'] ?? '') === (string) $location->id ? ($previous['locationProof'] ?? '') : '',
+                'seenAddress' => $this->addressKey($location),
+                'linked' => null === $location->id ? '0' : '1',
                 'country' => $location->country,
                 'city' => null === $location->city ? '' : $location->city->name,
                 'cityType' => null === $location->city || null === $location->city->type ? '' : $location->city->type->value,
@@ -349,9 +481,8 @@ final class WaybillFormMapper
     private function location(array $row, string $prefix = ''): Location
     {
         $field = static fn (string $name): string => '' === $prefix ? lcfirst($name) : $prefix.$name;
-
-        return $this->locationMapper->fromArray([
-            'id' => $this->text($row, $field('LocationId')),
+        $id = trim($this->text($row, $field('LocationId')));
+        $addressData = [
             'country' => $this->text($row, $field('Country')),
             'city' => $this->text($row, $field('City')),
             'cityType' => $this->text($row, $field('CityType')),
@@ -360,6 +491,32 @@ final class WaybillFormMapper
             'enterprise' => $this->text($row, $field('Enterprise')),
             'latitude' => '' === $prefix ? null : $this->text($row, $field('Latitude')),
             'longitude' => '' === $prefix ? null : $this->text($row, $field('Longitude')),
+        ];
+        if ('' !== $id && '1' === $this->text($row, $field('Linked'))) {
+            if (!Uuid::isValid($id)) {
+                throw new AppException('Некорректный идентификатор точки маршрута.');
+            }
+            $seen = $this->text($row, $field('SeenAddress'));
+            if ('' !== $seen && $this->addressKey($this->locationMapper->fromArray(['id' => ''] + $addressData)) !== $seen) {
+                // Адрес изменили вручную без JS — это новая точка, а не правка справочника.
+                return $this->locationMapper->fromArray(['id' => ''] + $addressData);
+            }
+
+            return Location::reference(Uuid::fromString($id));
+        }
+
+        return $this->locationMapper->fromArray(['id' => $this->text($row, $field('LocationId'))] + $addressData);
+    }
+
+    public function addressKey(Location $location): string
+    {
+        return implode('|', [
+            $location->country,
+            null === $location->city ? '' : $location->city->name,
+            null === $location->city || null === $location->city->type ? '' : $location->city->type->value,
+            $location->street,
+            $location->house,
+            $location->enterprise ?? '',
         ]);
     }
 
@@ -367,7 +524,7 @@ final class WaybillFormMapper
     public function blankTrip(): array
     {
         return [
-            'id' => '', 'date' => '', 'locationId' => '', 'country' => '', 'city' => '', 'cityType' => '', 'street' => '', 'house' => '', 'enterprise' => '',
+            'id' => '', 'date' => '', 'locationId' => '', 'locationProof' => '', 'linked' => '', 'seenAddress' => '', 'country' => '', 'city' => '', 'cityType' => '', 'street' => '', 'house' => '', 'enterprise' => '',
             'latitude' => '', 'longitude' => '', 'distance' => '', 'origin' => RouteLogOrigin::Manual->value, 'pairId' => '',
             'originalDate' => '', 'originalDistance' => '', 'originalLocationId' => '', 'originalCountry' => '', 'originalCity' => '', 'originalCityType' => '', 'originalStreet' => '', 'originalHouse' => '', 'originalEnterprise' => '',
             'originalLatitude' => '', 'originalLongitude' => '',

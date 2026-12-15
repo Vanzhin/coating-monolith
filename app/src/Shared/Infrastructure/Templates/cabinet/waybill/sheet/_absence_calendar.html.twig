@@ -1,0 +1,28 @@
+{# Календарь «Дни без поездок». Разметка только здесь; динамика — в waybill-absence-calendar.
+   До успешной инициализации календарь скрыт, а редактор диапазонов виден (no-JS fallback). #}
+<div class="wb-calendar" data-waybill-absence-calendar-target="calendar" hidden>
+    <div class="wb-calendar-nav">
+        <b class="wb-calendar-month" data-waybill-absence-calendar-target="month" aria-live="polite"></b>
+        <div class="wb-calendar-nav-actions">
+            <button type="button" class="wb-calendar-nav-btn" data-waybill-absence-calendar-target="prev" data-action="click->waybill-absence-calendar#prevMonth" aria-label="Предыдущий месяц"><i class="bi bi-chevron-left" aria-hidden="true"></i></button>
+            <button type="button" class="wb-calendar-nav-btn" data-waybill-absence-calendar-target="next" data-action="click->waybill-absence-calendar#nextMonth" aria-label="Следующий месяц"><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+        </div>
+    </div>
+    <div class="wb-calendar-weekdays" aria-hidden="true">
+        <small>Пн</small><small>Вт</small><small>Ср</small><small>Чт</small><small>Пт</small><small class="is-weekend">Сб</small><small class="is-weekend">Вс</small>
+    </div>
+    <div class="wb-calendar-days" role="group" aria-label="Дни месяца" data-waybill-absence-calendar-target="days"></div>
+    <div class="wb-calendar-state" aria-live="polite">
+        <span>Отмечено: <b class="wb-calendar-count wb-calendar-count--marked" data-waybill-absence-calendar-target="markedCount">0</b></span>
+        <span class="wb-calendar-sep" aria-hidden="true">·</span>
+        <span>Свободно: <b class="wb-calendar-count" data-waybill-absence-calendar-target="freeCount">0</b></span>
+    </div>
+    <div class="wb-calendar-legend">
+        <span class="wb-calendar-legend-item is-marked"><i aria-hidden="true"></i>Без поездок</span>
+        <span class="wb-calendar-legend-item is-trip"><i aria-hidden="true"></i>День с поездками — отметить нельзя</span>
+    </div>
+</div>
+<template data-waybill-absence-calendar-target="dayTemplate">
+    <button type="button" class="wb-calendar-day"></button>
+</template>
+<div class="wb-calendar-hint wb-hint" data-waybill-absence-calendar-target="hint" hidden></div>

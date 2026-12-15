@@ -1,0 +1,551 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const source = fs.readFileSync(path.resolve(__dirname, '../../../../../assets/controllers/route_destination_modal_controller.js'), 'utf8')
+    .replace("import { Controller } from '@hotwired/stimulus';", 'class Controller {}')
+    .replace("import { showToast } from '../flash_toast.js';", 'function showToast(message, type) { toasts.push({ message, type }); }')
+    .replace('export default class extends Controller', 'class RouteDestinationModalController extends Controller');
+
+const shown = [];
+const hidden = [];
+const toasts = [];
+const context = {
+    Event,
+    URLSearchParams,
+    toasts,
+    window: { bootstrap: { Modal: { getOrCreateInstance: (element) => ({ show: () => shown.push(element), hide: () => hidden.push(element) }) } } },
+};
+const RouteDestinationModalController = vm.runInNewContext(`${source}\nRouteDestinationModalController;`, context);
+
+const fields = ['country', 'cityType', 'city', 'street', 'house', 'enterprise', 'latitude', 'longitude', 'distance', 'index'];
+
+function modal(values = {}) {
+    shown.length = 0;
+    const controller = new RouteDestinationModalController();
+    controller.modalTarget = {};
+    controller.hasModalTarget = true;
+    for (const field of fields) {
+        controller[`${field}Target`] = { value: values[field] ?? '' };
+        controller[`has${field.charAt(0).toUpperCase() + field.slice(1)}Target`] = true;
+    }
+    controller.titleTarget = { textContent: 'Новая точка' };
+    controller.hasTitleTarget = true;
+    controller.submitTarget = { textContent: 'Добавить точку' };
+    controller.hasSubmitTarget = true;
+    controller.selectedTarget = { hidden: false };
+    controller.hasSelectedTarget = true;
+
+    return controller;
+}
+
+test('создание: поля сбрасываются, заголовок и кнопка — как у новой точки', () => {
+    const controller = modal({ city: 'Курган', distance: '25', index: '3' });
+
+    controller.create();
+
+    assert.equal(controller.countryTarget.value, 'Россия');
+    assert.equal(controller.cityTarget.value, '');
+    assert.equal(controller.distanceTarget.value, '');
+    assert.equal(controller.indexTarget.value, '');
+    assert.equal(controller.titleTarget.textContent, 'Новая точка');
+    assert.equal(controller.submitTarget.textContent, 'Добавить точку');
+    assert.equal(controller.selectedTarget.hidden, true);
+    assert.deepEqual(shown, [controller.modalTarget]);
+});
+
+test('редактирование: поля заполнены адресом, индекс и расстояние из плашки', () => {
+    const controller = modal();
+
+    controller.edit({ currentTarget: { dataset: {
+        routeIndex: '2', routeCountry: 'Россия', routeCityType: 'city', routeCity: 'Курган',
+        routeStreet: 'Пичугина', routeHouse: '6', routeEnterprise: 'Склад',
+        routeLatitude: '55.44', routeLongitude: '65.34', routeDistance: '45',
+    } } });
+
+    assert.equal(controller.indexTarget.value, '2');
+    assert.equal(controller.countryTarget.value, 'Россия');
+    assert.equal(controller.cityTypeTarget.value, 'city');
+    assert.equal(controller.cityTarget.value, 'Курган');
+    assert.equal(controller.streetTarget.value, 'Пичугина');
+    assert.equal(controller.houseTarget.value, '6');
+    assert.equal(controller.enterpriseTarget.value, 'Склад');
+    assert.equal(controller.latitudeTarget.value, '55.44');
+    assert.equal(controller.longitudeTarget.value, '65.34');
+    assert.equal(controller.distanceTarget.value, '45');
+    assert.equal(controller.titleTarget.textContent, 'Редактирование точки');
+    assert.equal(controller.submitTarget.textContent, 'Сохранить');
+    assert.deepEqual(shown, [controller.modalTarget]);
+});
+
+test('выбор из справочника заполняет адрес и показывает пометку', () => {
+    const controller = modal();
+
+    controller.select({ detail: { country: 'Россия', cityType: 'city', city: 'Курган', street: 'Пичугина', house: '6', enterprise: 'Склад', latitude: 55.44, longitude: 65.34 } });
+
+    assert.equal(controller.cityTarget.value, 'Курган');
+    assert.equal(controller.latitudeTarget.value, 55.44);
+    assert.equal(controller.selectedTarget.hidden, false);
+    assert.equal(controller.submitTarget.textContent, 'Добавить точку');
+});
+
+test('координаты сохраняются при переименовании и очищаются при изменении адреса', () => {
+    context.FormData = class {
+        constructor(form) { this.values = new Map(Object.entries(form)); }
+        has(name) { return this.values.has(name); }
+        set(name, value) { this.values.set(name, value); }
+        get(name) { return this.values.get(name); }
+        append() {}
+    };
+    const controller = modal();
+    controller.appliedSelection = () => [];
+    controller.edit({ currentTarget: { dataset: {
+        routeCountry: 'Россия', routeCity: 'Курган', routeStreet: 'Пичугина',
+        routeHouse: '6', routeEnterprise: 'Склад', routeLatitude: '55.44', routeLongitude: '65.34',
+    } } });
+    const form = { latitude: '55.44', longitude: '65.34' };
+
+    controller.enterpriseTarget.value = 'Новое название';
+    assert.equal(controller.formData(form).get('latitude'), '55.44');
+    assert.equal(controller.formData(form).get('longitude'), '65.34');
+
+    controller.streetTarget.value = 'Другая улица';
+    assert.equal(controller.formData(form).get('latitude'), '');
+    assert.equal(controller.formData(form).get('longitude'), '');
+});
+
+test('клик по строке не открывает редактирование из меню действий', () => {
+    const controller = modal();
+
+    controller.rowEdit({ target: { closest: (selector) => (selector === '.dropdown' ? {} : null) }, currentTarget: { dataset: {} } });
+
+    assert.deepEqual(shown, []);
+});
+
+test('клик по самой строке открывает редактирование', () => {
+    const controller = modal();
+
+    controller.rowEdit({ target: { closest: () => null }, currentTarget: { dataset: {
+        routeIndex: '1', routeCountry: 'Россия', routeCity: 'Курган', routeDistance: '15',
+    } } });
+
+    assert.equal(controller.indexTarget.value, '1');
+    assert.equal(controller.distanceTarget.value, '15');
+    assert.deepEqual(shown, [controller.modalTarget]);
+});
+
+test('после изменения точки явный выбор подписывается актуальным снимком', () => {
+    const controller = modal();
+    const signature = { value: '' };
+    const form = { querySelector: (selector) => selector === 'input[name="destinationSnapshotSignature"]' ? signature : null };
+    const selectionList = { innerHTML: '' };
+    controller.element = { dataset: { destinationCurrentSignature: 'old' }, querySelector: (selector) => selector === '[data-destination-selection-target="list"]' ? selectionList : null };
+    controller.listTarget = { innerHTML: '', closest: () => form };
+    controller.hasListTarget = true;
+    controller.countTarget = { textContent: '' };
+    controller.hasCountTarget = true;
+
+    controller.applyResult({ html: '', selectionHtml: 'new selection', count: 1, signature: 'fresh' });
+
+    assert.equal(controller.element.dataset.destinationCurrentSignature, 'fresh');
+    assert.equal(signature.value, 'fresh');
+    assert.equal(selectionList.innerHTML, 'new selection');
+});
+
+test('серверный список синхронизирует избранное и подпись обеих карточек без изменения ввода листа', () => {
+    const { controller, inputs } = setupSend();
+    function card(id) {
+        const elements = { 'route-badge': {}, 'route-add': {}, 'route-remove': { dataset: {} } };
+        return { dataset: { locationCardId: id }, elements, querySelector: (selector) => elements[selector.match(/"(.+)"/)[1]] };
+    }
+    const departure = card('base');
+    const destination = card('new');
+    controller.listTarget.querySelectorAll = (selector) => selector === '.wb-route-row' ? [{ dataset: { routeId: 'new' } }] : [];
+    controller.element.querySelectorAll = () => [departure, destination];
+    controller.applyResult(result());
+    assert.equal(controller.element.dataset.routeLocationIds, 'new');
+    assert.equal(departure.elements['route-add'].hidden, false);
+    assert.equal(departure.elements['route-badge'].hidden, true);
+    assert.equal(destination.elements['route-remove'].hidden, false);
+    assert.equal(destination.elements['route-remove'].dataset.bsSnapshot, 'fresh');
+    assert.equal(inputs['input[name="odometer"]'].value, '12345');
+});
+
+
+test('неизвестный ответ сервера повторно читает список и не повторяет мутацию', async () => {
+    const controller = modal();
+    const fillButton = { disabled: false };
+    controller.element = {
+        dataset: { destinationsUrl: '/destinations' },
+        querySelector: (selector) => selector.includes('fill_route') ? fillButton : null,
+    };
+    controller.formData = () => ({ set() {} });
+    const applied = [];
+    controller.applyResult = (payload) => applied.push(payload);
+    controller.appliedSelection = () => [];
+    const calls = [];
+    context.fetch = async (url, options) => {
+        calls.push({ url, options });
+        if (1 === calls.length) return { ok: false, status: 500, json: async () => null };
+        return { ok: true, status: 200, json: async () => wrapped(result({ selectedCount: 0, selectionJson: '[]' })) };
+    };
+    toasts.length = 0;
+
+    await controller.send({ action: '/update' }, controller.modalTarget);
+
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0].options.method, 'POST');
+    assert.match(calls[1].url, /^\/destinations\?/);
+    assert.equal(applied.length, 1);
+    assert.equal(controller.busy, false);
+    assert.equal(fillButton.disabled, false);
+    assert.equal(toasts.length, 1);
+});
+
+function result(overrides = {}) {
+    return { html: 'routes', selectionHtml: 'selection', signature: 'fresh', count: 2, selectedCount: 1, selectionMode: 'include', selectionJson: '[1]', ...overrides };
+}
+
+function wrapped(data) { return { result: 'success', status: 200, data, message: null }; }
+
+function setupSend() {
+    const controller = modal({ city: 'Введённый город' });
+    const inputs = {
+        'input[name="destinationSnapshotSignature"]': { value: 'old' },
+        'input[name="destinationSelectionMode"]': { value: 'include' },
+        'input[name="destinationSelection"]': { value: '[1]' },
+        'input[name="odometer"]': { value: '12345' },
+    };
+    const form = { querySelector: (selector) => inputs[selector] ?? null };
+    const selectionList = { innerHTML: 'old selection' };
+    controller.listTarget = { innerHTML: 'old routes', closest: () => form, querySelectorAll: () => [{}, {}] };
+    controller.hasListTarget = true;
+    controller.countTarget = { textContent: '2' };
+    controller.hasCountTarget = true;
+    controller.element = {
+        dataset: { destinationsUrl: '/destinations', destinationCurrentSignature: 'old' },
+        querySelector: (selector) => selector === '[data-destination-selection-target="list"]' ? selectionList : null,
+        dispatchEvent: () => {},
+    };
+    controller.formData = () => ({ set() {} });
+    hidden.length = 0;
+    toasts.length = 0;
+    return { controller, inputs, selectionList };
+}
+
+for (const operation of ['create', 'update', 'delete']) {
+    test(`${operation}: реальная JSON-обёртка обновляет только блок направлений`, async () => {
+        const { controller, inputs, selectionList } = setupSend();
+        context.fetch = async () => ({ ok: true, status: 200, json: async () => wrapped(result()) });
+        await controller.send({ action: `/${operation}` }, controller.modalTarget);
+        assert.equal(controller.listTarget.innerHTML, 'routes');
+        assert.equal(selectionList.innerHTML, 'selection');
+        assert.equal(inputs['input[name="destinationSnapshotSignature"]'].value, 'fresh');
+        assert.equal(inputs['input[name="destinationSelection"]'].value, '[1]');
+        assert.equal(inputs['input[name="odometer"]'].value, '12345');
+        assert.equal(hidden.length, 1);
+    });
+}
+
+test('ошибка конфликта показывает сообщение и оставляет редактор и ввод', async () => {
+    const { controller, inputs } = setupSend();
+    let calls = 0;
+    context.fetch = async () => { calls++; return { ok: false, status: 422, json: async () => ({ result: 'error', status: 422, data: null, message: 'Снимок устарел' }) }; };
+    await controller.send({ action: '/update' }, controller.modalTarget);
+    assert.equal(calls, 1);
+    assert.equal(toasts[0].message, 'Снимок устарел');
+    assert.equal(controller.cityTarget.value, 'Введённый город');
+    assert.equal(inputs['input[name="odometer"]'].value, '12345');
+    assert.equal(controller.listTarget.innerHTML, 'old routes');
+    assert.equal(hidden.length, 0);
+});
+
+for (const failure of ['network', 'invalid', '5xx']) {
+    test(`${failure}: только GET для восстановления, новый снимок требует повторного выбора`, async () => {
+        const { controller, inputs, selectionList } = setupSend();
+        const calls = [];
+        context.fetch = async (url, options) => {
+            calls.push({ url, options });
+            if (calls.length === 1) {
+                if (failure === 'network') throw new Error('offline');
+                if (failure === '5xx') return { ok: false, status: 500, json: async () => ({ result: 'error', message: 'Ошибка' }) };
+                return { ok: true, status: 200, json: async () => wrapped(result({ html: null })) };
+            }
+            return { ok: true, status: 200, json: async () => wrapped(result({ selectedCount: 0, selectionJson: '[]', selectionHtml: 'unchecked' })) };
+        };
+        await controller.send({ action: '/update' }, controller.modalTarget);
+        assert.equal(calls.length, 2);
+        assert.equal(calls[0].options.method, 'POST');
+        assert.match(calls[1].url, /snapshotSignature=old/);
+        assert.equal(selectionList.innerHTML, 'unchecked');
+        assert.equal(inputs['input[name="destinationSnapshotSignature"]'].value, 'old');
+        assert.equal(inputs['input[name="destinationSelectionMode"]'].value, 'include');
+        assert.equal(inputs['input[name="destinationSelection"]'].value, '[1]');
+        assert.equal(inputs['input[name="odometer"]'].value, '12345');
+        assert.equal(controller.cityTarget.value, 'Введённый город');
+        assert.equal(hidden.length, 0);
+        assert.match(toasts[0].message, /выберите направления заново/);
+        await controller.send({ action: '/update' }, controller.modalTarget);
+        assert.equal(calls.length, 2);
+    });
+}
+
+test('восстановление неизменного снимка сохраняет выбор; повреждённый GET не меняет DOM', async () => {
+    const { controller, inputs } = setupSend();
+    context.fetch = async () => ({ ok: true, status: 200, json: async () => wrapped(result({ signature: 'old' })) });
+    assert.equal(await controller.refreshRoutes(), true);
+    assert.equal(inputs['input[name="destinationSelection"]'].value, '[1]');
+    context.fetch = async () => ({ ok: true, status: 200, json: async () => wrapped(result({ selectedCount: 2 })) });
+    assert.equal(await controller.refreshRoutes(), false);
+    assert.equal(controller.listTarget.innerHTML, 'routes');
+    assert.equal(inputs['input[name="destinationSnapshotSignature"]'].value, 'old');
+});
+
+test('подпись удаления берётся при отправке после подтверждения нового выбора', async () => {
+    const { controller, inputs } = setupSend();
+    controller.element.dataset.destinationCurrentSignature = 'fresh';
+    inputs['input[name="destinationSnapshotSignature"]'].value = 'fresh';
+    controller.deleteLocationId = 'location-id';
+    const body = new Map([['snapshotSignature', 'stale-from-button']]);
+    controller.formData = () => body;
+    let sent;
+    context.fetch = async (url, options) => { sent = options.body; return { ok: true, status: 200, json: async () => wrapped(result()) }; };
+    await controller.send({ action: '/delete' }, { id: 'deleteModal' });
+    assert.equal(sent.get('snapshotSignature'), 'fresh');
+});
+
+test('удаление по индексу сохраняет исходную подпись, чтобы не удалить другую строку', async () => {
+    const { controller, inputs } = setupSend();
+    controller.element.dataset.destinationCurrentSignature = 'fresh';
+    inputs['input[name="destinationSnapshotSignature"]'].value = 'fresh';
+    controller.deleteLocationId = '';
+    const body = new Map([['snapshotSignature', 'old']]);
+    controller.formData = () => body;
+    context.fetch = async (url, options) => {
+        assert.equal(options.body.get('snapshotSignature'), 'old');
+        return { ok: false, status: 422, json: async () => ({ result: 'error', message: 'Снимок устарел' }) };
+    };
+    await controller.send({ action: '/delete/0' }, { id: 'deleteModal' });
+    assert.equal(body.get('snapshotSignature'), 'old');
+});
+
+test('обновление маршрутов не перезаписывает выбор, изменённый во время запроса', async () => {
+    const { controller, inputs } = setupSend();
+    let finish;
+    context.fetch = () => new Promise((resolve) => { finish = resolve; });
+    const request = controller.refreshRoutes();
+    inputs['input[name="destinationSelection"]'].value = '[0]';
+    finish({ ok: true, status: 200, json: async () => wrapped(result({ signature: 'old' })) });
+    assert.equal(await request, false);
+    assert.equal(inputs['input[name="destinationSelection"]'].value, '[0]');
+    assert.equal(controller.listTarget.innerHTML, 'old routes');
+});
+
+test('повторное обновление не подтверждает прежний выбор после конфликта', async () => {
+    const { controller, inputs } = setupSend();
+    controller.element.dataset.destinationCurrentSignature = 'fresh';
+    let url;
+    context.fetch = async (value) => {
+        url = value;
+        return { ok: true, status: 200, json: async () => wrapped(result({ selectedCount: 0, selectionJson: '[]' })) };
+    };
+    assert.equal(await controller.refreshRoutes(), 'changed');
+    assert.doesNotMatch(url, /selection/);
+    assert.equal(inputs['input[name="destinationSnapshotSignature"]'].value, 'old');
+    assert.equal(inputs['input[name="destinationSelection"]'].value, '[1]');
+});
+
+test('редактирование и выбор из справочника передают подписанный снимок точки', () => {
+    const controller = modal();
+    controller.locationProofTarget = { value: 'stale' };
+    controller.hasLocationProofTarget = true;
+
+    controller.create();
+    assert.equal(controller.locationProofTarget.value, '');
+
+    controller.edit({ currentTarget: { dataset: {
+        routeIndex: '0', routeCountry: 'Россия', routeCity: 'Курган', routeProof: 'row-proof',
+    } } });
+    assert.equal(controller.locationProofTarget.value, 'row-proof');
+
+    controller.select({ detail: { country: 'Россия', city: 'Курган', approvalProof: 'catalog-proof' } });
+    assert.equal(controller.locationProofTarget.value, 'catalog-proof');
+
+    controller.addLocation({ currentTarget: { dataset: {
+        routeId: 'location-id', routeCountry: 'Россия', routeCity: 'Курган', routeProof: 'card-proof',
+    } } });
+    assert.equal(controller.locationProofTarget.value, 'card-proof');
+});
+
+test('пробел на строке направления активирует редактирование и не прокручивает страницу', () => {
+    const controller = modal();
+    const event = {
+        type: 'keydown', key: ' ', prevented: false,
+        preventDefault() { this.prevented = true; },
+        target: { closest: () => null },
+        currentTarget: { dataset: { routeIndex: '0', routeCountry: 'Россия', routeCity: 'Курган' } },
+    };
+
+    controller.rowEdit(event);
+
+    assert.equal(event.prevented, true);
+    assert.equal(controller.cityTarget.value, 'Курган');
+});
+
+test('успешное редактирование точки через маршруты синхронизирует карточки и подпись утверждения', async () => {
+    const { controller, inputs } = setupSend();
+    const applied = [];
+    controller.application = {
+        getControllerForElementAndIdentifier: (element, identifier) => identifier === 'location-edit' ? { apply(location) { applied.push(location); } } : null,
+    };
+    controller.receiptTarget = { value: '' };
+    controller.hasReceiptTarget = true;
+    inputs['[data-role="locations-receipt"]'] = { value: 'old-receipt' };
+    context.fetch = async () => ({
+        ok: true,
+        status: 200,
+        json: async () => wrapped(result({
+            location: { id: 'location-id', street: 'Новая улица', approvalProof: 'fresh-proof' },
+            receipt: 'new-receipt',
+        })),
+    });
+    toasts.length = 0;
+
+    await controller.send({ action: '/update' }, controller.modalTarget);
+
+    assert.equal(inputs['[data-role="locations-receipt"]'].value, 'new-receipt');
+    assert.equal(controller.receiptTarget.value, 'new-receipt');
+    assert.equal(applied.length, 1);
+    assert.equal(applied[0].id, 'location-id');
+    assert.equal(applied[0].street, 'Новая улица');
+    assert.equal(applied[0].approvalProof, 'fresh-proof');
+    assert.equal(applied[0].receipt, 'new-receipt');
+    assert.match(toasts[0].message, /Мои маршруты обновлены/);
+});
+
+test('ответ на изменение направления не затирает выбор, изменённый во время запроса', async () => {
+    const { controller, inputs } = setupSend();
+    let finish;
+    context.fetch = () => new Promise((resolve) => { finish = resolve; });
+    const pending = controller.send({ action: '/update' }, controller.modalTarget);
+    inputs['input[name="destinationSelection"]'].value = '[0]';
+    finish({
+        ok: true,
+        status: 200,
+        json: async () => wrapped(result({ selectionMode: 'include', selectionJson: '[1]' })),
+    });
+    toasts.length = 0;
+
+    await pending;
+
+    assert.equal(inputs['input[name="destinationSelection"]'].value, '[0]');
+    assert.equal(inputs['input[name="destinationSnapshotSignature"]'].value, 'old');
+    assert.equal(inputs['input[name="destinationSelectionMode"]'].value, 'include');
+    assert.equal(controller.listTarget.innerHTML, 'routes');
+    assert.match(toasts[0].message, /выберите направления заново/);
+});
+
+test('неоднозначное обновление открытого выбора не подтверждает новые индексы', async () => {
+    const { controller, inputs, selectionList } = setupSend();
+    const replacements = [];
+    controller.application = {
+        getControllerForElementAndIdentifier: (_element, identifier) => identifier === 'destination-selection'
+            ? { replaceList(html, sameSnapshot) { replacements.push({ html, sameSnapshot }); return false; } }
+            : null,
+    };
+    context.fetch = async () => ({ ok: true, status: 200, json: async () => wrapped(result()) });
+
+    await controller.send({ action: '/update' }, controller.modalTarget);
+
+    assert.deepEqual(replacements, [{ html: 'selection', sameSnapshot: false }]);
+    assert.equal(selectionList.innerHTML, 'old selection');
+    assert.equal(inputs['input[name="destinationSnapshotSignature"]'].value, 'old');
+    assert.equal(inputs['input[name="destinationSelection"]'].value, '[1]');
+    assert.match(toasts[0].message, /выберите направления заново/);
+});
+
+test('восстановление после сетевой ошибки передаёт открытый выбор компоненту модалки', async () => {
+    const { controller, inputs, selectionList } = setupSend();
+    const replacements = [];
+    controller.application = {
+        getControllerForElementAndIdentifier: (_element, identifier) => identifier === 'destination-selection'
+            ? { replaceList(html, sameSnapshot) { replacements.push({ html, sameSnapshot }); return false; } }
+            : null,
+    };
+    let count = 0;
+    context.fetch = async () => {
+        count++;
+        if (count === 1) throw new Error('offline');
+        return { ok: true, status: 200, json: async () => wrapped(result({ selectedCount: 0, selectionJson: '[]', selectionHtml: 'fresh list' })) };
+    };
+
+    await controller.send({ action: '/update' }, controller.modalTarget);
+
+    assert.equal(count, 2);
+    assert.deepEqual(replacements, [{ html: 'fresh list', sameSnapshot: false }]);
+    assert.equal(selectionList.innerHTML, 'old selection');
+    assert.equal(inputs['input[name="destinationSnapshotSignature"]'].value, 'old');
+    assert.match(toasts[0].message, /выберите направления заново/);
+});
+
+test('конфликт точки показывает актуальную версию и требует явного повтора', async () => {
+    const { controller, inputs } = setupSend();
+    const signatureInput = { value: 'old' };
+    const fakeForm = { action: '/update' };
+    controller.modalTarget = { querySelector: (selector) => selector === 'form' ? fakeForm : selector === 'input[name="snapshotSignature"]' ? signatureInput : null };
+    controller.hasModalTarget = true;
+    controller.locationProofTarget = { value: 'old-proof' };
+    controller.hasLocationProofTarget = true;
+    const conflictBox = { hidden: true };
+    conflictBox.classList = {
+        add(name) { if (name === 'd-none') conflictBox.hidden = true; },
+        remove(name) { if (name === 'd-none') conflictBox.hidden = false; },
+    };
+    controller.conflictBoxTarget = conflictBox;
+    controller.hasConflictBoxTarget = true;
+    controller.conflictAddressTarget = { textContent: '' };
+    controller.hasConflictAddressTarget = true;
+    const sent = [];
+    controller.formData = () => {
+        sent.push({ proof: controller.locationProofTarget.value, signature: signatureInput.value });
+        return { set() {} };
+    };
+    inputs['input[name="destinationSnapshotSignature"]'] = { value: 'old' };
+    let calls = 0;
+    context.fetch = async () => {
+        calls++;
+        if (calls === 1) {
+            return {
+                ok: false,
+                status: 422,
+                json: async () => ({
+                    result: 'error', status: 422,
+                    data: { current: { id: 'location-id', title: 'Актуальный адрес', approvalProof: 'fresh-proof' }, signature: 'fresh-signature' },
+                    message: 'Точка изменилась.',
+                }),
+            };
+        }
+        return { ok: true, status: 200, json: async () => wrapped(result({ signature: 'after-save-signature' })) };
+    };
+
+    await controller.send({ action: '/update' }, controller.modalTarget);
+    assert.equal(calls, 1);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].proof, 'old-proof');
+    assert.equal(sent[0].signature, 'old');
+    assert.equal(conflictBox.hidden, false);
+    assert.equal(controller.conflictAddressTarget.textContent, 'Актуальный адрес');
+    assert.equal(controller.locationProofTarget.value, 'old-proof');
+    assert.equal(controller.cityTarget.value, 'Введённый город');
+
+    await controller.retryWithCurrent({ preventDefault() {} });
+
+    assert.equal(calls, 2);
+    assert.equal(sent.length, 2);
+    assert.equal(sent[1].proof, 'fresh-proof');
+    assert.equal(sent[1].signature, 'fresh-signature');
+    assert.equal(conflictBox.hidden, true);
+    assert.equal(controller.cityTarget.value, 'Введённый город');
+});

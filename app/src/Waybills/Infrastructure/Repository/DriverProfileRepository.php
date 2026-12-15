@@ -11,6 +11,8 @@ use App\Waybills\Domain\Repository\DriverProfileRepositoryInterface;
 use App\Waybills\Domain\Repository\ProfileFilter;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use Doctrine\DBAL\LockMode;
+use Doctrine\ORM\Query;
 use Doctrine\ORM\Tools\Pagination\Paginator;
 use Doctrine\Persistence\ManagerRegistry;
 
@@ -25,6 +27,50 @@ final class DriverProfileRepository extends ServiceEntityRepository implements D
     public function findOneById(string $id): ?DriverProfile
     {
         return $this->findOneBy(['id' => $id]);
+    }
+
+    public function withLocked(string $id, callable $operation): mixed
+    {
+        return $this->lockedTransaction(fn (): mixed => $operation($this->find($id, LockMode::PESSIMISTIC_WRITE)));
+    }
+
+    public function withLockedOwner(string $ownerId, callable $operation): mixed
+    {
+        return $this->lockedTransaction(function () use ($ownerId, $operation): mixed {
+            $profile = $this->createQueryBuilder('p')
+                ->where('p.ownerId = :ownerId')
+                ->setParameter('ownerId', $ownerId)
+                ->getQuery()
+                ->setHint(Query::HINT_REFRESH, true)
+                ->setLockMode(LockMode::PESSIMISTIC_WRITE)
+                ->getOneOrNullResult();
+
+            return $operation($profile);
+        });
+    }
+
+    /**
+     * Транзакция с блокировкой строки профиля. В отличие от wrapInTransaction не
+     * закрывает EntityManager при доменном отказе — отказ можно показать и
+     * повторить в том же запросе.
+     */
+    private function lockedTransaction(callable $operation): mixed
+    {
+        $manager = $this->getEntityManager();
+        $connection = $manager->getConnection();
+        $connection->beginTransaction();
+        try {
+            $result = $operation();
+            $manager->flush();
+            $connection->commit();
+
+            return $result;
+        } catch (\Throwable $exception) {
+            if ($connection->isTransactionActive()) {
+                $connection->rollBack();
+            }
+            throw $exception;
+        }
     }
 
     public function findByFilter(ProfileFilter $filter): PaginationResult

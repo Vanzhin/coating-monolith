@@ -1,0 +1,64 @@
+{# Общий список точек «Моих маршрутов» с действиями редактирования/удаления.
+   Выбор для автоподбора живёт отдельно в модалке/fallback и не дублируется здесь.
+   Ожидает: routeDestinations, canEditRoutes, locked, destinationSnapshotSignature. #}
+{% for destination in routeDestinations %}
+    {% set routeTitle = destination.enterprise ?: (destination.location.city ? destination.location.city.name : destination.location.street) %}
+    {% set canEditPoint = canEditRoutes and not locked and destination.location.id is not null and locationPermissions[destination.location.id]|default(false) %}
+    <div class="wb-route-row"{% if canEditPoint %} role="button" tabindex="0"
+         data-action="click->route-destination-modal#rowEdit keydown.enter->route-destination-modal#rowEdit keydown.space->route-destination-modal#rowEdit"{% endif %}
+         data-route-index="{{ loop.index0 }}"
+         data-route-id="{{ destination.location.id }}"
+         data-route-proof="{{ locationProofs[destination.location.id]|default('') }}"
+         data-route-country="{{ destination.location.country }}"
+         data-route-city-type="{{ destination.location.city?.type?.value ?? '' }}"
+         data-route-city="{{ destination.location.city ? destination.location.city.name : '' }}"
+         data-route-street="{{ destination.location.street }}"
+         data-route-house="{{ destination.location.house }}"
+         data-route-enterprise="{{ destination.enterprise ?? '' }}"
+         data-route-latitude="{{ destination.location.latitude ?? '' }}"
+         data-route-longitude="{{ destination.location.longitude ?? '' }}"
+         data-route-distance="{{ destination.distance }}"
+         {% if canEditPoint %}title="Редактировать точку"{% endif %}>
+        <span class="wb-route-icon" aria-hidden="true"><i class="bi bi-geo-alt"></i></span>
+        <span class="wb-route-body">
+            <strong class="wb-route-title">{{ routeTitle }}</strong>
+            <small class="wb-route-addr">{{ destination.location.toString() }}</small>
+            <small class="wb-route-km">{{ destination.distance }} км</small>
+        </span>
+        {% if canEditRoutes and not locked %}
+            <div class="dropdown wb-route-menu">
+                <button type="button" class="btn btn-sm btn-link text-body-secondary p-1" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Действия с точкой «{{ routeTitle }}»" title="Действия с точкой"><i class="bi bi-three-dots-vertical"></i></button>
+                <ul class="dropdown-menu dropdown-menu-end">
+                    {% if canEditPoint %}
+                    <li>
+                        <button type="button" class="dropdown-item" data-action="route-destination-modal#edit"
+                                data-route-index="{{ loop.index0 }}"
+                                data-route-id="{{ destination.location.id }}"
+                                data-route-proof="{{ locationProofs[destination.location.id]|default('') }}"
+                                data-route-country="{{ destination.location.country }}"
+                                data-route-city-type="{{ destination.location.city?.type?.value ?? '' }}"
+                                data-route-city="{{ destination.location.city ? destination.location.city.name : '' }}"
+                                data-route-street="{{ destination.location.street }}"
+                                data-route-house="{{ destination.location.house }}"
+                                data-route-enterprise="{{ destination.enterprise ?? '' }}"
+                                data-route-latitude="{{ destination.location.latitude ?? '' }}"
+                                data-route-longitude="{{ destination.location.longitude ?? '' }}"
+                                data-route-distance="{{ destination.distance }}"><i class="bi bi-pencil me-2"></i>Редактировать</button>
+                    </li>
+                    {% endif %}
+                    <li>
+                        <button type="button" class="dropdown-item text-danger" data-bs-toggle="modal" data-bs-target="#deleteModal"
+                                data-bs-title="точку «{{ routeTitle }}»"
+                                data-bs-url="{{ path('app_cabinet_waybills_profile_destination_delete', {index: loop.index0}) }}"
+                                data-bs-snapshot="{{ destinationSnapshotSignature }}"><i class="bi bi-trash me-2"></i>Удалить</button>
+                    </li>
+                </ul>
+            </div>
+        {% endif %}
+    </div>
+{% else %}
+    <div class="wb-empty">
+        <div class="wb-empty-title">Пока нет точек</div>
+        <div class="wb-empty-text">{% if canEditRoutes %}Добавьте точку — она попадёт в автоподбор{% else %}У водителя пока нет точек маршрута{% endif %}</div>
+    </div>
+{% endfor %}

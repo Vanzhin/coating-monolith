@@ -14,6 +14,7 @@
         <field name="absences" type="waybills_periods"><options><option name="jsonb">true</option></options></field>
         <field name="approvedDriver" column="approved_driver" type="waybills_driver_details" nullable="true"><options><option name="jsonb">true</option></options></field>
         <field name="approvedBase" column="approved_base" type="waybills_location" nullable="true"><options><option name="jsonb">true</option></options></field>
+        <field name="approvedDeparture" column="approved_departure" type="waybills_location" nullable="true"><options><option name="jsonb">true</option></options></field>
         <field name="approvedVehicleModel" column="approved_vehicle_model" type="text" nullable="true"/>
         <field name="approvedVehicleType" column="approved_vehicle_type" type="text" enum-type="App\Waybills\Domain\Aggregate\Vehicle\VehicleType" nullable="true"/>
         <field name="approvedRegistrationNumber" column="approved_registration_number" type="waybills_registration_number" nullable="true"/>

@@ -6,8 +6,19 @@ const vm = require('node:vm');
 
 const source = fs.readFileSync(path.resolve(__dirname, '../../../../../assets/controllers/waybill_form_controller.js'), 'utf8')
     .replace("import { Controller } from '@hotwired/stimulus';", 'class Controller {}')
-    .replace('export default class extends Controller', 'class WaybillFormController extends Controller');
+    .replace("import { updateLocationCard } from '../location_card.js';", 'function updateLocationCard() {}')
+    .replace('export default class WaybillFormController extends Controller', 'class WaybillFormController extends Controller');
 const WaybillFormController = vm.runInNewContext(`${source}\nWaybillFormController;`);
+
+test('JS показывает элементы управления добавленными строками', () => {
+    const controller = new WaybillFormController();
+    const controls = [{ hidden: true }, { hidden: true }];
+    controller.element = { querySelectorAll: () => controls };
+
+    controller.showJsControls();
+
+    assert.deepEqual(controls.map((control) => control.hidden), [false, false]);
+});
 
 function tripControl(value) {
     const classes = new Set();
@@ -41,7 +52,7 @@ function trip(fields) {
     const classes = new Set();
     const classList = { toggle(name, force) { if (force) classes.add(name); else classes.delete(name); }, contains(name) { return classes.has(name); } };
     return {
-        inputs, summary, summaryElement, details, departures, insertion, classList, typeahead,
+        inputs, summary, summaryElement, details, departures, insertion, classList, typeahead, dataset: {},
         querySelector(selector) {
             if (selector === 'summary') return summaryElement;
             if (selector === 'details') return this.details;
@@ -89,6 +100,8 @@ function odometerPreview(rows, start = '100', end = '') {
     controller.distanceTarget = { textContent: '' };
     controller.calculatedTarget = { textContent: '' };
     controller.differenceTarget = { textContent: '' };
+    controller.hasDifferenceTarget = true;
+    controller.hasDifferenceTextTarget = false;
     controller.tripRows = () => rows;
     return controller;
 }
@@ -286,9 +299,11 @@ test('refresh links departures, updates summaries and hides insertion after the 
     assert.equal(second.insertion.hidden, true);
     controller.tripRows = () => [first];
     controller.refreshTrips();
-    const added = trip({ locationId: '', country: '', cityType: '', city: '', street: '', house: '', enterprise: '', date: '', distance: '' });
+    const added = trip({ locationId: '', linked: '', seenAddress: '', country: '', cityType: '', city: '', street: '', house: '', enterprise: '', date: '', distance: '' });
     controller.copyReturnTrip(first, added);
     assert.equal(added.inputs.locationId.value, 'base-id');
+    assert.equal(added.inputs.linked.value, '1');
+    assert.equal(added.inputs.seenAddress.value, 'Россия|База||||');
     assert.equal(added.typeahead.value, 'Россия, База');
     assert.deepEqual(JSON.parse(added.typeahead.attributes['data-typeahead-existing-value']), { id: 'base-id', title: 'Россия, База' });
 });
@@ -300,13 +315,30 @@ test('return trip copies manual departure address without catalog id', () => {
     controller.tripRows = () => [first];
     controller.recalculate = () => {};
     controller.refreshTrips();
-    const added = trip({ locationId: '', country: '', cityType: '', city: '', street: '', house: '', enterprise: '', date: '', distance: '' });
+    const added = trip({ locationId: '', linked: '', seenAddress: 'stale', country: '', cityType: '', city: '', street: '', house: '', enterprise: '', date: '', distance: '' });
 
     controller.copyReturnTrip(first, added);
 
     assert.equal(added.inputs.locationId.value, '');
+    assert.equal(added.inputs.seenAddress.value, '');
     assert.equal(added.typeahead.value, 'Россия, База');
     assert.equal(added.typeahead.attributes['data-typeahead-existing-value'], undefined);
+});
+
+test('обратная поездка сохраняет подпись выбранной точки', () => {
+    const controller = new WaybillFormController();
+    const first = routeTrip('10', { locationId: 'selected-id', locationProof: 'signed-point', linked: '1', city: 'Клиент' });
+    const second = routeTrip('20', { city: 'Другая точка' });
+    controller.initialLocationValue = { country: 'Россия', city: 'База' };
+    controller.tripRows = () => [first, second];
+    controller.recalculate = () => {};
+    controller.refreshTrips();
+    const added = trip({ locationId: '', locationProof: '', linked: '', seenAddress: '', country: '', cityType: '', city: '', street: '', house: '', enterprise: '', date: '', distance: '' });
+
+    controller.copyReturnTrip(second, added);
+
+    assert.equal(added.inputs.locationId.value, 'selected-id');
+    assert.equal(added.inputs.locationProof.value, 'signed-point');
 });
 
 test('manual and catalog address changes preserve the entered odometer', () => {
@@ -341,8 +373,14 @@ test('refueling empty state follows dynamic additions and removals', () => {
             assert.equal(selector, '[data-waybill-form-target~="refuelingRow"]');
             return this.hasRows ? {} : null;
         },
+        querySelectorAll(selector) {
+            assert.equal(selector, '[data-waybill-form-target~="refuelingRow"]');
+            return this.hasRows ? [{}] : [];
+        },
     };
+    const count = { textContent: '' };
     controller.element = { querySelector(selector) {
+        if (selector === '[data-waybill-form-target="refuelingCount"]') return count;
         assert.equal(selector, '[data-waybill-form-target="refuelingEmpty"]');
         return empty;
     } };
@@ -356,12 +394,15 @@ test('refueling empty state follows dynamic additions and removals', () => {
 
     controller.refreshCollectionState('refueling');
     assert.equal(empty.hidden, false);
+    assert.equal(count.textContent, '0');
     controller.add({ params: { kind: 'refueling' } });
     assert.equal(empty.hidden, true);
+    assert.equal(count.textContent, '1');
 
     const row = { remove() { rows.hasRows = false; } };
     controller.remove({ params: { kind: 'refueling' }, currentTarget: { closest: () => row } });
     assert.equal(empty.hidden, false);
+    assert.equal(count.textContent, '0');
 });
 
 test('decimal refueling total preserves fractional precision without binary rounding artifacts', () => {
@@ -410,6 +451,8 @@ test('difference badge has ok, bad and neutral presentation', () => {
     };
     controller.differenceTarget.querySelector = () => icon;
     controller.differenceTextTarget = { textContent: '' };
+    controller.hasDifferenceTarget = true;
+    controller.hasDifferenceTextTarget = true;
 
     controller.recalculate();
     assert.equal(controller.differenceTextTarget.textContent, 'Расхождение: 0 км');
@@ -426,6 +469,23 @@ test('difference badge has ok, bad and neutral presentation', () => {
     assert.equal(controller.differenceTextTarget.textContent, 'Расхождение: —');
     assert.equal(classes.has('wb-diff--neutral'), true);
     assert.equal(icon.className, 'bi bi-dash-circle');
+});
+
+test('recalculate does not touch missing difference targets (real markup has no difference badge)', () => {
+    const controller = new WaybillFormController();
+    controller.startValue = '100';
+    controller.endTarget = { value: '184' };
+    controller.startOdometerTarget = { textContent: '' };
+    controller.distanceTarget = { textContent: '' };
+    controller.calculatedTarget = { textContent: '' };
+    // В актуальной разметке целей difference/differenceText нет: has…Target=false.
+    controller.hasDifferenceTarget = false;
+    controller.hasDifferenceTextTarget = false;
+    controller.tripRows = () => [routeTrip('84')];
+
+    assert.doesNotThrow(() => controller.recalculate());
+    assert.equal(controller.distanceTarget.textContent, '84 км');
+    assert.equal(controller.calculatedTarget.textContent, '184 км');
 });
 
 test('trip count follows the current rows and refreshes the empty state', () => {
@@ -817,4 +877,297 @@ test('removing an animated trip and disconnecting leave no fixed height or stale
     assert.equal(third.content.style.height, '');
     assert.equal(third.content.style.overflow, '');
     assert.equal(third.content.currentAnimation.cancelled, true);
+});
+
+
+test('timeline uses inclusive calendar days without UTC-sensitive date substitution', () => {
+    assert.equal(WaybillFormController.timelineFraction('2026-01-01', '2026-01-01', '2026-01-01'), 0);
+    assert.equal(WaybillFormController.timelineFraction('2028-02-29', '2028-02-28', '2028-03-01'), 0.5);
+    assert.equal(WaybillFormController.timelineFraction('2027-01-01', '2026-12-31', '2027-01-02'), 0.5);
+    assert.equal(WaybillFormController.timelineFraction('2026-01-31', '2026-01-01', '2026-01-31'), 1);
+    assert.equal(WaybillFormController.timelineFraction('2026-02-29', '2026-02-01', '2026-03-01'), null);
+    assert.equal(WaybillFormController.timelineFraction('2026-02-30', '2026-02-01', '2026-03-01'), null);
+    assert.equal(WaybillFormController.timelineFraction('2026-01-02', '2026-01-01', '2026-01-03'), 0.5);
+    assert.equal(WaybillFormController.timelineFraction('2026-01-04', '2026-01-01', '2026-01-03'), null);
+});
+
+test('autopick progress reports exact kilometres, neutral states and overflow', () => {
+    const controller = new WaybillFormController();
+    const attributes = {};
+    controller.autopickRemainingTarget = { textContent: '' };
+    controller.hasAutopickRemainingTarget = true;
+    controller.autopickStateTarget = { textContent: '' };
+    controller.hasAutopickStateTarget = true;
+    controller.autopickBarFillTarget = { style: {} };
+    controller.hasAutopickBarFillTarget = true;
+    controller.autopickBarTarget = { setAttribute(name, value) { attributes[name] = value; } };
+    controller.hasAutopickBarTarget = true;
+
+    controller.updateAutopick(40n, 100n);
+    assert.equal(controller.autopickRemainingTarget.textContent, '60 км');
+    assert.equal(controller.autopickStateTarget.textContent, 'Осталось распределить');
+    assert.equal(controller.autopickBarFillTarget.style.width, '40%');
+    assert.equal(attributes['aria-label'], 'Поездки: 40 км из 100 км. Осталось 60 км');
+
+    controller.updateAutopick(120n, 100n);
+    assert.equal(controller.autopickRemainingTarget.textContent, '+20 км');
+    assert.equal(controller.autopickStateTarget.textContent, 'Превышение пробега');
+    assert.equal(controller.autopickBarFillTarget.style.width, '100%');
+    assert.equal(attributes['aria-label'], 'Поездки: 120 км из 100 км. Превышение 20 км');
+
+    controller.updateAutopick(null, null);
+    assert.equal(controller.autopickRemainingTarget.textContent, '—');
+    assert.equal(controller.autopickStateTarget.textContent, 'Проверьте расстояния поездок');
+    assert.equal(controller.autopickBarFillTarget.style.width, '0%');
+    controller.updateAutopick(0n, null);
+    assert.equal(controller.autopickStateTarget.textContent, 'Укажите конечную цель');
+    controller.updateAutopick(0n, 0n);
+    assert.equal(controller.autopickStateTarget.textContent, 'Проверьте диапазон пробега');
+
+    controller.updateAutopick(9007199254740993n, 100000000000000000000n);
+    assert.equal(controller.autopickRemainingTarget.textContent, '99 990 992 800 745 259 007 км');
+});
+
+test('journal day labels preserve invalid input instead of normalizing it to another day', () => {
+    const controller = new WaybillFormController();
+
+    assert.equal(controller.journalDayLabel('2028-02-29'), '29 февраля');
+    assert.equal(controller.journalDayLabel('2026-02-30'), 'Некорректная дата: 2026-02-30');
+    assert.equal(controller.journalDayLabel(''), 'Без даты');
+});
+
+function closeTo(actual, expected, message) {
+    assert.ok(Math.abs(actual - expected) < 1e-9, `${message}: ${actual} != ${expected}`);
+}
+
+function absenceRow(from, to) {
+    const inputs = { from: { value: from }, to: { value: to } };
+
+    return { querySelector: (selector) => inputs[/^\[name\$="\[(.+)\]"\]$/.exec(selector)?.[1]] ?? null };
+}
+
+test('absence intervals cover whole days from midpoint to midpoint without a UTC shift', () => {
+    const first = WaybillFormController.timelineSpan('2026-01-01', '2026-01-01', '2026-01-01', '2026-01-31');
+    assert.equal(first.clippedStart, false);
+    assert.equal(first.clippedEnd, false);
+    closeTo(first.left, 0, 'first day left');
+    closeTo(first.right, 1 / 60, 'first day right');
+
+    const last = WaybillFormController.timelineSpan('2026-01-31', '2026-01-31', '2026-01-01', '2026-01-31');
+    closeTo(last.left, 59 / 60, 'last day left');
+    closeTo(last.right, 1, 'last day right');
+
+    const middle = WaybillFormController.timelineSpan('2026-01-10', '2026-01-12', '2026-01-01', '2026-01-31');
+    closeTo(middle.left, 0.3 - 1 / 60, 'middle left');
+    closeTo(middle.right, 11 / 30 + 1 / 60, 'middle right');
+
+    const year = WaybillFormController.timelineSpan('2025-12-31', '2026-01-01', '2025-12-30', '2026-01-02');
+    closeTo(year.left, 1 / 6, 'year change left');
+    closeTo(year.right, 5 / 6, 'year change right');
+
+    const leap = WaybillFormController.timelineSpan('2028-02-29', '2028-02-29', '2028-02-28', '2028-03-01');
+    closeTo(leap.left, 0.25, 'leap day left');
+    closeTo(leap.right, 0.75, 'leap day right');
+
+    const single = WaybillFormController.timelineSpan('2026-01-01', '2026-01-01', '2026-01-01', '2026-01-01');
+    assert.deepEqual([single.left, single.right], [0, 1]);
+
+    assert.equal(WaybillFormController.timelineSpan('2026-01-01', '2026-01-03', '2026-01-05', '2026-01-10'), null);
+    assert.equal(WaybillFormController.timelineSpan('2026-02-30', '2026-03-01', '2026-02-01', '2026-03-01'), null);
+    assert.equal(WaybillFormController.timelineSpan('2026-01-03', '2026-01-01', '2026-01-01', '2026-01-31'), null);
+    assert.equal(WaybillFormController.timelineSpan('2026-01-01', '2026-01-01', '2026-01-31', '2026-01-01'), null);
+});
+
+test('absence intervals outside the sheet are clipped and marked with the visible bounds', () => {
+    const clipped = WaybillFormController.timelineSpan('2026-01-01', '2026-01-07', '2026-01-05', '2026-01-10');
+
+    assert.equal(clipped.clippedStart, true);
+    assert.equal(clipped.clippedEnd, false);
+    assert.deepEqual([clipped.first, clipped.last], ['2026-01-05', '2026-01-07']);
+    closeTo(clipped.left, 0, 'clipped left');
+    closeTo(clipped.right, 0.5, 'clipped right');
+
+    const singleDaySheet = WaybillFormController.timelineSpan('2025-12-30', '2026-01-03', '2026-01-01', '2026-01-01');
+    assert.equal(singleDaySheet.clippedStart, true);
+    assert.equal(singleDaySheet.clippedEnd, true);
+    assert.deepEqual([singleDaySheet.left, singleDaySheet.right], [0, 1]);
+
+    assert.equal(WaybillFormController.timelineDays('2026-01-01', '2026-01-31'), 31);
+    assert.equal(WaybillFormController.timelineDays('2028-02-28', '2028-03-01'), 3);
+    assert.equal(WaybillFormController.timelineDays('2026-01-31', '2026-01-01'), 0);
+});
+
+test('exact calendar ranges are formatted for captions and screen readers', () => {
+    assert.equal(WaybillFormController.formatCalendarRange('2026-01-10', '2026-01-12'), '10.01.2026–12.01.2026');
+    assert.equal(WaybillFormController.formatCalendarRange('2026-01-10', '2026-01-10'), '10.01.2026');
+    assert.equal(WaybillFormController.formatCalendarRange('', ''), '—');
+});
+
+test('absence state and caption keep visible periods, conflicts and unrepresented input', () => {
+    const controller = new WaybillFormController();
+    const days = new Map([
+        ['2026-01-11', { fraction: 10 / 30, auto: 2, manual: 0 }],
+        ['2026-01-20', { fraction: 19 / 30, auto: 0, manual: 1 }],
+    ]);
+    controller.absenceRows = () => [
+        absenceRow('2026-01-10', '2026-01-12'),
+        absenceRow('', '2026-01-12'),
+        absenceRow('2026-01-12', '2026-01-10'),
+        absenceRow('2025-12-01', '2025-12-05'),
+    ];
+    controller.hasTimelineAbsencesTarget = true;
+    controller.timelineAbsencesTarget = { textContent: '' };
+
+    const state = controller.timelineAbsenceState('2026-01-01', '2026-01-31', days);
+    assert.equal(state.total, 4);
+    assert.equal(state.invalid, 2);
+    assert.equal(state.outside, 1);
+    assert.equal(state.visible.length, 1);
+    assert.equal(state.visible[0].conflictDays.join(','), '2026-01-11');
+
+    const entry = state.visible[0];
+    assert.equal(
+        controller.timelineAbsenceLabel(entry),
+        'Период без поездок: 10.01.2026–12.01.2026 · пересечение с поездкой: 11.01.2026',
+    );
+
+    controller.updateTimelineAbsences(state);
+    assert.equal(
+        controller.timelineAbsencesTarget.textContent,
+        'Без поездок: 10.01.2026–12.01.2026 — пересечение с поездкой. Не показаны: 2 периода с неполными или обратными датами, 1 период вне границ листа.',
+    );
+});
+
+test('clipped absence is described with the original and visible dates', () => {
+    const controller = new WaybillFormController();
+    const entry = { ...WaybillFormController.timelineSpan('2025-12-28', '2026-01-03', '2026-01-01', '2026-01-31'), conflictDays: [] };
+
+    assert.equal(
+        controller.timelineAbsenceLabel(entry),
+        'Период без поездок: 28.12.2025–03.01.2026 · в границах листа: 01.01.2026–03.01.2026',
+    );
+});
+
+test('an invalid sheet period reports that absence periods are not shown', () => {
+    const controller = new WaybillFormController();
+    controller.absenceRows = () => [absenceRow('2026-01-10', '2026-01-12')];
+    controller.hasTimelineAbsencesTarget = true;
+    controller.timelineAbsencesTarget = { textContent: '' };
+
+    const state = controller.timelineAbsenceState('', '', new Map());
+    assert.equal(state.period, false);
+    assert.equal(state.visible.length, 0);
+    controller.updateTimelineAbsences(state);
+
+    assert.equal(controller.timelineAbsencesTarget.textContent, 'Периоды без поездок не показаны: проверьте период путевого листа.');
+});
+
+test('absence rows are read from the current form fields, including unsaved input', () => {
+    const controller = new WaybillFormController();
+    const rows = [absenceRow('2026-01-10', '2026-01-12')];
+    controller.element = {
+        querySelector: (selector) => selector === '[data-waybill-form-target="absenceRows"]' ? { querySelectorAll: () => rows } : null,
+    };
+
+    const read = controller.absenceRows();
+    assert.equal(read.length, 1);
+    assert.equal(read[0], rows[0]);
+    assert.equal(controller.input(rows[0], 'from').value, '2026-01-10');
+});
+
+test('absence edits redraw the timeline without touching trip date bounds or form values', () => {
+    const controller = new WaybillFormController();
+    let bounds = 0;
+    let groups = 0;
+    let renders = 0;
+    controller.refreshTripDateBounds = () => { bounds += 1; };
+    controller.refreshTripDayGroups = () => { groups += 1; };
+    controller.renderTimeline = () => { renders += 1; };
+
+    controller.refreshDateBounds({ target: {
+        name: 'absences[0][from]',
+        matches: (selector) => selector === '[name$="[from]"], [name$="[to]"]',
+        closest: () => ({}),
+    } });
+    assert.deepEqual([bounds, groups, renders], [0, 0, 1]);
+
+    controller.refreshDateBounds({ target: { name: 'from', matches: () => false } });
+    assert.deepEqual([bounds, groups, renders], [1, 0, 2]);
+
+    controller.refreshDateBounds({ target: { name: 'number', matches: () => false } });
+    assert.deepEqual([bounds, groups, renders], [1, 0, 2]);
+});
+
+test('adjacent and overlapping absence ranges share one visual band without changing the input dates', () => {
+    const controller = new WaybillFormController();
+    const days = new Map([['2026-01-10', { fraction: 0.3, auto: 1, manual: 0 }]]);
+    controller.absenceRows = () => [
+        absenceRow('2026-01-05', '2026-01-07'),
+        absenceRow('2026-01-08', '2026-01-09'),
+        absenceRow('2026-01-09', '2026-01-10'),
+        absenceRow('2026-01-15', '2026-01-16'),
+    ];
+    controller.hasTimelineAbsencesTarget = true;
+    controller.timelineAbsencesTarget = { textContent: '' };
+
+    const state = controller.timelineAbsenceState('2026-01-01', '2026-01-31', days);
+    assert.equal(state.visible.length, 4);
+    const bands = controller.timelineAbsenceBands(state, days);
+
+    assert.equal(bands.length, 2);
+    assert.deepEqual([bands[0].first, bands[0].last], ['2026-01-05', '2026-01-10']);
+    assert.equal(bands[0].members.length, 3);
+    assert.deepEqual(bands[0].conflictDays.join(','), '2026-01-10');
+    closeTo(bands[0].left, 4 / 30 - 1 / 60, 'merged left');
+    closeTo(bands[0].right, 9 / 30 + 1 / 60, 'merged right');
+    assert.deepEqual([bands[1].first, bands[1].last], ['2026-01-15', '2026-01-16']);
+    assert.equal(
+        controller.timelineAbsenceLabel(bands[0]),
+        'Периоды без поездок: 05.01.2026–07.01.2026, 08.01.2026–09.01.2026, 09.01.2026–10.01.2026 · пересечение с поездкой: 10.01.2026',
+    );
+
+    controller.updateTimelineAbsences(state);
+    assert.equal(
+        controller.timelineAbsencesTarget.textContent,
+        'Без поездок: 05.01.2026–07.01.2026, 08.01.2026–09.01.2026, 09.01.2026–10.01.2026 — пересечение с поездкой, 15.01.2026–16.01.2026.',
+    );
+});
+
+test('a gap day between absence ranges keeps them apart on the scale', () => {
+    const controller = new WaybillFormController();
+    controller.absenceRows = () => [absenceRow('2026-01-05', '2026-01-06'), absenceRow('2026-01-08', '2026-01-09')];
+    controller.hasTimelineAbsencesTarget = true;
+    controller.timelineAbsencesTarget = { textContent: '' };
+
+    const state = controller.timelineAbsenceState('2026-01-01', '2026-01-31', new Map());
+    const bands = controller.timelineAbsenceBands(state, new Map());
+
+    assert.equal(bands.length, 2);
+    assert.equal(bands.map((band) => `${band.first}..${band.last}`).join('|'), '2026-01-05..2026-01-06|2026-01-08..2026-01-09');
+    closeTo(bands[0].right, 5 / 30 + 1 / 60, 'first band right');
+    closeTo(bands[1].left, 7 / 30 - 1 / 60, 'second band left');
+    assert.ok(bands[1].left - bands[0].right > 0.01, 'свободный день остаётся видимым');
+});
+
+test('a very short absence band stays visible, inside the scale and centred on its day', () => {
+    const controller = new WaybillFormController();
+    controller.timelineTrackTarget = { getBoundingClientRect: () => ({ width: 300 }) };
+
+    const narrow = controller.timelineBandGeometry({ left: 0.5, right: 0.50025 });
+    closeTo(narrow.width, 1, 'minimum width in percents for a 300px track');
+    closeTo(narrow.left, (50 + 50.025) / 2 - 0.5, 'kept centred on its day');
+    assert.ok(narrow.left + narrow.width <= 100 + 1e-9);
+
+    const start = controller.timelineBandGeometry({ left: 0, right: 0.00025 });
+    assert.equal(start.left, 0);
+    const end = controller.timelineBandGeometry({ left: 0.99975, right: 1 });
+    assert.ok(end.left + end.width <= 100 + 1e-9);
+    closeTo(end.left + end.width, 100, 'pinned to the right edge without overflow');
+
+    const wide = controller.timelineBandGeometry({ left: 0.25, right: 0.75 });
+    assert.deepEqual([wide.left, wide.width], [25, 50]);
+
+    controller.timelineTrackTarget = { getBoundingClientRect: () => ({ width: 0 }) };
+    const unmeasured = controller.timelineBandGeometry({ left: 0.25, right: 0.2501 });
+    closeTo(unmeasured.left, 25, 'exact geometry while the track is not laid out');
 });

@@ -1,13 +1,22 @@
-{% extends '/cabinet/index.html.twig' %}
+{% extends '/cabinet/waybill/base.html.twig' %}
 
 {% block title %}{{ parent() }} | Карточка водителя{% endblock %}
 
 {% block content %}
-    <div class="p-2 p-md-3 wb-page">
-        <div class="d-flex align-items-center gap-2 mb-3">
-            <h1 class="fs-5 fw-bold mb-0">Карточка водителя</h1>
+    <div class="wb-list wb-view-screen">
+        <div class="wb-heading">
+            <div>
+                <div class="wb-headingline">
+                    <h1 class="wb-h1">Карточка водителя</h1>
+                </div>
+                {% if profile.id %}
+                    <p class="wb-minor"><i class="bi bi-person-vcard" aria-hidden="true"></i>{{ profile.driverDetails.fullName.fullString() }}</p>
+                {% else %}
+                    <p class="wb-minor"><i class="bi bi-person-vcard" aria-hidden="true"></i>Водитель ещё не добавлен</p>
+                {% endif %}
+            </div>
             {% if profile.id %}
-                <a class="btn btn-outline-secondary ms-auto d-inline-flex align-items-center gap-2" href="{{ path('app_cabinet_waybills_profile_edit') }}"><i class="bi bi-pen" aria-hidden="true"></i> Редактировать</a>
+                <a class="wb-btn wb-btn--primary" href="{{ path('app_cabinet_waybills_profile_edit') }}"><i class="bi bi-pen" aria-hidden="true"></i> Редактировать</a>
             {% endif %}
         </div>
         {% if profile.id %}
@@ -55,7 +64,7 @@
                 <i class="bi bi-person-vcard wb-empty-ic" aria-hidden="true"></i>
                 <div class="wb-empty-title">Карточка водителя ещё не создана.</div>
                 <div class="wb-empty-text">Укажите данные водителя, базовую точку и направления.</div>
-                <a class="btn btn-primary mt-2" href="{{ path('app_cabinet_waybills_profile_edit') }}">Создать карточку</a>
+                <a class="wb-btn wb-btn--primary mt-3" href="{{ path('app_cabinet_waybills_profile_edit') }}">Создать карточку</a>
             </div>
         {% endif %}
     </div>

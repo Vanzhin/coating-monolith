@@ -12,6 +12,8 @@ use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Shared\Infrastructure\Exception\ForbiddenException;
 use App\Tests\Support\AuthenticatesActorTrait;
+use App\Waybills\Application\Service\LocationCatalog;
+use App\Waybills\Application\Service\RouteSnapshotSigner;
 use App\Waybills\Application\UseCase\Command\CreateDriverProfile\CreateDriverProfileCommand;
 use App\Waybills\Application\UseCase\Command\CreateDriverProfile\CreateDriverProfileCommandResult;
 use App\Waybills\Application\UseCase\Command\UpdateDriverProfile\UpdateDriverProfileCommand;
@@ -37,6 +39,8 @@ final class DriverProfileUseCasesTest extends KernelTestCase
     private CommandBusInterface $commands;
     private QueryBusInterface $queries;
     private DriverProfileRepositoryInterface $profiles;
+    private RouteSnapshotSigner $signer;
+    private LocationCatalog $locations;
     private string $owner;
 
     protected function setUp(): void
@@ -47,6 +51,8 @@ final class DriverProfileUseCasesTest extends KernelTestCase
         $this->commands = $container->get(CommandBusInterface::class);
         $this->queries = $container->get(QueryBusInterface::class);
         $this->profiles = $container->get(DriverProfileRepositoryInterface::class);
+        $this->signer = $container->get(RouteSnapshotSigner::class);
+        $this->locations = $container->get(LocationCatalog::class);
         $this->owner = (string) Uuid::v7();
         $this->authenticateAs($this->owner);
     }
@@ -82,7 +88,7 @@ final class DriverProfileUseCasesTest extends KernelTestCase
 
         // Новая база была старым направлением, а старая база становится направлением.
         $route = new RouteSettings(new Location('Клиент'), new Destination(new Location('База'), 7));
-        $this->commands->execute(new UpdateDriverProfileCommand(Uuid::fromString($result->id), $this->details('Новое имя'), $route));
+        $this->commands->execute(new UpdateDriverProfileCommand(Uuid::fromString($result->id), $this->details('Новое имя'), $route, $this->signature($result->id)));
         $this->em->clear();
         $updated = $this->profiles->findOneById($result->id);
         self::assertNotNull($updated);
@@ -100,19 +106,19 @@ final class DriverProfileUseCasesTest extends KernelTestCase
         self::assertInstanceOf(GetOwnDriverProfileQueryResult::class, $query);
         self::assertNull($query->id);
         try {
-            $this->commands->execute(new UpdateDriverProfileCommand(Uuid::fromString($result->id), $this->details('Чужой'), $this->route()));
+            $this->commands->execute(new UpdateDriverProfileCommand(Uuid::fromString($result->id), $this->details('Чужой'), $this->route(), $this->signature($result->id)));
             self::fail('Редактирование чужой карточки должно быть запрещено.');
         } catch (ForbiddenException) {
         }
         $this->authenticateAs('admin-'.Uuid::v7(), ['ROLE_ADMIN']);
-        $this->commands->execute(new UpdateDriverProfileCommand(Uuid::fromString($result->id), $this->details('Менеджер'), $this->route()));
+        $this->commands->execute(new UpdateDriverProfileCommand(Uuid::fromString($result->id), $this->details('Менеджер'), $this->route(), $this->signature($result->id)));
         $this->em->clear();
         $profile = $this->profiles->findOneById($result->id);
         self::assertNotNull($profile);
         self::assertSame($this->owner, $profile->getOwnerId());
         self::assertSame('Менеджер', $profile->getDriverDetails()->fullName->lastName->value);
         $this->authenticateAsSystem();
-        $this->commands->execute(new UpdateDriverProfileCommand(Uuid::fromString($result->id), $this->details('Система'), $this->route()));
+        $this->commands->execute(new UpdateDriverProfileCommand(Uuid::fromString($result->id), $this->details('Система'), $this->route(), $this->signature($result->id)));
         $this->em->clear();
         self::assertSame('Система', $this->profiles->findOneById($result->id)?->getDriverDetails()->fullName->lastName->value);
     }
@@ -141,7 +147,7 @@ final class DriverProfileUseCasesTest extends KernelTestCase
     public function test_update_without_vehicle_preserves_owner(): void
     {
         $result = $this->create();
-        $this->commands->execute(new UpdateDriverProfileCommand(Uuid::fromString($result->id), $this->details('Изменено'), $this->route()));
+        $this->commands->execute(new UpdateDriverProfileCommand(Uuid::fromString($result->id), $this->details('Изменено'), $this->route(), $this->signature($result->id)));
         $this->em->clear();
         $profile = $this->profiles->findOneById($result->id);
         self::assertNotNull($profile);
@@ -171,6 +177,15 @@ final class DriverProfileUseCasesTest extends KernelTestCase
         self::assertInstanceOf(CreateDriverProfileCommandResult::class, $result);
 
         return $result;
+    }
+
+    private function signature(string $id): string
+    {
+        $this->em->clear();
+        $profile = $this->profiles->findOneById($id);
+        self::assertNotNull($profile);
+
+        return $this->signer->sign($id, $this->locations->actualizeSettings($profile->getRouteSettings()));
     }
 
     private function details(string $name = 'Водитель'): DriverDetails

@@ -9,6 +9,7 @@ use App\Waybills\Domain\Aggregate\Location\Location;
 use App\Waybills\Domain\Repository\LocationFilter;
 use App\Waybills\Domain\Repository\LocationRepositoryInterface;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
+use Doctrine\DBAL\LockMode;
 use Doctrine\Persistence\ManagerRegistry;
 
 /** @extends ServiceEntityRepository<Location> */
@@ -19,9 +20,25 @@ final class LocationRepository extends ServiceEntityRepository implements Locati
         parent::__construct($registry, Location::class);
     }
 
-    public function findOneById(string $id): ?Location
+    public function findOneById(string $id, bool $forUpdate = false): ?Location
     {
-        return $this->findOneBy(['id' => $id]);
+        if (!$forUpdate) {
+            return $this->findOneBy(['id' => $id]);
+        }
+
+        $location = $this->findOneBy(['id' => $id]);
+        if (null !== $location) {
+            $em = $this->getEntityManager();
+            $unitOfWork = $em->getUnitOfWork();
+            $unitOfWork->computeChangeSet($em->getClassMetadata(Location::class), $location);
+            if ([] !== $unitOfWork->getEntityChangeSet($location)) {
+                throw new \LogicException('Нельзя перечитать точку с несохранёнными изменениями.');
+            }
+            // Doctrine не может refresh readonly UUID в уже загруженной сущности.
+            $em->detach($location);
+        }
+
+        return $this->find($id, LockMode::PESSIMISTIC_WRITE);
     }
 
     public function findByFilter(LocationFilter $filter): PaginationResult

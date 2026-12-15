@@ -95,23 +95,21 @@ final class WaybillTripsTest extends TestCase
         self::assertSame([$first], iterator_to_array($draft->route()->logs(), false));
     }
 
-    public function test_replacing_a_trip_cannot_silently_change_the_next_departure(): void
+    public function test_replacing_a_trip_updates_the_next_departure_without_changing_its_distance(): void
     {
         $vehicle = $this->vehicle();
         $draft = $this->draft($vehicle);
         $first = $this->trip($vehicle, null, '2026-01-10 10:00:00+03:00', 'Б');
-        $next = $this->trip($vehicle, $first, '2026-01-10 12:00:00+03:00', 'В');
+        $next = $this->trip($vehicle, $first, '2026-01-10 12:00:00+03:00', 'В', 4);
         $draft->setTrips($first, $next);
         $replacement = new RouteLog($first->id, $vehicle, null, $first->date, new Destination(new Location('Г'), 1), RouteLogOrigin::Manual);
         $unchangedNext = $next->withPrevious($replacement);
 
-        try {
-            $draft->setTrips($replacement, $unchangedNext);
-            self::fail('Отправление следующей поездки нельзя менять неявно.');
-        } catch (AppException $exception) {
-            self::assertStringContainsString('следующую поездку', $exception->getMessage());
-        }
-        self::assertSame([$first, $next], $draft->trips());
+        $draft->setTrips($replacement, $unchangedNext);
+
+        self::assertTrue($unchangedNext->departure()->samePlace(new Location('Г')));
+        self::assertSame(4, $unchangedNext->distanceInKilometers());
+        self::assertSame([$replacement, $unchangedNext], $draft->trips());
     }
 
     public function test_removing_a_trip_relinks_the_next_trip(): void

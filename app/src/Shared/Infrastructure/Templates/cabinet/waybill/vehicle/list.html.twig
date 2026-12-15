@@ -1,4 +1,4 @@
-{% extends '/cabinet/index.html.twig' %}
+{% extends '/cabinet/waybill/base.html.twig' %}
 
 {% block title %}{{ parent() }} | Автомобили{% endblock %}
 
@@ -36,23 +36,35 @@
         {% endif %}
     {% endset %}
 
-    <div class="p-2 p-md-3 wb-page"
+    <div class="wb-list"
          data-controller="entity-preview"
          data-entity-preview-endpoint-value="{{ path('app_cabinet_waybill_vehicle_preview', {id: '00000000-0000-0000-0000-000000000000'}) }}">
-        <div class="d-flex align-items-center gap-2 mb-3 p-3 rounded-3 bg-body-tertiary">
-            <h1 class="fs-5 fw-bold mb-0">Автомобили</h1>
-            <a href="{{ path('app_cabinet_waybill_vehicle_create') }}" class="btn btn-primary ms-auto d-inline-flex align-items-center gap-2">
+        {# Заголовок экрана — как у «Моих листов»: крупный h1, счётчик, CTA. #}
+        <div class="wb-heading">
+            <div>
+                <div class="wb-headingline">
+                    <h1 class="wb-h1">Автомобили</h1>
+                    <span class="wb-tag">{{ total }}</span>
+                </div>
+                <p class="wb-minor"><i class="bi bi-car-front" aria-hidden="true"></i>{{ hasSearch ? 'Поиск: ' ~ q : 'Мои автомобили' }}</p>
+            </div>
+            <a href="{{ path('app_cabinet_waybill_vehicle_create') }}" class="wb-btn wb-btn--primary">
                 <i class="bi bi-plus-lg" aria-hidden="true"></i> Добавить автомобиль
             </a>
         </div>
 
-        <div class="mb-3 p-3 rounded-3 bg-body-tertiary">
-            <form method="get" action="{{ path('app_cabinet_waybill_vehicle_list') }}">
-                <div class="input-group input-group-lg">
-                    <label class="visually-hidden" for="vehicle-search">Поиск по модели или госномеру</label>
-                    <input id="vehicle-search" type="search" name="q" value="{{ q }}" class="form-control" placeholder="Поиск по модели или госномеру">
-                    <button type="submit" class="btn btn-primary" title="Найти" aria-label="Найти"><i class="bi bi-search" aria-hidden="true"></i></button>
-                    <a href="{{ path('app_cabinet_waybill_vehicle_list') }}" class="btn btn-outline-secondary" title="Сброс" aria-label="Сброс"><i class="bi bi-x-lg" aria-hidden="true"></i></a>
+        <div class="wb-filters-card">
+            <form method="get" action="{{ path('app_cabinet_waybill_vehicle_list') }}" role="search">
+                <div class="wb-filters">
+                    <div class="wb-field wb-filter-field wb-filter-field--grow">
+                        <div class="wb-field-body">
+                            <label class="visually-hidden" for="vehicle-search">Поиск по модели или госномеру</label>
+                            <input id="vehicle-search" type="search" name="q" value="{{ q }}" class="wb-field-control" placeholder="Поиск по модели или госномеру" autocomplete="off">
+                        </div>
+                        <i class="bi bi-search wb-field-ic" aria-hidden="true"></i>
+                    </div>
+                    <button type="submit" class="wb-filter wb-filter-submit"><i class="bi bi-search" aria-hidden="true"></i> Найти</button>
+                    {% if hasSearch %}<a href="{{ path('app_cabinet_waybill_vehicle_list') }}" class="wb-filter"><i class="bi bi-x-lg" aria-hidden="true"></i> Сбросить</a>{% endif %}
                 </div>
             </form>
         </div>
@@ -67,36 +79,38 @@
             </div>
         {% else %}
             {% import 'cabinet/waybill/vehicle/list.html.twig' as vehicle %}
+            {# Список — вариант «компактная строка»: статус, модель и водитель,
+               госномер, пробег и топливо в одну строку. #}
             <div class="wb-vehicle-grid">
                 {% for item in items %}
                     <div class="wb-vehicle">
-                        <div class="wb-vehicle-top">
-                            <span class="wb-sheet-tile"><i class="bi bi-car-front" aria-hidden="true"></i></span>
-                            <div class="wb-vehicle-info">
-                                <a href="{{ path('app_cabinet_waybill_vehicle_show', {id: item.id}) }}"
-                                   class="wb-vehicle-name stretched-link text-decoration-none"
-                                   data-action="click->entity-preview#open:prevent" data-entity-id="{{ item.id }}">{{ item.model }}</a>
-                                {% include 'cabinet/waybill/_plate.html.twig' with {number: item.registrationNumber} only %}
-                            </div>
-                            <div class="dropdown position-relative z-1" data-controller="dropdown-portal">
-                                <button class="btn btn-link wb-vehicle-kebab" type="button"
-                                        data-bs-toggle="dropdown" aria-expanded="false" aria-label="Действия">
-                                    <i class="bi bi-three-dots-vertical" aria-hidden="true"></i>
-                                </button>
-                                <ul class="dropdown-menu dropdown-menu-end">
-                                    {{ vehicle.vehicle_actions(item, q, page) }}
-                                </ul>
+                        <span class="wb-vehicle-dot{{ item.occupied ? ' is-busy' : '' }}" aria-hidden="true"></span>
+                        <div class="wb-vehicle-main">
+                            <a href="{{ path('app_cabinet_waybill_vehicle_show', {id: item.id}) }}"
+                               class="wb-vehicle-name stretched-link text-decoration-none"
+                               data-action="click->entity-preview#open:prevent" data-entity-id="{{ item.id }}">{{ item.model }}</a>
+                            <div class="wb-vehicle-driver">
+                                <i class="bi bi-person" aria-hidden="true"></i>
+                                <span>{{ item.driverName ?: 'Водитель не назначен' }}</span>
                             </div>
                         </div>
-                        <div class="wb-vehicle-driver">
-                            <i class="bi bi-person" aria-hidden="true"></i>
-                            <span>{{ item.driverName ?: 'Водитель не назначен' }}</span>
+                        <div class="wb-vehicle-plate">
+                            {% include 'cabinet/waybill/_plate.html.twig' with {number: item.registrationNumber} only %}
                         </div>
                         <div class="wb-vehicle-stats">
-                            <div class="wb-stat"><i class="bi bi-speedometer2" aria-hidden="true"></i><span class="visually-hidden">Пробег</span><span>{{ item.odometer|number_format(0, '.', ' ') }} км</span></div>
-                            <div class="wb-stat"><i class="bi bi-fuel-pump" aria-hidden="true"></i><span class="visually-hidden">Остаток топлива</span><span>{{ item.fuelRemaining }} л</span></div>
+                            <span class="wb-vehicle-metric"><i class="bi bi-speedometer2" aria-hidden="true"></i><span class="visually-hidden">Пробег</span><span><b>{{ item.odometer|number_format(0, '.', ' ') }}</b> км</span></span>
+                            <span class="wb-vehicle-metric"><i class="bi bi-fuel-pump" aria-hidden="true"></i><span class="visually-hidden">Остаток топлива</span><span><b>{{ item.fuelRemaining is null ? '—' : (item.fuelRemaining + 0)|round(2) }}</b> л</span></span>
                         </div>
-                        <noscript><ul class="list-unstyled mb-0 position-relative z-1">{{ vehicle.vehicle_actions(item, q, page) }}</ul></noscript>
+                        <span class="wb-vehicle-status{{ item.occupied ? ' is-busy' : '' }}">{{ item.occupied ? 'Занят' : 'Свободен' }}</span>
+                        <div class="dropdown position-relative z-1" data-controller="dropdown-portal">
+                            <button class="btn btn-link wb-vehicle-kebab" type="button"
+                                    data-bs-toggle="dropdown" aria-expanded="false" aria-label="Действия">
+                                <i class="bi bi-three-dots-vertical" aria-hidden="true"></i>
+                            </button>
+                            <ul class="dropdown-menu dropdown-menu-end">
+                                {{ vehicle.vehicle_actions(item, q, page) }}
+                            </ul>
+                        </div>
                     </div>
                 {% endfor %}
             </div>

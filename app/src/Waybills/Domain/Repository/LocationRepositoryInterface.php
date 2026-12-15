@@ -9,7 +9,7 @@ use App\Waybills\Domain\Aggregate\Location\Location;
 
 interface LocationRepositoryInterface
 {
-    public function findOneById(string $id): ?Location;
+    public function findOneById(string $id, bool $forUpdate = false): ?Location;
 
     public function findByFilter(LocationFilter $filter): PaginationResult;
 

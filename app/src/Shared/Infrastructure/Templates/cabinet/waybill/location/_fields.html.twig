@@ -3,8 +3,12 @@
 {% set locationCard = card|default(false) %}
 {% set styledFields = locationCard or (styled|default(false)) %}
 {% set inputAction = inputAction|default('') %}
+{% set linkedLocation = linked|default(false) %}
+{% set linkedFieldName = linkedField|default('') %}
 {% set existingTitle = location.title|default([location.country|default(''), location.city|default(''), location.street|default(''), location.house|default(''), location.enterprise|default('')]|filter(value => value)|join(', ')) %}
-<div class="col-12" data-controller="location-fields" data-action="typeahead:selected->location-fields#select input->location-fields#refresh change->location-fields#refresh" {% if locationCard %}data-location-fields-card-value="true"{% endif %}>
+<div class="col-12" data-controller="location-fields" data-action="typeahead:selected->location-fields#select input->location-fields#refresh change->location-fields#refresh{% if locationCard %} change->waybill-form#refreshTripLocations{% endif %}" {% if locationCard %}data-location-fields-card-value="true"{% endif %}>
+    {% if linkedFieldName is not empty %}<input type="hidden" name="{{ linkedFieldName }}" value="{{ linkedLocation ? '1' : '0' }}" data-location-fields-target="linked">{% endif %}
+    {% if proofName is defined and proofName is not empty %}<input type="hidden" name="{{ proofName }}" value="{{ proofValue|default('') }}" data-location-fields-target="locationProof">{% endif %}
     {% if locationCard %}
         <div>
             <div class="wb-field">

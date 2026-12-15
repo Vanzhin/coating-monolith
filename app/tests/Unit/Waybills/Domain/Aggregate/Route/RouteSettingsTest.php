@@ -76,4 +76,124 @@ final class RouteSettingsTest extends TestCase
 
         self::assertSame(56.9, $settings->restoreCoordinatesForUnchangedLocation(new Location('Завод'))->latitude);
     }
+
+    public function test_only_destinations_returns_selected_subset_in_given_order(): void
+    {
+        $first = new Destination(new Location('А'), 10);
+        $second = new Destination(new Location('Б'), 20);
+        $third = new Destination(new Location('В'), 30);
+        $settings = new RouteSettings(new Location('База'), $first, $second, $third);
+
+        $limited = $settings->onlyDestinations(2, 0);
+
+        self::assertSame([$third, $first], $limited->destinations());
+        self::assertSame($settings->base, $limited->base);
+    }
+
+    public function test_only_destinations_empty_selection_returns_empty_pool(): void
+    {
+        $settings = new RouteSettings(new Location('База'), new Destination(new Location('А'), 10));
+
+        self::assertSame([], $settings->onlyDestinations()->destinations());
+    }
+
+    public function test_only_destinations_does_not_mutate_original_settings(): void
+    {
+        $first = new Destination(new Location('А'), 10);
+        $second = new Destination(new Location('Б'), 20);
+        $settings = new RouteSettings(new Location('База'), $first, $second);
+
+        $settings->onlyDestinations(1);
+
+        self::assertSame([$first, $second], $settings->destinations());
+    }
+
+    public function test_only_destinations_rejects_unknown_index(): void
+    {
+        $settings = new RouteSettings(new Location('База'), new Destination(new Location('А'), 10));
+
+        $this->expectException(AppException::class);
+        $settings->onlyDestinations(1);
+    }
+
+    public function test_only_destinations_rejects_negative_index(): void
+    {
+        $settings = new RouteSettings(new Location('База'), new Destination(new Location('А'), 10));
+
+        $this->expectException(AppException::class);
+        $settings->onlyDestinations(-1);
+    }
+
+    public function test_only_destinations_rejects_duplicate_index(): void
+    {
+        $settings = new RouteSettings(
+            new Location('База'),
+            new Destination(new Location('А'), 10),
+            new Destination(new Location('Б'), 20),
+        );
+
+        $this->expectException(AppException::class);
+        $settings->onlyDestinations(1, 1);
+    }
+
+    public function test_except_destinations_removes_listed_indexes_preserving_original_order(): void
+    {
+        $first = new Destination(new Location('А'), 10);
+        $second = new Destination(new Location('Б'), 20);
+        $third = new Destination(new Location('В'), 30);
+        $settings = new RouteSettings(new Location('База'), $first, $second, $third);
+
+        $limited = $settings->exceptDestinations(1);
+
+        self::assertSame([$first, $third], $limited->destinations());
+        self::assertSame($settings->base, $limited->base);
+    }
+
+    public function test_except_destinations_empty_selection_keeps_all(): void
+    {
+        $first = new Destination(new Location('А'), 10);
+        $second = new Destination(new Location('Б'), 20);
+        $settings = new RouteSettings(new Location('База'), $first, $second);
+
+        self::assertSame([$first, $second], $settings->exceptDestinations()->destinations());
+    }
+
+    public function test_except_destinations_does_not_mutate_original_settings(): void
+    {
+        $first = new Destination(new Location('А'), 10);
+        $second = new Destination(new Location('Б'), 20);
+        $settings = new RouteSettings(new Location('База'), $first, $second);
+
+        $settings->exceptDestinations(0);
+
+        self::assertSame([$first, $second], $settings->destinations());
+    }
+
+    public function test_except_destinations_rejects_unknown_index(): void
+    {
+        $settings = new RouteSettings(new Location('База'), new Destination(new Location('А'), 10));
+
+        $this->expectException(AppException::class);
+        $settings->exceptDestinations(1);
+    }
+
+    public function test_except_destinations_rejects_negative_index(): void
+    {
+        $settings = new RouteSettings(new Location('База'), new Destination(new Location('А'), 10));
+
+        $this->expectException(AppException::class);
+        $settings->exceptDestinations(-1);
+    }
+
+    public function test_except_destinations_rejects_duplicate_index(): void
+    {
+        $settings = new RouteSettings(
+            new Location('База'),
+            new Destination(new Location('А'), 10),
+            new Destination(new Location('Б'), 20),
+        );
+
+        $this->expectException(AppException::class);
+        $settings->exceptDestinations(1, 1);
+    }
 }

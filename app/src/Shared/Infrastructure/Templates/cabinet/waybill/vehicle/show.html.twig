@@ -1,15 +1,27 @@
-{% extends '/cabinet/index.html.twig' %}
+{% extends '/cabinet/waybill/base.html.twig' %}
 
 {% block title %}{{ parent() }} | {{ vehicle.model }}{% endblock %}
 
 {% block content %}
-    <div class="p-2 p-md-3">
-        <div class="d-flex align-items-center justify-content-between mb-3 p-3 rounded-3 bg-body-tertiary">
-            <h2 class="text-body-emphasis mb-0">{{ vehicle.model }}</h2>
-            <div><a href="{{ path('app_cabinet_waybill_vehicle_list') }}" class="btn btn-outline-secondary">Назад</a> <a href="{{ path('app_cabinet_waybill_sheet_list', {vehicleId: vehicle.id}) }}" class="btn btn-primary">Путевые листы</a></div>
+    <div class="wb-list wb-view-screen">
+        <div class="wb-heading">
+            <div>
+                <div class="wb-headingline">
+                    <h1 class="wb-h1">{{ vehicle.model }}</h1>
+                    <span class="wb-tag {{ vehicle.occupied ? 'wb-tag--done' : '' }}">{{ vehicle.occupied ? 'Занят' : 'Свободен' }}</span>
+                </div>
+                <p class="wb-minor">
+                    {% include 'cabinet/waybill/_plate.html.twig' with {number: vehicle.registrationNumber} only %}
+                    <span>{{ vehicle.type ?: 'Тип не указан' }}</span>
+                </p>
+            </div>
+            <div class="wb-heading-actions">
+                <a href="{{ path('app_cabinet_waybill_vehicle_list') }}" class="wb-btn">Назад</a>
+                <a href="{{ path('app_cabinet_waybill_sheet_list', {vehicleId: vehicle.id}) }}" class="wb-btn wb-btn--primary">Путевые листы</a>
+            </div>
         </div>
-        <div class="p-3 rounded-3 bg-body-tertiary">
-            {% include 'cabinet/waybill/vehicle/_details.html.twig' with {vehicle: vehicle} only %}
+        <div class="wb-card">
+            {% include 'cabinet/waybill/vehicle/_details.html.twig' with {vehicle: vehicle, showDriverName: true} only %}
         </div>
     </div>
 {% endblock %}

@@ -65,13 +65,16 @@ final readonly class Route
     }
 
     private ?RouteLog $predecessor;
+    private ?Location $startLocation;
 
     public function __construct(
         private Vehicle $vehicle,
         private ?RouteLog $first = null,
         private ?RouteLog $last = null,
         ?RouteLog $predecessor = null,
+        ?Location $startLocation = null,
     ) {
+        $this->startLocation = $startLocation;
         if ((null === $first) !== (null === $last)) {
             throw new AppException('Укажите первую и последнюю поездки маршрута.');
         }
@@ -121,6 +124,15 @@ final readonly class Route
     public function predecessor(): ?RouteLog
     {
         return $this->predecessor;
+    }
+
+    /** Отправление маршрута: первая поездка, предшественник или актуальная стартовая точка. */
+    public function startLocation(): Location
+    {
+        return $this->first?->departure()
+            ?? $this->predecessor?->destination->location
+            ?? $this->startLocation
+            ?? $this->vehicle->initialLocation();
     }
 
     public function first(): ?RouteLog
@@ -290,10 +302,10 @@ final readonly class Route
             $first ??= $tail;
         }
         if (null === $first) {
-            return new self($this->vehicle, predecessor: $previous);
+            return new self($this->vehicle, predecessor: $previous, startLocation: $this->startLocation);
         }
 
-        return new self($this->vehicle, $first, $tail);
+        return new self($this->vehicle, $first, $tail, startLocation: $this->startLocation);
     }
 
     /** @param list<RouteLog> $replaced */

@@ -1,0 +1,59 @@
+{# Явное сохранение точки справочника из карточки поездки. Работает отдельно от
+   сохранения листа и не зависит от его сохранения. #}
+<div>
+    <div class="modal fade wb-modal" id="locationEditModal" tabindex="-1" aria-labelledby="locationEditModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-centered"><div class="modal-content">
+            <form method="post" action="" data-location-edit-target="form" data-action="submit->location-edit#submit">
+                <div class="modal-header"><h5 class="modal-title" id="locationEditModalLabel">Точка маршрута</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button></div>
+                <div class="modal-body">
+                    <input type="hidden" name="_token" value="{{ editToken }}">
+                    <input type="hidden" name="waybillId" value="{{ waybillId|default('') }}">
+                    <input type="hidden" name="receipt" value="" data-location-edit-target="receipt">
+                    <input type="hidden" name="locationProof" value="" data-location-edit-target="proof">
+                    <div class="alert alert-danger d-none" data-location-edit-target="errorBox"></div>
+                    <div class="alert alert-warning d-none" data-location-edit-target="conflictBox">
+                        <div class="small mb-2">Точку уже изменили. Актуальная версия: <strong data-location-edit-target="conflictAddress"></strong></div>
+                        <div class="small text-body-secondary mb-2">Ваши введённые значения сохранены. Повторная запись выполнится только по вашему подтверждению.</div>
+                        <button type="button" class="btn btn-sm btn-warning" data-action="click->location-edit#retryWithCurrent">Сохранить мои изменения поверх актуальной версии</button>
+                    </div>
+                    <div class="wb-hint mb-3">Точка сохраняется сразу и не зависит от сохранения листа. Расстояние до базы не меняется.</div>
+                    <div class="row g-3">
+                        <div class="col-md-6"><div class="wb-field"><div class="wb-field-body">
+                            <label class="wb-field-label" for="location-edit-country">Страна</label>
+                            <input id="location-edit-country" name="location[country]" class="wb-field-control" data-location-edit-target="country" value="Россия">
+                        </div></div></div>
+                        <div class="col-md-6"><div class="wb-field"><div class="wb-field-body">
+                            <label class="wb-field-label" for="location-edit-city-type">Тип населённого пункта</label>
+                            <select id="location-edit-city-type" name="location[cityType]" class="wb-field-control" data-location-edit-target="cityType">
+                                <option value="">Не указан</option>
+                                {% for type in settlementTypes %}<option value="{{ type.value }}">{{ type.label() }} ({{ type.abbreviation() }})</option>{% endfor %}
+                            </select>
+                        </div></div></div>
+                        <div class="col-md-6"><div class="wb-field"><div class="wb-field-body">
+                            <label class="wb-field-label" for="location-edit-city">Населённый пункт</label>
+                            <input id="location-edit-city" name="location[city]" class="wb-field-control" data-location-edit-target="city">
+                        </div></div></div>
+                        <div class="col-md-6"><div class="wb-field"><div class="wb-field-body">
+                            <label class="wb-field-label" for="location-edit-street">Улица</label>
+                            <input id="location-edit-street" name="location[street]" class="wb-field-control" data-location-edit-target="street">
+                        </div></div></div>
+                        <div class="col-md-6"><div class="wb-field"><div class="wb-field-body">
+                            <label class="wb-field-label" for="location-edit-house">Дом</label>
+                            <input id="location-edit-house" name="location[house]" class="wb-field-control" data-location-edit-target="house">
+                        </div></div></div>
+                        <div class="col-md-6"><div class="wb-field"><div class="wb-field-body">
+                            <label class="wb-field-label" for="location-edit-enterprise">Предприятие</label>
+                            <input id="location-edit-enterprise" name="location[enterprise]" class="wb-field-control" data-location-edit-target="enterprise">
+                        </div></div></div>
+                        <input type="hidden" name="location[latitude]" data-location-edit-target="latitude">
+                        <input type="hidden" name="location[longitude]" data-location-edit-target="longitude">
+                    </div>
+                </div>
+                <div class="modal-footer border-0 pt-0 d-flex gap-2">
+                    <button type="button" class="btn btn-secondary flex-fill" data-bs-dismiss="modal">Отмена</button>
+                    <button type="submit" class="btn btn-primary flex-fill">Сохранить точку</button>
+                </div>
+            </form>
+        </div></div>
+    </div>
+</div>

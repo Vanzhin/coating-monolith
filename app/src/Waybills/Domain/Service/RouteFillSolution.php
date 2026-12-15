@@ -43,6 +43,15 @@ final readonly class RouteFillSolution
         return count($this->usesByDirection);
     }
 
+    /** @return list<int> уникальные индексы направлений, реально использованных в решении */
+    public function usedDirections(): array
+    {
+        $directions = array_keys($this->usesByDirection);
+        sort($directions);
+
+        return $directions;
+    }
+
     public function coverageKey(): string
     {
         $directions = array_keys($this->usesByDirection);

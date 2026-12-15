@@ -27,6 +27,56 @@ final readonly class RouteSettings
         return $this->destinations;
     }
 
+    /**
+     * Возвращает новые настройки с теми же базой и выбранными по индексам направлениями,
+     * не изменяя исходный объект.
+     */
+    public function onlyDestinations(int ...$indexes): self
+    {
+        $count = count($this->destinations);
+        $selected = [];
+        foreach ($indexes as $index) {
+            if ($index < 0 || $index >= $count) {
+                throw new AppException('Направление не найдено.');
+            }
+            if (isset($selected[$index])) {
+                throw new AppException('Направление выбрано повторно.');
+            }
+            $selected[$index] = $this->destinations[$index];
+        }
+
+        return new self($this->base, ...$selected);
+    }
+
+    /**
+     * Возвращает новые настройки со всеми направлениями, кроме перечисленных по индексам,
+     * сохраняя порядок исходного списка и не изменяя исходный объект. Пустой набор
+     * исключений эквивалентен всем направлениям.
+     */
+    public function exceptDestinations(int ...$indexes): self
+    {
+        $count = count($this->destinations);
+        $excluded = [];
+        foreach ($indexes as $index) {
+            if ($index < 0 || $index >= $count) {
+                throw new AppException('Направление не найдено.');
+            }
+            if (isset($excluded[$index])) {
+                throw new AppException('Направление исключено повторно.');
+            }
+            $excluded[$index] = true;
+        }
+
+        $selected = [];
+        foreach ($this->destinations as $index => $destination) {
+            if (!isset($excluded[$index])) {
+                $selected[] = $destination;
+            }
+        }
+
+        return new self($this->base, ...$selected);
+    }
+
     public function restoreCoordinatesForUnchangedLocation(Location $location): Location
     {
         $unchanged = $this->findUnchangedLocation($location);

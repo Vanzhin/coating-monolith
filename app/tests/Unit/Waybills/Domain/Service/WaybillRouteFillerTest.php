@@ -389,7 +389,84 @@ final class WaybillRouteFillerTest extends TestCase
         self::assertSame($route, $this->assertFilled($zeroResult));
 
         $positiveResult = $this->fill($settings, $route, 1020);
-        self::assertStringContainsString('направления', $this->assertFailure($positiveResult));
+        self::assertSame('Выберите хотя бы одно направление для автоматических поездок.', $this->assertFailure($positiveResult));
+    }
+
+    public function test_empty_pool_is_checked_before_base_windows(): void
+    {
+        $settings = $this->settings();
+        $vehicle = $this->vehicle('Не база');
+        $route = $this->route($vehicle);
+
+        $result = $this->fill($settings, $route, 1020);
+
+        self::assertSame('Выберите хотя бы одно направление для автоматических поездок.', $this->assertFailure($result));
+    }
+
+    public function test_limited_pool_creates_trips_only_to_selected_directions(): void
+    {
+        $settings = $this->settings(
+            new Destination(new Location('Разрешённое'), 10),
+            new Destination(new Location('Исключённое'), 10),
+        );
+        $limited = $settings->onlyDestinations(0);
+
+        $filled = $this->assertFilled($this->fill($limited, $this->route($this->vehicle()), 1020));
+        $outwardCities = array_map(static fn (RouteLog $log): string => $log->destination->location->name, $this->automaticOutward($filled, $limited->base));
+
+        self::assertNotSame([], $outwardCities);
+        self::assertContains('Разрешённое', $outwardCities);
+        self::assertNotContains('Исключённое', $outwardCities);
+    }
+
+    public function test_success_result_reports_actually_used_directions(): void
+    {
+        $settings = $this->settings(
+            new Destination(new Location('Короткое'), 10),
+            new Destination(new Location('Среднее'), 40),
+            new Destination(new Location('Дальнее'), 100),
+        );
+
+        $result = $this->fill($settings, $this->route($this->vehicle()), 1020);
+
+        self::assertTrue($result->isSuccessful());
+        self::assertSame([0], $result->usedDirections());
+    }
+
+    public function test_zero_remainder_reports_empty_used_directions(): void
+    {
+        $settings = $this->settings(new Destination(new Location('Направление'), 10));
+
+        $result = $this->fill($settings, $this->route($this->vehicle()), 1000);
+
+        self::assertTrue($result->isSuccessful());
+        self::assertSame([], $result->usedDirections());
+    }
+
+    public function test_failure_reports_no_used_directions(): void
+    {
+        $settings = $this->settings();
+        $vehicle = $this->vehicle('Не база');
+        $route = $this->route($vehicle);
+
+        $result = $this->fill($settings, $route, 1020);
+
+        self::assertNull($result->usedDirections());
+    }
+
+    public function test_used_directions_are_local_restricted_pool_indices(): void
+    {
+        $settings = $this->settings(
+            new Destination(new Location('Короткое'), 10),
+            new Destination(new Location('Среднее'), 40),
+            new Destination(new Location('Дальнее'), 100),
+        );
+        $limited = $settings->onlyDestinations(2, 0); // пул [Дальнее, Короткое]; остаток 20 → локальный индекс 1
+
+        $result = $this->fill($limited, $this->route($this->vehicle()), 1020);
+
+        self::assertTrue($result->isSuccessful());
+        self::assertSame([1], $result->usedDirections());
     }
 
     public function test_empty_route_uses_predecessor_location(): void

@@ -43,8 +43,9 @@ final readonly class WaybillDraftSaver
             throw new AppException('Путевой лист изменился. Обновите данные и повторите операцию.');
         }
         $previous = $this->waybills->findPredecessor($waybill);
+        $departure = null === $previous ? $this->locations->actualize($vehicle->initialLocation()) : null;
         $trips = $this->locations->resolveTrips($waybill, $previous, ...$command->trips);
-        $route = $this->routes->build($waybill, $command->period, $previous, $command->routePresent, ...$trips);
+        $route = $this->routes->buildWithDeparture($waybill, $command->period, $previous, $command->routePresent, $departure, ...$trips);
         $operations = $this->refuelings->build($waybill, $command->refuelings);
         $waybill->reviseDraftWithRefuelingOperations($command->period, $command->odometerEnd, $command->fuel, $route, $operations, ...$command->absences);
         if (null !== $command->number) {

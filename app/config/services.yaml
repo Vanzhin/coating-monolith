@@ -239,6 +239,12 @@ services:
   App\Waybills\Domain\Repository\WaybillRepositoryInterface:
     alias: App\Waybills\Infrastructure\Repository\WaybillRepository
 
+  App\Waybills\Application\Service\RouteSnapshotSigner:
+    alias: App\Waybills\Infrastructure\Security\HmacRouteSnapshotSigner
+
+  App\Waybills\Application\Service\LocationSnapshotSigner:
+    alias: App\Waybills\Infrastructure\Security\HmacLocationSnapshotSigner
+
   App\Reports\Domain\Repository\CounterpartyRepositoryInterface:
     alias: App\Reports\Infrastructure\Repository\CounterpartyRepository
 

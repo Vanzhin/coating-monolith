@@ -27,6 +27,6 @@
             </div>
             <div id="absence-range-calendar-{{ index }}" class="date-range-popover" role="dialog" aria-label="Выбор периода без поездок" data-date-range-target="popup" hidden><div data-date-range-target="calendar"></div></div>
         </div>
-        {% if not locked %}<div class="wb-row-action"><button type="button" class="btn btn-sm btn-link text-danger p-1" data-action="click->waybill-form#remove" data-waybill-form-kind-param="absence" title="Удалить период" aria-label="Удалить период"><i class="bi bi-trash"></i></button></div>{% endif %}
+        {% if not locked %}<div class="wb-row-action"><button type="button" class="btn btn-sm btn-link text-danger p-1" data-action="click->waybill-form#remove" data-waybill-form-kind-param="absence" data-waybill-form-js-control hidden title="Удалить период" aria-label="Удалить период"><i class="bi bi-trash"></i></button></div>{% endif %}
     </div>
 </div>

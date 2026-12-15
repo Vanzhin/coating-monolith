@@ -32,6 +32,29 @@ final class LocationTest extends TestCase
         self::assertFalse($location->equals(new Location('Офис')));
     }
 
+    public function test_reference_is_a_link_to_the_catalog_without_address_data(): void
+    {
+        $id = Uuid::v7();
+        $reference = Location::reference($id);
+
+        self::assertTrue($reference->isReference());
+        self::assertFalse($reference->hasAddress());
+        self::assertSame((string) $id, (string) $reference->id);
+        self::assertTrue($reference->hasSameIdentity(new Location(id: $id)));
+        self::assertFalse((new Location('Точка', id: $id))->isReference());
+    }
+
+    public function test_snapshot_hash_tracks_visible_data_and_identity(): void
+    {
+        $id = Uuid::v7();
+        $first = new Location('Россия', 'Москва', 'Тверская', '1', null, null, null, $id);
+        $same = new Location('Россия', 'Москва', 'Тверская', '1', null, null, null, $id);
+        $otherHouse = new Location('Россия', 'Москва', 'Тверская', '2', null, null, null, $id);
+
+        self::assertSame($first->snapshotHash(), $same->snapshotHash());
+        self::assertNotSame($first->snapshotHash(), $otherHouse->snapshotHash());
+    }
+
     public function test_rejects_blank_name(): void
     {
         $this->expectException(AppException::class);

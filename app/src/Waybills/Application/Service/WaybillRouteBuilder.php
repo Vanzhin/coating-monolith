@@ -7,6 +7,8 @@ namespace App\Waybills\Application\Service;
 use App\Shared\Domain\Aggregate\Collection\StringCollection;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Waybills\Application\DTO\TripInput;
+use App\Waybills\Domain\Aggregate\Route\Destination;
+use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
 use App\Waybills\Domain\Aggregate\Route\RouteLog;
 use App\Waybills\Domain\Aggregate\Route\RouteLogOrigin;
@@ -23,20 +25,14 @@ final class WaybillRouteBuilder
 
     public function build(Waybill $waybill, WaybillPeriod $period, ?RouteLog $previous, bool $routePresent, TripInput ...$inputs): ?Route
     {
-        if (!$routePresent && [] !== $inputs) {
-            throw new AppException('Поездки не могут быть заданы без маршрута.');
-        }
-        $existing = [];
-        foreach ($waybill->trips() as $trip) {
-            $existing[(string) $trip->id] = $trip;
-        }
-        $this->assertTripIdsAvailable($existing, ...$inputs);
-        $inputs = $this->convertEditedAutomaticPairs($existing, $inputs);
-
-        return $this->buildLogs($waybill, $existing, $previous, $routePresent, ...$inputs);
+        return $this->buildWithDeparture($waybill, $period, $previous, $routePresent, null, ...$inputs);
     }
 
-    public function buildFixed(Waybill $waybill, WaybillPeriod $period, ?RouteLog $previous, bool $routePresent, TripInput ...$inputs): ?Route
+    /**
+     * Сборка маршрута с явным отправлением первой поездки. Приложение передаёт сюда
+     * актуальную точку справочника, если предшествующей поездки ещё нет.
+     */
+    public function buildWithDeparture(Waybill $waybill, WaybillPeriod $period, ?RouteLog $previous, bool $routePresent, ?Location $departure, TripInput ...$inputs): ?Route
     {
         if (!$routePresent && [] !== $inputs) {
             throw new AppException('Поездки не могут быть заданы без маршрута.');
@@ -47,13 +43,33 @@ final class WaybillRouteBuilder
         }
         $this->assertTripIdsAvailable($existing, ...$inputs);
         $inputs = $this->convertEditedAutomaticPairs($existing, $inputs);
-        $expectedDeparture = $previous?->destination->location ?? $waybill->vehicle()->initialLocation();
+
+        return $this->buildLogs($waybill, $existing, $previous, $routePresent, $departure, ...$inputs);
+    }
+
+    public function buildFixed(Waybill $waybill, WaybillPeriod $period, ?RouteLog $previous, bool $routePresent, TripInput ...$inputs): ?Route
+    {
+        return $this->buildFixedWithDeparture($waybill, $period, $previous, $routePresent, null, ...$inputs);
+    }
+
+    public function buildFixedWithDeparture(Waybill $waybill, WaybillPeriod $period, ?RouteLog $previous, bool $routePresent, ?Location $departure, TripInput ...$inputs): ?Route
+    {
+        if (!$routePresent && [] !== $inputs) {
+            throw new AppException('Поездки не могут быть заданы без маршрута.');
+        }
+        $existing = [];
+        foreach ($waybill->trips() as $trip) {
+            $existing[(string) $trip->id] = $trip;
+        }
+        $this->assertTripIdsAvailable($existing, ...$inputs);
+        $inputs = $this->convertEditedAutomaticPairs($existing, $inputs);
+        $expectedDeparture = $previous?->destination->location ?? $departure ?? $waybill->vehicle()->initialLocation();
         $first = null;
         $last = null;
         foreach ($inputs as $input) {
             $origin = $this->resolveOrigin($input, $existing);
             if (RouteLogOrigin::Manual === $origin) {
-                $last = new RouteLog($input->id ?? Uuid::v7(), $waybill->vehicle(), $previous, $input->date, $input->destination, $origin);
+                $last = new RouteLog($input->id ?? Uuid::v7(), $waybill->vehicle(), $previous, $input->date, $input->destination, $origin, null === $previous ? $departure : null);
                 $last->assertDepartureUnchanged($expectedDeparture);
                 $first ??= $last;
                 $previous = $last;
@@ -61,7 +77,7 @@ final class WaybillRouteBuilder
             $expectedDeparture = $input->destination->location;
         }
 
-        return $routePresent ? new Route($waybill->vehicle(), $first, $last, null === $first ? $previous : null) : null;
+        return $routePresent ? new Route($waybill->vehicle(), $first, $last, null === $first ? $previous : null, $departure) : null;
     }
 
     /** @param array<string, RouteLog> $existing */
@@ -86,18 +102,18 @@ final class WaybillRouteBuilder
     /**
      * @param array<string, RouteLog> $existing
      */
-    private function buildLogs(Waybill $waybill, array $existing, ?RouteLog $previous, bool $routePresent, TripInput ...$inputs): ?Route
+    private function buildLogs(Waybill $waybill, array $existing, ?RouteLog $previous, bool $routePresent, ?Location $departure, TripInput ...$inputs): ?Route
     {
         $first = null;
         $last = null;
         foreach ($inputs as $input) {
             $origin = $this->resolveOrigin($input, $existing);
-            $last = new RouteLog($input->id ?? Uuid::v7(), $waybill->vehicle(), $previous, $input->date, $input->destination, $origin);
+            $last = new RouteLog($input->id ?? Uuid::v7(), $waybill->vehicle(), $previous, $input->date, $input->destination, $origin, null === $previous ? $departure : null);
             $first ??= $last;
             $previous = $last;
         }
 
-        return $routePresent ? new Route($waybill->vehicle(), $first, $last, null === $first ? $previous : null) : null;
+        return $routePresent ? new Route($waybill->vehicle(), $first, $last, null === $first ? $previous : null, $departure) : null;
     }
 
     /** @param array<string, RouteLog> $existing */
@@ -170,12 +186,25 @@ final class WaybillRouteBuilder
     private function wasChanged(TripInput $input, ?RouteLog $original): bool
     {
         if (null !== $original) {
-            return $original->date->format('Y-m-d') !== $input->date->format('Y-m-d') || $original->destination != $input->destination;
+            return $original->date->format('Y-m-d') !== $input->date->format('Y-m-d') || !$this->sameDestination($original->destination, $input->destination);
         }
         if (null === $input->originalDate || null === $input->originalDestination) {
             throw new AppException('Исходные данные автоматической поездки не переданы.');
         }
 
-        return $input->originalDate->format('Y-m-d') !== $input->date->format('Y-m-d') || $input->originalDestination != $input->destination;
+        return $input->originalDate->format('Y-m-d') !== $input->date->format('Y-m-d') || !$this->sameDestination($input->originalDestination, $input->destination);
+    }
+
+    /**
+     * Связанные точки сравниваются по идентификатору справочника: изменение адреса
+     * записи не делает автоматическую поездку ручной.
+     */
+    private function sameDestination(Destination $left, Destination $right): bool
+    {
+        if (null !== $left->location->id && $left->location->hasSameIdentity($right->location)) {
+            return $left->distance === $right->distance && $left->enterprise === $right->enterprise;
+        }
+
+        return $left == $right;
     }
 }

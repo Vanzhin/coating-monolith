@@ -49,7 +49,7 @@ export default class extends Controller {
             this._showError('Не удалось определить адрес создания.');
             return;
         }
-        const body = {};
+        const body = { _token: this.element?.dataset?.quickToken ?? '' };
         for (const field of ['country', 'city', 'cityType', 'street', 'house', 'enterprise']) body[field] = this[`${field}Target`].value.trim();
 
         try {

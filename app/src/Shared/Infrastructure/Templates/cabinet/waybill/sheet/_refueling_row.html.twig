@@ -8,7 +8,7 @@
             <span class="wb-row-sub"><span data-role="refueling-fuel-type">{{ refueling.fuelType ?: 'Вид топлива не выбран' }}</span> · <span data-role="refueling-quantity">{{ refueling.quantity is not empty ? refueling.quantity ~ ' л' : '0 л' }}</span></span>
         </span>
     </summary>
-    {% if not locked %}<button type="button" class="btn btn-sm btn-link text-danger p-1 wb-row-delete" data-action="click->waybill-form#remove" data-waybill-form-kind-param="refueling" title="Удалить заправку" aria-label="Удалить заправку"><i class="bi bi-trash"></i></button>{% endif %}
+    {% if not locked %}<button type="button" class="btn btn-sm btn-link text-danger p-1 wb-row-delete" data-action="click->waybill-form#remove" data-waybill-form-kind-param="refueling" data-waybill-form-js-control hidden title="Удалить заправку" aria-label="Удалить заправку"><i class="bi bi-trash"></i></button>{% endif %}
     <div class="wb-refueling-body">
         <div class="wb-refueling-fields">
             {% include 'components/date_picker.html.twig' with {id: 'refueling-date', index: index, name: 'refuelings[' ~ index ~ '][date]', value: refueling.date|slice(0, 10), label: 'Дата', field_class: 'wb-refueling-date'} %}

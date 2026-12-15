@@ -1,0 +1,22 @@
+{# Каркас модуля «Путевые листы». Пользователь «входит» в модуль как в отдельный
+   раздел: глобальные сайдбар/таб-панель/шапка не рендерятся, сверху — собственный
+   бар модуля со вкладками и возвратом в кабинет.
+
+   Страницы модуля расширяют этот шаблон и переопределяют block content
+   (раньше — cabinet/index.html.twig). #}
+{% extends 'base.html.twig' %}
+
+{# Модуль занимает весь экран: класс has-app-shell из base не нужен —
+   он добавляет отступ под сайдбар и нижнюю таб-панель. #}
+{% block body_class %}wb-module{% endblock %}
+
+{% block app_sidebar %}{% endblock %}
+{% block app_tabbar %}{% endblock %}
+{% block header %}{% endblock %}
+{% block module_bar %}{% include 'cabinet/waybill/_module_bar.html.twig' %}{% endblock %}
+
+{% block body %}
+    <div class="wb-module-body">
+        {% block content %}{% endblock %}
+    </div>
+{% endblock %}

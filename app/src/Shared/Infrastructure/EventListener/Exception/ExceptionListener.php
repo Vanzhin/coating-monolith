@@ -12,6 +12,7 @@ use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Event\ExceptionEvent;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
+use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 
 class ExceptionListener
 {
@@ -30,7 +31,10 @@ class ExceptionListener
             $response->setData($this->exceptionToArray($exception));
 
             // HttpException содержит информацию о заголовках и статусе, испольузем это
-            if ($exception instanceof HttpExceptionInterface) {
+            if ($exception instanceof AccessDeniedException) {
+                // Отказ в доступе приходит из security-слоя и не является HttpException.
+                $response->setStatusCode(Response::HTTP_FORBIDDEN);
+            } elseif ($exception instanceof HttpExceptionInterface) {
                 $response->setStatusCode($exception->getStatusCode());
                 $response->headers->replace($exception->getHeaders());
             } else {

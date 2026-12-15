@@ -7,13 +7,14 @@ namespace App\Waybills\Application\Service;
 use App\Shared\Domain\Templating\RenderData;
 use App\Shared\Domain\Templating\RepeatValue;
 use App\Shared\Domain\Templating\TextValue;
+use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelType;
 use App\Waybills\Domain\Aggregate\Waybill\Waybill;
 use Brick\Math\BigDecimal;
 
 final readonly class WaybillRenderDataProjector
 {
-    public function project(Waybill $waybill): RenderData
+    public function project(Waybill $waybill, ?Location $draftDeparture = null): RenderData
     {
         $driver = $waybill->driver();
         $fuel = $waybill->fuelOrNull();
@@ -22,13 +23,15 @@ final readonly class WaybillRenderDataProjector
         $byNorm = $waybill->consumptionByNorm();
         $routes = [];
         if ($waybill->hasRoute()) {
-            foreach ($waybill->routeOdometers() as $entry) {
+            foreach ($waybill->routeOdometers() as $index => $entry) {
                 $trip = $entry->routeLog;
+                $departure = 0 === $index && !$waybill->isLocked() && null !== $draftDeparture
+                    ? $draftDeparture : $waybill->departureOf($trip);
                 $routes[] = [
                     'date' => $trip->date->format('d.m.Y'),
                     'odometer_start' => (string) $entry->start,
                     'odometer_end' => (string) $entry->end,
-                    'from' => $trip->departure()->toString(),
+                    'from' => $departure->toString(),
                     'to' => $this->destination($trip->destination->location->toString(), $trip->destination->enterprise),
                     'distance' => (string) $trip->distanceInKilometers(),
                 ];

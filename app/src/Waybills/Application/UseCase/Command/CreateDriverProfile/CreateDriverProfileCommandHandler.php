@@ -22,13 +22,16 @@ final readonly class CreateDriverProfileCommandHandler implements CommandHandler
 
     public function __invoke(CreateDriverProfileCommand $command): CreateDriverProfileCommandResult
     {
-        $route = $this->locations->synchronizeSettings($command->routeSettings);
-        $profile = new DriverProfile(
-            Uuid::v7(), $this->access->currentUserId(), $command->driverDetails,
-            $route->base, ...$route->destinations(),
-        );
-        $this->profiles->add($profile);
+        return $this->profiles->withLockedOwner($this->access->currentUserId(), function () use ($command): CreateDriverProfileCommandResult {
+            $seen = $this->locations->seenLocations(...$command->locationProofs);
+            $route = $this->locations->synchronizeSettings($command->routeSettings, null, $seen);
+            $profile = new DriverProfile(
+                Uuid::v7(), $this->access->currentUserId(), $command->driverDetails,
+                $route->base, ...$route->destinations(),
+            );
+            $this->profiles->add($profile);
 
-        return new CreateDriverProfileCommandResult($profile->getId());
+            return new CreateDriverProfileCommandResult($profile->getId());
+        });
     }
 }

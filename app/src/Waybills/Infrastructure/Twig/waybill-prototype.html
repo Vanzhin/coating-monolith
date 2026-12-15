@@ -1,0 +1,3306 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="color-scheme" content="light"><title>Путевые листы · Ноябрь 2026</title><style>
+:root {
+  --ink:#14181f;
+  --muted:#616b7a;
+  --faint:#e4e7ec;
+  --page:#f2f4f7;
+  --accent:#2f6feb;
+  --dark:#1b2433;
+  --accent-soft:#b7d0f7;
+  --danger:#d94b4b;
+  --soft:#eceef2;
+  --white:#fff;
+  --radius:17px;
+  font-family:Inter,"Segoe UI",Roboto,Arial,sans-serif;
+  color:var(--ink);
+  background:var(--page);
+  font-synthesis:none;
+}
+* {
+  box-sizing:border-box;
+}
+body {
+  margin:0;
+  line-height:1.45;
+}
+button,input,select {
+  font:inherit;
+}
+button,a,input,select,summary {
+  -webkit-tap-highlight-color:transparent;
+}
+button {
+  cursor:pointer;
+  color:inherit;
+}
+button {
+  border:0;
+  background:none;
+}
+a {
+  color:inherit;
+  text-decoration:none;
+}
+button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visible {
+  outline:3px solid #4d8bf5;
+  outline-offset:3px;
+}
+button:disabled {
+  opacity:.5;
+  cursor:default;
+}
+h1,h2,h3,p {
+  margin:0;
+}
+svg.i {
+  width:19px;
+  height:19px;
+  flex-shrink:0;
+  stroke:currentColor;
+  fill:none;
+  stroke-width:1.7;
+  stroke-linecap:round;
+  stroke-linejoin:round;
+}
+small,.sub {
+  color:var(--muted);
+  font-size:.875rem;
+}
+.skip {
+  position:fixed;
+  top:-80px;
+  background:white;
+  padding:10px;
+  z-index:10;
+}
+.skip:focus {
+  top:0;
+}
+.top {
+  background:white;
+  box-shadow:0 1px 0 rgba(16,24,40,.04),0 10px 24px -24px rgba(16,24,40,.45);
+}
+.topin,main {
+  max-width:1320px;
+  margin:auto;
+  padding-inline:clamp(20px,4.4vw,70px);
+}
+.topin {
+  height:72px;
+  display:flex;
+  align-items:center;
+  gap:clamp(25px,6vw,88px);
+}
+.brand {
+  display:flex;
+  align-items:center;
+  gap:10px;
+  white-space:nowrap;
+  letter-spacing:-.8px;
+  font-size:1.19rem;
+}
+.logo {
+  position:relative;
+  width:35px;
+  height:35px;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  overflow:hidden;
+  border-radius:10px;
+  background:var(--dark);
+  transform:rotate(-3deg);
+}
+.logo i {
+  position:absolute;
+  background:var(--accent-soft);
+  width:5px;
+  height:23px;
+  border-radius:7px;
+  transform:skewX(-19deg);
+}
+.logo i:first-child {
+  margin-left:-9px;
+  top:10px;
+}
+.logo i:last-child {
+  margin-left:9px;
+  bottom:10px;
+}
+nav {
+  display:flex;
+  height:100%;
+  gap:24px;
+  min-width:0;
+}
+nav button {
+  padding:0 2px;
+  color:var(--muted);
+  font-size:.91rem;
+  position:relative;
+  white-space:nowrap;
+}
+nav button.active {
+  color:var(--accent);
+  font-weight:650;
+}
+nav button.active:after {
+  content:"";
+  position:absolute;
+  bottom:0;
+  left:0;
+  right:0;
+  height:3px;
+  border-radius:3px 3px 0 0;
+  background:var(--accent);
+}
+.user {
+  margin-left:16px;
+  display:flex;
+  align-items:center;
+  gap:9px;
+  color:#37404b;
+  font-size:.88rem;
+  font-weight:600;
+  white-space:nowrap;
+}
+.newcta {
+  margin-left:auto;
+  min-height:38px;
+  padding:7px 14px;
+  font-size:.85rem;
+  font-weight:600;
+  border-radius:10px;
+}
+.avatar {
+  height:33px;
+  width:33px;
+  border-radius:50%;
+  display:grid;
+  place-items:center;
+  background:#e8ecf2;
+  color:#3b424e;
+  font-size:.78rem;
+}
+.user .i {
+  width:15px;
+}
+main {
+  padding-top:32px;
+  padding-bottom:50px;
+  min-height:75vh;
+}
+main:focus {
+  outline:none;
+}
+.heading {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  margin:0 0 25px;
+}
+.headingline,.inline,.sectionname,.minor,.tag,.btn,.txtbtn,.kicker,.plate {
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+}
+.btn.icon-only {width:42px;height:42px;min-height:42px;padding:0;display:inline-grid;place-items:center}
+.btn.icon-only .i {width:18px;height:18px}
+@media(max-width:700px){.btn.icon-only {width:36px;height:36px;min-height:36px}}
+.sheets-groups {display:grid;gap:8px;max-width:860px}
+.sheet-card {display:flex;align-items:center;gap:14px;padding:14px 16px;border-radius:13px;background:#fff;box-shadow:0 1px 2px rgba(16,24,40,.04),0 10px 26px -20px rgba(16,24,40,.22);text-align:left;color:var(--ink)}
+.sheet-card:hover {background:#f6f8fb}
+.sheet-card.is-current {background:#e7eefb}
+.sheet-num {flex:none;min-width:44px;font-weight:700;font-size:.9rem;color:var(--accent)}
+.sheet-main {flex:1;min-width:0}
+.sheet-main b {display:block;font-weight:650;font-size:.95rem}
+.sheet-main small {display:block;margin-top:2px;font-size:.78rem;color:var(--muted)}
+.sheet-switch {width:30px;height:30px;margin-left:-4px;display:inline-grid;place-items:center;border-radius:9px;color:var(--muted)}
+.sheet-switch:hover {background:#eef1f7;color:var(--accent)}
+.sheet-switch .i {width:17px;height:17px}
+.sheet-list {display:grid;gap:6px}
+.sheet-row {align-items:flex-start!important}
+.sheet-row.is-current {background:#e7eefb}
+.sheet-state {display:inline-flex;align-items:center;gap:4px;font-size:.74rem;color:var(--accent);white-space:nowrap;flex:none}
+.sheet-state .i {width:14px;height:14px}
+.num-edit {font:inherit;letter-spacing:inherit;font-weight:inherit;line-height:inherit;padding:2px 8px;margin-left:-8px;border-radius:9px;transition:background .15s,box-shadow .15s}
+.num-edit:hover {background:#eef2f8}
+.num-edit:focus-visible {background:#eef2f8}
+.period-open {padding:4px 9px;margin-left:-9px;border-radius:9px;transition:background .15s}
+.period-open:hover {background:#eef2f8}
+.period-open:focus-visible {background:#eef2f8}
+.headingline {
+  gap:14px;
+  flex-wrap:wrap;
+}
+h1 {
+  font-size:clamp(1.86rem,3.8vw,2.85rem);
+  line-height:1.1;
+  letter-spacing:-.055em;
+  font-weight:720;
+}
+h2 {
+  font-size:1.28rem;
+  letter-spacing:-.035em;
+  line-height:1.25;
+}
+h3 {
+  font-size:1rem;
+  letter-spacing:-.012em;
+}
+.eyebrow {
+  font-size:.77rem;
+  font-weight:660;
+  letter-spacing:.065em;
+  text-transform:uppercase;
+  color:var(--muted);
+}
+.heading .minor {
+  margin-top:8px;
+  font-size:.93rem;
+  color:var(--muted);
+  gap:7px;
+}
+.minor .i {
+  width:17px;
+}
+.tag {
+  border-radius:8px;
+  font-size:.79rem;
+  line-height:1.35;
+  padding:4px 9px;
+  background:#e9edf2;
+  color:#59626e;
+  font-weight:600;
+  white-space:nowrap;
+}
+.tag.manual {
+  background:#f2f4f7;
+  color:#5b6571;
+}
+.tag.auto {
+  background:#e8edf4;
+  color:#3a475a;
+}
+.btn,.txtbtn,.iconbtn {
+  justify-content:center;
+  font-weight:600;
+  transition:background .15s,border-color .15s,color .15s,transform .15s;
+}
+.btn {
+  border:0;
+  background:#e9eef5;
+  border-radius:10px;
+  padding:10px 15px;
+  line-height:1.3;
+  min-height:42px;
+  font-size:.875rem;
+  gap:7px;
+  color:var(--ink);
+}
+.btn:hover {
+  background:#dfe7f2;
+}
+.btn:active,.iconbtn:active {
+  transform:translateY(1px);
+}
+.btn.primary {
+  background:var(--accent);
+  color:white;
+  border:0;
+  font-weight:600;
+}
+.btn.primary:hover {
+  background:#2456bd;
+}
+.btn .i,.txtbtn .i {
+  width:17px;
+  height:17px;
+}
+.txtbtn {
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  color:var(--accent);
+  padding:4px 0;
+  font-size:.875rem;
+}
+.txtbtn:hover {
+  text-decoration:underline;
+}
+.iconbtn {
+  padding:7px;
+  width:36px;
+  height:36px;
+  display:inline-flex;
+  align-items:center;
+  background:transparent;
+  color:var(--muted);
+  border-radius:8px;
+}
+.iconbtn:hover {
+  background:#eff2f6;
+}
+.iconbtn .i {
+  width:17px;
+  height:17px;
+}
+.layout {
+  display:grid;
+  grid-template-columns:minmax(0,2.3fr) minmax(265px,1fr);
+  gap:19px;
+  align-items:start;
+}
+.left,.right {
+  min-width:0;
+  display:grid;
+  gap:19px;
+}
+.card {
+  background:white;
+  border-radius:var(--radius);
+  overflow:hidden;
+  box-shadow:0 1px 2px rgba(16,24,40,.04),0 8px 24px -12px rgba(16,24,40,.10);
+}
+.padded {
+  padding:23px;
+}
+.readout {
+  position:relative;
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  align-content:center;
+  gap:4px;
+  min-height:202px;
+  padding:25px 29px;
+  background:linear-gradient(112deg,#1c2634,#1b2433 70%,#1f2937);
+  color:white;
+  border-radius:var(--radius);
+  overflow:hidden;
+}
+.readout h2 {
+  color:#e6eaf0;
+  font-size:1rem;
+  letter-spacing:-.005em;
+  font-weight:550;
+  display:flex;
+  align-items:center;
+  gap:9px;
+}
+.readout h2 .i {
+  color:var(--accent-soft);
+}
+.big {
+  margin:14px 0 4px;
+  line-height:1;
+  letter-spacing:-.065em;
+  font-variant-numeric:tabular-nums;
+  font-weight:650;
+  font-size:clamp(2.4rem,5vw,3.7rem);
+}
+.big .of {
+  color:#c7cfda;
+  font-size:.41em;
+  letter-spacing:-.03em;
+  font-weight:500;
+  white-space:nowrap;
+}
+.readout .desc {
+  font-size:.875rem;
+  color:#cbd4de;
+}
+.odoline {
+  margin-top:22px;
+  display:flex;
+  align-items:center;
+  gap:6px;
+  color:#dde2ea;
+  font-size:.86rem;
+  flex-wrap:wrap;
+}
+.odoline button {
+  color:white;
+  font-size:inherit;
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  padding:0 3px;
+  border-radius:2px;
+  border-bottom:1px dashed #9aa4b0;
+}
+.odoline .i {
+  width:14px;
+  height:14px;
+}
+.readout .odoline {margin-top:12px}
+.readout .trip-bar {display:flex;height:14px;margin-top:12px;background:#3a475a;border-radius:7px;overflow:hidden}
+.readout .trip-bar span {flex:none;background:#6fa3f0}
+.readout .trip-bar span:nth-child(even) {background:#4f86d8}
+.readout .trip-bar span + span {border-left:2px solid #17202c}
+.readout .trip-bar span:first-child {border-radius:7px 0 0 7px}
+.readout .trip-bar span:last-child {border-radius:0 7px 7px 0}
+.readout .trip-bar span:only-child {border-radius:7px}
+.readout .split-labels {display:flex;justify-content:space-between;gap:10px;margin-top:7px;color:#c7cfda;font-size:.78rem}
+.cal-legend span {display:inline-flex;align-items:center;gap:6px}
+.vehicle {
+  min-height:202px;
+  display:flex;
+  flex-direction:column;
+  justify-content:space-between;
+}
+.kicker {
+  font-size:.88rem;
+  font-weight:570;
+  color:var(--muted);
+}
+.kicker .i {
+  width:18px;
+  height:18px;
+}
+.fuel-block {display:grid;gap:6px}
+.fuel-chips {display:flex;flex-wrap:wrap;gap:6px}
+.fuel-chip {display:inline-flex;align-items:center;gap:7px;padding:8px 11px;border-radius:9px;background:#f4f6f9;font-size:.85rem;font-weight:500;cursor:pointer}
+.fuel-chip:hover {background:#eef1f7}
+.fuel-chip:has(input:checked) {background:#e3ecfb;color:var(--accent);font-weight:600}
+.fuel-chip input {width:16px;height:16px;min-height:16px;accent-color:var(--accent)}
+.veh-open {display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin:4px -7px 0;padding:4px 7px;border-radius:10px;text-align:left;color:var(--ink)}
+.veh-open:hover {background:#f1f4f9}
+.veh-open:focus-visible {outline:2px solid var(--accent);outline-offset:1px}
+.veh-name {
+  font-size:1.55rem;
+  font-weight:680;
+  letter-spacing:-.045em;
+  margin:8px 0;
+}
+.plate {
+  font-size:.82rem;
+  font-weight:760;
+  letter-spacing:.08em;
+  border:1px solid #98a1ae;
+  border-radius:5px;
+  line-height:1;
+  padding:4px 6px;
+  gap:5px;
+  background:#fff;
+}
+.plate span {
+  font-size:.76rem;
+  border-left:1px solid #b4bdc9;
+  padding-left:5px;
+}
+.driverline {
+  display:flex;
+  align-items:center;
+  gap:7px;
+  color:var(--muted);
+  font-size:.84rem;
+  margin-top:12px;
+}
+.driver-open {background:none;padding:0;text-align:left;border-radius:8px;cursor:pointer}
+.driver-open:hover {color:var(--accent)}
+.driver-open:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+.base-block {display:grid;gap:10px;padding:13px 15px;border-radius:12px;background:#f4f6f9}
+.base-search {width:100%}
+.base-list {display:grid;gap:2px;max-height:216px;overflow:auto}
+.base-option {display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:9px;text-align:left;color:var(--ink)}
+.base-option:hover {background:#eef1f7}
+.base-option.is-active {background:#e3ecfb}
+.base-option b {display:block;font-size:.88rem;font-weight:600}
+.base-option small {display:block;font-size:.76rem;color:var(--muted)}
+.base-check {margin-left:auto;color:var(--accent);opacity:0}
+.base-check .i {width:16px;height:16px}
+.base-option.is-active .base-check {opacity:1}
+.base-preview {display:grid;gap:8px}
+.base-option[hidden] {display:none}
+.base-block h3 {font-size:.86rem;font-weight:650}
+.base-addr {margin:0;font-weight:650}
+.base-fields {display:grid;grid-template-columns:1fr 1fr;gap:8px 14px}
+.base-fields small {display:block;color:var(--muted);font-size:.72rem}
+.base-fields b {display:block;font-size:.85rem;font-weight:600}
+@media(max-width:430px){.base-fields {grid-template-columns:1fr}}
+.driverline .i {
+  width:15px;
+  height:15px;
+}
+.vtop {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+}
+.vtop .iconbtn {
+  width:26px;
+  height:24px;
+}
+.tabs {
+  display:flex;
+  align-items:center;
+  gap:8px;
+  padding:13px 18px 3px;
+}
+.tabs button {
+  display:inline-flex;
+  align-items:center;
+  gap:7px;
+  padding:8px 12px;
+  border-radius:9px;
+  font-size:.87rem;
+  font-weight:580;
+  color:var(--muted);
+  white-space:nowrap;
+}
+.tab-ico {display:inline-flex;color:inherit}
+.tab-ico .i {width:16px;height:16px}
+.tabs button.active {
+  color:var(--accent);
+  background:#eef2f8;
+}
+.tabs button.active:after {
+  display:none;
+}
+.count {
+  font-size:.75rem;
+  line-height:1.4;
+  background:#eef1f5;
+  color:#555f6b;
+  border-radius:6px;
+  display:inline-block;
+  padding:0 5px;
+  margin-left:4px;
+}
+.active .count {
+  background:#e7ebf1;
+  color:var(--accent);
+}
+.shead {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  padding:21px 23px;
+}
+.shead .sub {
+  margin-top:4px;
+  font-size:.84rem;
+}
+.groupdate {
+  background:#e9edf3;
+  color:#59616d;
+  border-radius:10px;
+  margin:10px 12px 8px;
+  padding:8px 12px;
+  font-size:.78rem;
+  letter-spacing:.012em;
+  font-weight:650;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+}
+.groupdate span {
+  font-weight:500;
+}
+.groupdate-side {
+  display:flex;
+  align-items:center;
+  gap:6px;
+}
+.groupadd {
+  display:grid;
+  place-items:center;
+  width:24px;
+  height:24px;
+  margin:-4px 0;
+  border-radius:7px;
+  color:#59616d;
+}
+.groupadd:hover {
+  background:#fff;
+  color:var(--accent);
+  box-shadow:0 1px 2px rgba(16,24,40,.10);
+}
+.groupadd .i {
+  width:14px;
+  height:14px;
+}
+.trip {
+  display:grid;
+  grid-template-columns:18px minmax(0,1fr) auto;
+  align-items:center;
+  gap:12px;
+  padding:12px 14px;
+  width:100%;
+  text-align:left;
+  background:transparent;
+}
+ .rrow:hover {
+  background:#f6f8fb;
+}
+.trip:last-child {
+  border-bottom:0;
+}
+.stops {
+  display:grid;
+  gap:7px;
+  min-width:0;
+}
+.stop {
+  position:relative;
+  display:flex;
+  gap:9px;
+  align-items:center;
+  min-width:0;
+  font-size:.93rem;
+  line-height:1.24;
+}
+.stop .place {
+  font-weight:580;
+}
+.stop .city {
+  font-size:.79rem;
+  font-weight:400;
+  color:var(--muted);
+}
+.stop:before {
+  content:"";
+  width:7px;
+  height:7px;
+  flex:none;
+  border-radius:50%;
+  border:1.5px solid #6d7f96;
+  box-sizing:border-box;
+}
+.stop.end:before {
+  background:#5a6b82;
+}
+.stop.start:after {
+  content:"";
+  position:absolute;
+  top:calc(50% + 5px);
+  height:calc(100% - 3px);
+  border-left:1px solid #bfc9d6;
+  left:3px;
+}
+.num {
+  text-align:right;
+  font-size:.96rem;
+  font-weight:650;
+  font-variant-numeric:tabular-nums;
+  white-space:nowrap;
+}
+.num .unit {
+  font-size:.8rem;
+  color:var(--muted);
+  font-weight:500;
+}
+.num .source {
+  display:block;
+  font-size:.73rem;
+  font-weight:500;
+  color:var(--accent);
+}
+.trip>.i {
+  width:15px;
+  color:#7c8593;
+}
+.empty {
+  padding:24px;
+  color:var(--muted);
+  font-size:.94rem;
+}
+.empty-cta { margin-top:12px }
+.empty strong {
+  display:block;
+  margin-bottom:5px;
+  color:var(--ink);
+}
+.autocard {
+  background:linear-gradient(180deg,#f4f8fe,#e7effb);
+  box-shadow:0 1px 2px rgba(16,24,40,.04),0 16px 34px -20px rgba(47,111,235,.35);
+  padding:22px 24px;
+}
+.autotop {
+  display:flex;
+  align-items:center;
+  gap:9px;
+}
+.autotop .iconbox {
+  width:33px;
+  height:33px;
+  background:#d9e6fb;
+  color:var(--accent);
+  display:grid;
+  place-items:center;
+  border-radius:10px;
+}
+.balance {
+  font-size:2.55rem;
+  font-weight:650;
+  letter-spacing:-.065em;
+  line-height:1.1;
+  margin:20px 0 2px;
+}
+.balance span {
+  font-size:1.35rem;
+  letter-spacing:-.04em;
+}
+.autocard .desc {
+  color:#545f6c;
+  font-size:.9rem;
+}
+.autocard .btn {
+  width:100%;
+  margin-top:18px;
+}
+.sectionname {
+  gap:9px;
+}
+.sectionname>.i {
+  color:var(--accent);
+}
+.notice {
+  font-size:.85rem;
+  padding:10px 12px;
+  border-radius:8px;
+  background:#f1f4f8;
+  color:#3c4350;
+}
+.error {
+  color:#9d352e;
+  padding:0 23px;
+  font-size:.9rem;
+}
+.error:not(:empty) {
+  padding-bottom:12px;
+}
+.empty .txtbtn {
+  margin-top:8px;
+}
+.ok {
+  color:var(--accent);
+}
+.compactlist {
+  display:grid;
+}
+.rrow {
+  width:calc(100% - 24px);
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  text-align:left;
+  margin:0 12px 8px;
+  padding:13px 14px;
+  border-radius:10px;
+  background:#f4f6f9;
+}
+.rrow small {
+  display:block;
+  margin-top:2px;
+}
+.stats {
+  display:grid;
+  grid-template-columns:repeat(3,1fr);
+  gap:12px;
+  margin:0 23px 20px;
+}
+.stats>div {
+  background:var(--page);
+  padding:12px;
+  border-radius:10px;
+}
+.stats small,.stats b {
+  display:block;
+}
+.stats b {
+  margin-top:4px;
+  font-size:1.08rem;
+}
+.catalog {
+  max-width:900px;
+}
+.catalog .rrow {
+  padding-block:19px;
+}
+.catalog .shead {
+  flex-wrap:wrap;
+}
+.linkkm {padding:0;font-size:.78rem;color:var(--accent);text-decoration:underline;text-underline-offset:2px;line-height:1.4}
+.linkkm:hover {color:#2456bd}
+.routeicon {
+  display:grid;
+  place-items:center;
+  background:var(--soft);
+  color:var(--accent);
+  width:37px;
+  height:37px;
+  border-radius:10px;
+  flex-shrink:0;
+}
+dialog {
+  border:0;
+  border-radius:18px;
+  padding:0;
+  color:var(--ink);
+  width:min(510px,calc(100vw - 24px));
+  max-height:90dvh;
+  box-shadow:0 25px 90px #0f172a33;
+  overflow:auto;
+}
+dialog::backdrop {
+  background:#0d111766;
+}
+.modalframe {
+  display:block;
+  margin:0;
+}
+.modalhead,.modalfoot {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  padding:18px 22px;
+}
+.modalhead {
+  background:transparent;
+}
+.modalhead h2 {
+  font-size:1.45rem;
+  margin-top:4px;
+}
+.modalfoot {
+  background:transparent;
+  justify-content:flex-end;
+  flex-wrap:wrap;
+}
+.modalfoot .danger {
+  margin-right:auto;
+  color:#923f32;
+}
+.modalbody {
+  padding:20px 22px;
+  display:grid;
+  gap:15px;
+}
+.modalbody label,.fieldlabel {
+  display:grid;
+  color:#39404c;
+  gap:5px;
+  font-weight:600;
+  font-size:.86rem;
+}
+input:not([type=checkbox]):not([type=radio]):not([type=hidden]),select {
+  color:var(--ink);
+  border:0;
+  background:#f4f6f9;
+  border-radius:10px;
+  width:100%;
+  min-width:0;
+  padding:10px 12px;
+  min-height:44px;
+  font-size:1rem;
+  line-height:1.25;
+  transition:background .15s,box-shadow .15s;
+}
+input:not([type=checkbox]):not([type=radio]):not([type=hidden]):hover,select:hover {
+  background:#eef1f7;
+}
+input:not([type=checkbox]):not([type=radio]):not([type=hidden]):focus,select:focus {
+  background:#fff;
+  outline:2px solid var(--accent);
+  outline-offset:1px;
+}
+select {
+  appearance:none;
+  padding-right:27px;
+  background-image:linear-gradient(45deg,transparent 50%,#616b7a 50%),linear-gradient(135deg,#616b7a 50%,transparent 50%);
+  background-position:calc(100% - 15px) 50%,calc(100% - 11px) 50%;
+  background-size:4px 4px;
+  background-repeat:no-repeat;
+}
+input::placeholder {
+  color:#6b7686;
+  font-size:.92rem;
+  font-weight:400;
+}
+.cols {
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:12px;
+}
+.check {
+  display:flex!important;
+  align-items:center;
+  gap:9px!important;
+  cursor:pointer;
+  font-weight:500!important;
+}
+.check input {
+  width:18px;
+  min-height:18px;
+  height:18px;
+  accent-color:var(--accent);
+}
+.picker {
+  position:relative;
+}
+.picker label {
+  margin-bottom:0;
+}
+.suggest {
+  position:relative;
+  border:0;
+  border-radius:9px;
+  background:white;
+  margin-top:4px;
+  box-shadow:0 10px 30px -12px rgba(16,24,40,.30);
+  max-height:197px;
+  overflow:auto;
+}
+.suggest:empty {
+  display:none;
+}
+.suggest button {
+  display:block;
+  width:100%;
+  text-align:left;
+  padding:7px 10px;
+  border-bottom:0;
+  font-size:.9rem;
+}
+.suggest button:hover,.suggest button:focus-visible,.suggest button.highlight {
+  background:var(--soft);
+}
+.suggest button b {
+  display:block;
+}
+.suggest button small {
+  display:block;
+  font-size:.77rem;
+}
+.suggest .createpoint {
+  color:var(--accent);
+  font-weight:650;
+}
+.divider {
+  height:1px;
+  background:var(--faint);
+}
+.mutebtn {
+  min-height:36px;
+}
+.calcrows {
+  display:grid;
+  gap:0;
+}
+.calcrows>div {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  padding:9px 0;
+  border-bottom:1px solid var(--faint);
+  font-size:.9rem;
+}
+.proposal {
+  display:grid;
+  gap:10px;
+}
+.proposal article {
+  padding:12px;
+  border:0;
+  border-radius:10px;
+  background:#f4f6f9;
+}
+.proposal article small {
+  display:block;
+  margin-top:3px;
+}
+#toast {
+  position:fixed;
+  bottom:20px;
+  left:50%;
+  transform:translate(-50%,20px);
+  padding:10px 16px;
+  background:#222a36;
+  color:white;
+  border-radius:9px;
+  font-size:.88rem;
+  opacity:0;
+  transition:.18s;
+  pointer-events:none;
+  z-index:20;
+  max-width:90vw;
+  text-align:center;
+}
+#toast.on {
+  opacity:1;
+  transform:translate(-50%,0);
+}
+[hidden] {
+  display:none!important;
+}
+.subaction {
+  display:flex;
+  justify-content:flex-end;
+}
+.inlineBtn {
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px;
+}
+@media(min-width:1450px) {
+  main {
+    padding-top:41px;
+  }
+  .readout,.vehicle {
+    min-height:214px;
+  }
+}
+@media(max-width:900px) {
+  .topin,main {
+    padding-inline:19px;
+  }
+  .layout {
+    grid-template-columns:minmax(0,1fr) 245px;
+    gap:12px;
+  }
+  .left,.right {
+    gap:12px;
+  }
+  .padded {
+    padding:17px;
+  }
+  .readout {
+    padding:19px;
+  }
+  .tabs {
+    gap:6px;
+    padding:11px 13px 2px;
+  }
+  .shead,.trip,.rrow {
+    padding-inline:16px;
+  }
+  .groupdate {
+    padding-inline:16px;
+  }
+  .big {
+    font-size:2.7rem;
+  }
+  .user #username {
+    display:none;
+  }
+  .topin {
+    gap:35px;
+  }
+  .stop .city {
+    display:block;
+  }
+  .readout,.vehicle {
+    min-height:188px;
+  }
+}
+@media(max-width:700px) {
+  .topin {
+    height:auto;
+    min-height:55px;
+    gap:0;
+    flex-wrap:wrap;
+    justify-content:space-between;
+    padding-top:10px;
+  }
+  .brand {
+    font-size:1.03rem;
+  }
+  .logo {
+    width:31px;
+    height:31px;
+  }
+  .user {
+    order:1;
+    margin-left:10px;
+  }
+  .user .i {
+    display:none;
+  }
+  .newcta {
+    order:1;
+    margin-left:auto;
+    font-size:0;
+    padding:8px;
+    min-height:36px;
+  }
+  .newcta .i {
+    width:18px;
+    height:18px;
+  }
+  nav {
+    width:100%;
+    height:41px;
+    order:2;
+    gap:22px;
+  }
+  nav button {
+    font-size:.85rem;
+  }
+  main {
+    padding:18px 13px 26px;
+  }
+  .heading {
+    margin-bottom:13px;
+    gap:4px;
+    align-items:flex-start;
+  }
+  .headingline {
+    gap:6px;
+  }
+  .heading h1 {
+    font-size:1.9rem;
+  }
+  .heading .tag {
+    font-size:.67rem;
+    padding:3px 6px;
+  }
+  .heading .minor {
+    margin-top:5px;
+    font-size:.82rem;
+  }
+  .heading>.btn {
+    font-size:0;
+    padding:7px;
+    min-height:34px;
+  }
+  .heading>.btn .i {
+    width:17px;
+    height:17px;
+  }
+  .layout {
+    display:flex;
+    flex-direction:column;
+    gap:12px;
+  }
+  .left,.right {
+    display:contents;
+  }
+  .layout>* {
+    min-width:0;
+  }
+  .readout,.vehicle,.entries,.autocard {
+    width:100%;
+  }
+  .readout {
+    order:0;
+    min-height:139px;
+    padding:15px 18px;
+  }
+  .readout h2 {
+    font-size:.86rem;
+  }
+  .big {
+    font-size:2.35rem;
+    margin:10px 0 1px;
+  }
+  .readout .odoline {margin-top:12px}
+  .readout .desc,.readout .odoline {
+    font-size:.76rem;
+  }
+  .odoline {
+    margin-top:11px;
+  }
+  .vehicle {
+    order:1;
+    min-height:0;
+    padding:9px 13px;
+    display:flex;
+    flex-direction:row;
+    align-items:center;
+    gap:8px;
+    justify-content:flex-start;
+  }
+  .vehicle .vtop {
+    order:0;
+  }
+  .vehicle .kicker {
+    font-size:0;
+    gap:0;
+  }
+  .vehicle .vtop .iconbtn {
+    display:none;
+  }
+  .vehicle .veh-open {
+    flex-direction:row;
+    align-items:center;
+    gap:8px;
+    margin:0;
+    padding:2px 6px;
+  }
+  .vehicle .veh-name {
+    display:inline;
+    font-size:1rem;
+    margin:0 8px 0 0;
+  }
+  .vehicle .plate {
+    font-size:.71rem;
+  }
+  .vehicle .driverline {
+    margin:0 0 0 auto;
+    font-size:.78rem;
+    gap:0;
+    max-width:46%;
+    overflow:hidden;
+    text-overflow:ellipsis;
+    white-space:nowrap;
+  }
+  .vehicle .driverline .i {
+    display:none;
+  }
+  .entries {
+    order:2;
+  }
+  .autocard {
+    order:3;
+  }
+  .card,.readout {
+    border-radius:13px;
+  }
+  .shead {
+    padding:14px;
+  }
+  .shead h2 {
+    font-size:1.12rem;
+  }
+  .tabs {
+    gap:5px;
+    padding:10px 13px 2px;
+  }
+  .tabs button {
+    font-size:.8rem;
+    padding:7px 10px;
+  }
+  .count {
+    margin-left:2px;
+  }
+  .shead .btn {
+    min-height:36px;
+    padding:7px 9px;
+    font-size:.81rem;
+  }
+  .trip {
+    padding:11px 13px;
+    gap:7px;
+    grid-template-columns:16px minmax(0,1fr) auto;
+  }
+  .groupdate {
+    padding-inline:13px;
+  }
+  .stop {
+    font-size:.89rem;
+  }
+  .stop .city {
+    display:inline;
+    font-size:.75rem;
+  }
+  .stats {
+    margin-inline:13px;
+    gap:5px;
+  }
+  .stats>div {
+    padding:7px;
+  }
+  .stats small {
+    font-size:.73rem;
+  }
+  .stats b {
+    font-size:.92rem;
+  }
+  dialog {
+    border-radius:15px;
+    max-height:94dvh;
+  }
+  .modalbody {
+    padding:15px;
+    gap:12px;
+  }
+  .modalhead,.modalfoot {
+    padding:13px 15px;
+  }
+  .modalhead h2 {
+    font-size:1.25rem;
+  }
+  .modalfoot .btn {
+    font-size:.82rem;
+  }
+  .balance {
+    font-size:2rem;
+    margin-top:12px;
+  }
+  .cols {
+    gap:8px;
+  }
+}
+@media(max-width:370px) {
+  .headingline {
+    display:block;
+  }
+  .headingline .tag {
+    margin-top:3px;
+  }
+  .stop .city {
+    display:block;
+  }
+  .tabs {
+    gap:10px;
+  }
+  .readout {
+    grid-template-columns:1fr;
+  }
+  .cols {
+    grid-template-columns:1fr;
+  }
+}
+.trip-record summary.trip:hover .trip-caret { border-color: var(--accent); }
+dialog[open] { animation: dlg-in .2s cubic-bezier(.22,.61,.36,1); }
+@keyframes dlg-in { from { opacity:0; transform:translateY(10px) scale(.985); } }
+dialog::backdrop { backdrop-filter:blur(2px); animation: fade-in .2s ease; }
+@keyframes fade-in { from { opacity:0; } }
+@keyframes panel-in { from { opacity:0; transform:translateY(-5px); } }
+@media(prefers-reduced-motion:reduce) {
+  * {
+    transition:none!important;
+    animation:none!important;
+  }
+}
+.heading .minor {
+  display:flex;
+  width:fit-content;
+}
+.picker input[type=search] {
+  padding-left:36px;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='17' height='17' fill='none' stroke='%235b7364' stroke-width='1.8'%3E%3Ccircle cx='10' cy='10' r='6'/%3E%3Cpath d='m14.5 14.5 6 6'/%3E%3C/svg%3E");
+  background-position:11px center;
+  background-size:17px;
+  background-repeat:no-repeat;
+}
+.geoaddr {
+  display:block;
+  margin:3px 0 0;
+  line-height:1.3;
+}
+.geoaddr:empty {
+  display:none;
+}
+@media(min-width:701px) {
+  .right {
+    position:sticky;
+    top:15px;
+  }
+}
+@media(max-width:700px) {
+  .suggest button {
+    min-height:44px;
+  }
+  .trip .num {
+    font-size:.87rem;
+  }
+  .btn,.tabs button {
+    touch-action:manipulation;
+  }
+}
+.trip-record {margin:0 12px 8px;border-radius:12px;background:#f4f6f9;overflow:hidden;scroll-margin-top:12px}
+.field-pin .txtbtn,.saved-point {font-size:.77rem;line-height:1.35}
+.field-pin .i,.saved-point .i {width:14px;height:14px}
+.saved-point {color:var(--muted);display:inline-flex;align-items:center;gap:5px}
+.inline-editor {display:grid;gap:14px;margin:6px 14px 14px;padding:17px;border-radius:12px;border:0;background:#f4f6f9;scroll-margin:20px}
+.inline-editor input:not([type=checkbox]):not([type=radio]):not([type=hidden]),.inline-editor select {background:#fff}
+.inline-editor input:not([type=checkbox]):not([type=radio]):not([type=hidden]):focus,.inline-editor select:focus {background:#fff}
+@media(max-width:430px){.inline-editor .cols {grid-template-columns:1fr}}
+.inline-editor label {display:grid;gap:5px;font-weight:600;font-size:.86rem;color:#3a414d}
+.inline-title,.inline-footer,.calendar-nav {display:flex;align-items:center;justify-content:space-between;gap:9px}
+.inline-title h3 {font-size:1.05rem}
+.inline-title .iconbtn {width:30px;height:30px}
+.inline-footer {justify-content:flex-end;flex-wrap:wrap}
+.field-pin {margin-top:4px;min-height:0}
+.inline-error {font-size:.87rem;color:#87382c}
+.inline-error:empty,.field-pin:empty {display:none}
+.point-form {display:grid;gap:13px}
+.inline-dupe {margin:0;padding:8px 10px;border-radius:9px;background:#fff4e4;color:#8a4a1d;font-size:.8rem;line-height:1.45}
+.inline-dupe[hidden] {display:none}
+.inline-dupe .txtbtn {font-size:.8rem;padding:0;color:#8a4a1d;text-decoration:underline}
+.point-form .check {font-weight:500;font-size:.82rem;color:#4a5a72;line-height:1.4;align-items:flex-start!important;gap:8px!important}
+.point-form .check span {flex:1}
+.point-form .check input {flex:none;margin-top:2px}
+.period-calendar {padding:14px;border-radius:12px;background:#f4f6f9}
+.period-calendar h3 {margin-bottom:3px}
+.period-calendar-head {display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.period-calendar-head .sub {margin:0}
+.calendar-nav {margin:9px 0 5px}
+.calendar-nav b {font-size:.88rem}
+.calendar-nav>div {display:flex;gap:6px}
+.calendar-nav button {display:inline-flex;align-items:center;justify-content:center;font-size:1.25rem;line-height:1;width:36px;height:36px;background:#fff;color:var(--accent);border:0;border-radius:8px;box-shadow:0 1px 2px rgba(16,24,40,.05)}
+.calendar-nav button:hover:not(:disabled) {background:var(--soft);border-color:#b9c3d0}
+.calendar-nav button:disabled {opacity:.32;cursor:default}
+.calendar-days {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;text-align:center}
+.calendar-days small {font-size:.75rem;padding:3px}
+.calendar-days small.wknd {color:#9aa4b2}
+.calendar-day {min-height:34px;background:#fff;color:var(--ink);border:0;border-radius:7px;font-size:.88rem}
+.calendar-day:disabled {background:transparent;opacity:.38;border-color:transparent;cursor:default}
+.calendar-day:not(:disabled):hover {background:#eef2f8}
+.calendar-day.is-weekend {background:#eef1f6}
+.calendar-day.is-today {box-shadow:inset 0 0 0 2px var(--accent)}
+.calendar-day[aria-pressed=true] {background:var(--danger);border-color:var(--danger);color:white;font-weight:700}
+.calendar-day[aria-pressed=true].is-today {box-shadow:inset 0 0 0 2px #f0b4b4}
+.cal-state {display:flex;align-items:center;flex-wrap:wrap;gap:4px 9px;margin-top:10px;font-size:.81rem;color:var(--muted)}
+.cal-state b {color:var(--accent);font-weight:700}
+.cal-state b.off-count {color:var(--danger)}
+.cal-state .sep {opacity:.45}
+.off-cal {padding:4px 12px 14px}
+.calendar-day.is-tripday {
+  color:#98a1ae;
+  background-image:radial-gradient(circle at 50% calc(100% - 5px), #b6c1d0 1.6px, transparent 2px);
+  background-repeat:no-repeat;
+}
+.calendar-day.is-tripday:not(:disabled):hover {background:#fff;box-shadow:inset 0 0 0 1px #d0d7e0}
+.range-field {display:grid;gap:6px}
+.range-btn {display:flex;align-items:center;gap:9px;min-height:46px;padding:10px 12px;border-radius:10px;background:#f4f6f9;font-size:.95rem;text-align:left;color:var(--ink)}
+.range-btn:hover {background:#eef1f7}
+.range-btn .i {color:var(--accent)}
+.range-btn #range-label {flex:1;font-weight:600}
+.range-pop {padding:12px;border-radius:12px;background:#fff;box-shadow:0 14px 34px -16px rgba(16,24,40,.30)}
+.calendar-day.in-range {background:#dbe7fb}
+.calendar-day.edge {background:var(--accent);color:#fff;font-weight:700}
+.cal-hint {margin-top:9px;font-size:.78rem;color:var(--muted)}
+.cal-legend {display:flex;gap:14px;flex-wrap:wrap;margin-top:8px;font-size:.75rem;color:var(--muted)}
+.cal-legend span {display:inline-flex;align-items:center;gap:6px}
+.cal-legend i {width:11px;height:11px;border-radius:3px;background:#fff;display:inline-block;flex:none}
+.cal-legend .on i {background:var(--danger)}
+.cal-legend .trip i {background:#fff;box-shadow:inset 0 0 0 1px #d0d7e0;background-image:radial-gradient(circle at 50% 70%, #b6c1d0 1.6px, transparent 2px)}
+.create-preview {display:grid;gap:9px;padding:13px 15px;border-radius:13px;background:linear-gradient(180deg,#f4f6fa,#e9edf3)}
+.create-preview-head {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.create-badge {display:inline-flex;align-items:center;gap:7px;background:var(--accent);color:#fff;font-size:.8rem;font-weight:700;padding:5px 11px;border-radius:999px;letter-spacing:.2px}
+.create-badge .i {width:14px;height:14px}
+.create-period {font-weight:660;color:var(--dark);font-size:.92rem}
+.create-preview-stats {display:flex;flex-wrap:wrap;gap:5px 14px;font-size:.82rem;color:var(--muted)}
+.create-preview-stats b {color:var(--dark)}
+.create-readings {font-size:.82rem;color:var(--muted)}
+.create-readings b {color:var(--dark);font-weight:700}
+.create-source {font-size:.78rem;color:var(--muted);line-height:1.4}
+.create-warn {display:flex;align-items:flex-start;gap:7px;font-size:.8rem;line-height:1.4;color:#8a4a1d;background:#fff4e4;border-radius:9px;padding:9px 11px}
+.create-warn[hidden] {display:none}
+@media(max-width:430px){
+ dialog {width:calc(100vw - 16px);border-radius:14px}
+ .modalbody {padding:13px}
+ .modalbody .cols {grid-template-columns:1fr}
+ .modalfoot {padding:11px 13px calc(11px + env(safe-area-inset-bottom))}
+ .modalfoot .btn {flex:1}
+ .create-preview {padding:12px 13px}
+ .calendar-day {min-height:40px}
+}
+@media(max-width:700px){
+ .tab-label {display:none}
+ .tabs button {padding:9px 12px;gap:6px}
+ .trip-record {margin:0 8px 8px}
+ .groupdate {margin:10px 8px 8px}
+ .list-end {padding:4px 8px 14px}
+ .rrow {width:calc(100% - 16px);margin:0 8px 8px}
+ .inline-editor {margin:4px 7px 10px;padding:12px;gap:10px}
+ .addresses {grid-template-columns:1fr}
+ .inline-editor input:not([type=checkbox]):not([type=radio]) {min-height:43px}
+ .calendar-day {min-height:38px}
+}
+.list-end {padding:4px 12px 14px}
+.list-end .btn {width:100%;border:0;background:#e8edf5;color:var(--accent);font-weight:600}
+.list-end .btn:hover {background:#dfe7f2}
+.fill-scope {margin-top:14px;padding-top:12px;font-size:.86rem}
+.scope-summary {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.scope-summary strong {font-weight:620}
+.fill-scope .txtbtn {font-size:.82rem}
+.scope-names,.scope-option small {font-size:.78rem;color:#57616e;line-height:1.35}
+.scope-tools {display:flex;align-items:center;gap:8px;margin-top:9px}
+.scope-tools input {flex:1;min-width:0}
+.scope-count {flex:none;font-size:.76rem;color:var(--muted);white-space:nowrap}
+.scope-chips {display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.scope-chips:empty {display:none}
+.scope-chip {display:inline-flex;align-items:center;gap:7px;padding:5px 9px;border-radius:8px;background:#e9eef5;font-size:.8rem;color:var(--ink)}
+.scope-chip:hover {background:#dfe7f2}
+.scope-chip span {color:var(--muted);font-size:.86rem;line-height:1}
+.scope-list {max-height:288px;overflow:auto;margin-top:6px}
+.scope-option {display:flex;align-items:center;gap:10px;min-height:46px;padding:6px 8px;border-radius:9px;cursor:pointer}
+.scope-option:hover {background:#f6f8fb}
+.scope-option-text {flex:1;min-width:0}
+.scope-usage {flex:none;min-width:20px;text-align:right;font-size:.72rem;color:#98a1ae}
+.scope-actions {display:flex;gap:18px;margin-top:10px}
+.scope-empty {margin-top:8px}
+.scope-option input {width:17px;height:17px;min-height:17px;accent-color:var(--accent)}
+.scope-option b,.scope-option small {display:block}
+.scope-option b {font-weight:590;font-size:.88rem}
+@media(max-width:700px){.autocard{order:3}.entries{order:2}.scope-option{min-height:48px}.scope-tools input {min-height:42px}}
+
+.trip-record .trip {
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+}
+.trip-record summary.trip {
+  list-style: none;
+  cursor: pointer;
+}
+.trip-record summary.trip::-webkit-details-marker { display: none; }
+.trip-record summary.trip:hover { background: #eef1f7; }
+.trip-record[open] summary.trip { background: transparent; }
+.trip-caret {
+  width: 8px;
+  height: 8px;
+  margin-left: 4px;
+  border-right: 2px solid #7c8593;
+  border-bottom: 2px solid #7c8593;
+  transform: rotate(-45deg);
+  transition: transform .16s ease, border-color .16s ease;
+}
+.trip-record[open] .trip-caret { transform: rotate(45deg); border-color: var(--accent); }
+.trip-panel {
+  display: grid;
+  gap: 10px;
+  padding: 2px 14px 14px 44px;
+  background: transparent;
+}
+@media(max-width:700px) {
+  .trip-panel {padding: 2px 13px 12px 36px}
+}
+.trip-add {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 42px;
+  border: 0;
+  border-radius: 10px;
+  background: #e8edf5;
+  color: var(--accent);
+  font-weight: 650;
+  font-size: .9rem;
+}
+.trip-add:hover { background: #dfe7f2; }
+.trip-add .i { width: 16px; height: 16px; }
+.trip-panel-secondary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.trip-panel-secondary .txtbtn { font-size: .78rem; }
+.trip-points { display: grid; gap: 6px; }
+.trip-point {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 11px;
+  border-radius: 9px;
+  background: #fff;
+}
+.trip-point-mark {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1.5px solid #6d7f96;
+  box-sizing: border-box;
+}
+.trip-point-mark.to { background: #5a6b82; border-color: #5a6b82; }
+.trip-point-body { flex: 1; min-width: 0; }
+.trip-point-body b { display: block; font-size: .88rem; font-weight: 600; }
+.trip-point-body small { display: block; margin-top: 1px; font-size: .76rem; color: var(--muted); }
+.trip-point .txtbtn, .trip-point .saved-point { flex: none; white-space: nowrap; font-size: .76rem; }
+</style></head>
+<body>
+<a class="skip" href="#main">К содержанию</a>
+<header class="top"><div class="topin"><a class="brand" href="#sheet" aria-label="Путевые листы, на главный экран"><span class="logo" aria-hidden="true"><i></i><i></i></span><strong>Путевые листы</strong></a><nav aria-label="Разделы"><button data-nav="sheet">Текущий лист</button><button data-nav="sheets">Мои листы</button></nav><button class="btn primary newcta" data-act="newsheet"><i data-icon="plus"></i><span>Создать лист</span></button><button class="user" data-act="profile"><span class="avatar" id="avatar"></span><span id="username"></span><i data-icon="chev"></i></button></div></header>
+<main id="main" tabindex="-1"></main>
+<dialog id="dialog" aria-labelledby="d-title"><form method="dialog" class="modalframe" id="form"><header class="modalhead"><div><div class="eyebrow" id="d-kicker"></div><h2 id="d-title"></h2></div><button type="button" class="iconbtn" data-act="close" aria-label="Закрыть"><i data-icon="x"></i></button></header><div id="d-body" class="modalbody"></div><div id="error" class="error" role="alert"></div><footer id="d-foot" class="modalfoot"></footer></form></dialog>
+<div id="toast" role="status"></div>
+<script>
+const demoSheet = {
+  "number": "1",
+  "start": "2026-11-01",
+  "end": "2026-11-30",
+  "odo": 208048,
+  "target": 210101,
+  "fuelStart": 30,
+  "fuelEnd": 30,
+  "driver": "Николай Ванжин",
+  "driverInfo": {
+    "last": "Ванжин",
+    "first": "Николай",
+    "middle": "Сергеевич",
+    "license": "66 35 625564",
+    "licenseDate": "2018-01-24",
+    "snils": "130-289-831 51",
+    "baseId": "p0"
+  },
+  "car": "Škoda Octavia",
+  "plate": "Х 960 ТА",
+  "region": "777",
+  "carType": "passenger",
+  "fuelTypes": ["АИ-95"],
+  "fuelDefault": "АИ-95",
+  "consumption": 8.804,
+  "points": [{
+    "id": "p0",
+    "title": "Ирбитская, 8",
+    "city": "Екатеринбург",
+    "street": "Ирбитская",
+    "house": "8",
+    "country": "Россия",
+    "cityType": "city"
+  }, {
+    "id": "p1",
+    "title": "Гостиница на Пичугина",
+    "city": "Курган",
+    "street": "Пичугина, 6 к 2"
+  }, {
+    "id": "p2",
+    "title": "Курганстальмост",
+    "city": "Курган",
+    "street": "Загородная, 3"
+  }, {
+    "id": "p3",
+    "title": "ЧЗМК",
+    "city": "Челябинск",
+    "street": "Новороссийская, 46",
+    "baseKm": 250
+  }, {
+    "id": "p4",
+    "title": "ИП Новиков",
+    "city": "Челябинск",
+    "street": "Складская, 1",
+    "baseKm": 270
+  }, {
+    "id": "p5",
+    "title": "Гостиница на Ленина",
+    "city": "Челябинск",
+    "street": "проспект Ленина, 20",
+    "baseKm": 260
+  }],
+  "trips": [{
+    "id": "t0",
+    "date": "2026-11-11",
+    "fr": "p0",
+    "to": "p1",
+    "km": 395
+  }, {
+    "id": "t1",
+    "date": "2026-11-12",
+    "fr": "p1",
+    "to": "p2",
+    "km": 15
+  }, {
+    "id": "t2",
+    "date": "2026-11-12",
+    "fr": "p2",
+    "to": "p0",
+    "km": 395
+  }, {
+    "id": "t3",
+    "date": "2026-11-23",
+    "fr": "p0",
+    "to": "p3",
+    "km": 250
+  }, {
+    "id": "t4",
+    "date": "2026-11-23",
+    "fr": "p3",
+    "to": "p4",
+    "km": 20
+  }, {
+    "id": "t5",
+    "date": "2026-11-23",
+    "fr": "p4",
+    "to": "p5",
+    "km": 20
+  }, {
+    "id": "t6",
+    "date": "2026-11-24",
+    "fr": "p5",
+    "to": "p3",
+    "km": 10
+  }, {
+    "id": "t7",
+    "date": "2026-11-24",
+    "fr": "p3",
+    "to": "p5",
+    "km": 10
+  }, {
+    "id": "t8",
+    "date": "2026-11-25",
+    "fr": "p5",
+    "to": "p4",
+    "km": 10
+  }, {
+    "id": "t9",
+    "date": "2026-11-25",
+    "fr": "p4",
+    "to": "p5",
+    "km": 10
+  }, {
+    "id": "t10",
+    "date": "2026-11-26",
+    "fr": "p5",
+    "to": "p3",
+    "km": 10
+  }, {
+    "id": "t11",
+    "date": "2026-11-26",
+    "fr": "p3",
+    "to": "p5",
+    "km": 10
+  }, {
+    "id": "t12",
+    "date": "2026-11-27",
+    "fr": "p5",
+    "to": "p3",
+    "km": 10
+  }, {
+    "id": "t13",
+    "date": "2026-11-27",
+    "fr": "p3",
+    "to": "p0",
+    "km": 250
+  }],
+  "refuels": [{
+    "id": "f0",
+    "date": "2026-11-27",
+    "kind": "АИ-95",
+    "litres": 40.83
+  }, {
+    "id": "f1",
+    "date": "2026-11-23",
+    "kind": "АИ-95",
+    "litres": 17.81
+  }, {
+    "id": "f2",
+    "date": "2026-11-17",
+    "kind": "АИ-95",
+    "litres": 39.91
+  }, {
+    "id": "f3",
+    "date": "2026-11-12",
+    "kind": "АИ-95",
+    "litres": 34
+  }, {
+    "id": "f4",
+    "date": "2026-11-11",
+    "kind": "АИ-95",
+    "litres": 20.57
+  }],
+  "off": [],
+  "favoriteLocations": ["p3","p4","p5"],
+  "revision": 1
+};
+</script><script>
+const Waybill = (() => {
+  const uid = () => globalThis.crypto?.randomUUID?.() || 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+  const copy = value => JSON.parse(JSON.stringify(value));
+  const round = n => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+  const nextDay = (iso, amount = 1) => {
+    const d = new Date(iso + 'T12:00:00Z');
+    d.setUTCDate(d.getUTCDate() + amount);
+    return d.toISOString().slice(0, 10);
+  };
+  const monthEnd = month => {
+    const date = new Date(month + '-01T12:00:00Z');
+    date.setUTCMonth(date.getUTCMonth() + 1, 0);
+    return date.toISOString().slice(0, 10);
+  };
+  function totals(s) {
+    const driven = round(s.trips.reduce((a, t) => a + t.km, 0));
+    const target = s.target === null ? null : round(s.target - s.odo);
+    return {
+      driven,
+      target,
+      gap: target === null ? null : round(target - driven),
+      litres: round(s.refuels.reduce((a, f) => a + f.litres, 0))
+    };
+  }
+  const sheetFields = ['number', 'start', 'end', 'odo', 'target', 'fuelStart', 'fuelEnd', 'refuels', 'trips', 'off', 'sheetId'];
+  function snapshot(s) {
+    return {...Object.fromEntries(sheetFields.map(k => [k, copy(s[k])])), fillLocations:copy(s.fillLocations??null)};
+  }
+  function newSheet(s, period) {
+    // Older callers create a full month and carry forward the last readings.
+    if (typeof period === 'string') {
+      const last = [s, ...s.history].sort((a, b) => b.end.localeCompare(a.end))[0];
+      period = {
+        start: period + '-01', end: monthEnd(period), off: [],
+        odo: last.target ?? round(last.odo + totals(last).driven),
+        fuelStart: last.fuelEnd ?? null
+      };
+    }
+    const number = String(1 + Math.max(0, ...[s, ...s.history].map(i => Number(i.number) || 0)));
+    s.history.push(snapshot(s));
+    Object.assign(s, period, {
+      sheetId: uid(), number, target: null, fuelEnd: null, trips: [], refuels: [], fillLocations:null
+    });
+  }
+  function selectSheet(s, id) {
+    const idx = s.history.findIndex(x => x.sheetId === id);
+    if (idx < 0) return;
+    const chosen = s.history[idx];
+    s.history[idx] = snapshot(s);
+    Object.assign(s, chosen, {fillLocations:chosen.fillLocations??null});
+  }
+  const unavailable = (s, d) => s.off.some(p => d >= p.start && d <= p.end);
+  function saveLocation(s, id) {
+    if (!s.points.some(p => p.id === id) || s.favoriteLocations.includes(id)) return false;
+    s.favoriteLocations.unshift(id);
+    return true;
+  }
+  function insertTrip(s, trip, afterId = '') {
+    const ordered = [...s.trips].sort((a, b) => a.date.localeCompare(b.date));
+    if (afterId) {
+      const index = ordered.findIndex(t => t.id === afterId);
+      if (index < 0 || trip.date < ordered[index].date || (ordered[index + 1] && trip.date > ordered[index + 1].date)) return false;
+      ordered.splice(index + 1, 0, trip);
+    } else {
+      ordered.push(trip);
+    }
+    s.trips = ordered.sort((a, b) => a.date.localeCompare(b.date));
+    return true;
+  }
+  function manualize(s, id) {
+    const group = s.trips.find(t => t.id === id)?.group;
+    if (group) s.trips.filter(t => t.group === group).forEach(t => delete t.group);
+  }
+  return {
+    uid,
+    copy,
+    round,
+    nextDay,
+    monthEnd,
+    totals,
+    newSheet,
+    selectSheet,
+    unavailable,
+    saveLocation,
+    insertTrip,
+    manualize
+  };
+})();
+</script><script>
+const WaybillRepository = (() => {
+  const key = 'waybill.ui.monthly.v1';
+  function migrate(db) {
+    for (const s of Object.values(db.spaces)) {
+      if (!Array.isArray(s.favoriteLocations)) {
+        const ids = (s.pairs || []).map(p => p.to);
+        s.favoriteLocations = [...new Set(ids)].filter(id => s.points.some(p => p.id === id));
+      }
+    }
+    return db;
+  }
+  function load() {
+    try {
+      const d = JSON.parse(localStorage.getItem(key));
+      if (d?.version === 1 && d.spaces?.[d.active]) return migrate(d);
+    } catch {}
+    const seed = Waybill.copy(demoSheet);
+    return {
+      version: 1,
+      active: 'demo',
+      spaces: {
+        demo: {
+          ...seed,
+          history: [],
+          sheetId: 'nov26'
+        }
+      }
+    };
+  }
+  const save = db => localStorage.setItem(key, JSON.stringify(db));
+  return {
+    load,
+    save
+  };
+})();
+</script><script>
+'use strict';
+
+const db = WaybillRepository.load();
+const W = Waybill;
+const $ = q => document.querySelector(q);
+const text = v => String(v ?? '').replace(/[&<>"']/g, k => ({
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;'
+})[k]);
+const num = v => v == null ? '—' : Number(v).toLocaleString('ru-RU', {
+  maximumFractionDigits: 2
+});
+const ru = (iso, options) => new Date(iso + 'T12:00:00Z').toLocaleDateString('ru-RU', {
+  timeZone: 'UTC',
+  ...options
+});
+const day = d => ru(d, {
+    day: 'numeric',
+    month: 'long'
+  }),
+  month = d => ru(d, {
+    month: 'long',
+    year: 'numeric'
+  }).replace(/\s?г\.$/, '');
+const cap = t => t ? t[0].toUpperCase() + t.slice(1) : '';
+const icons = {
+  chev: 'm6 9 6 6 6-6',
+  right: 'm9 6 6 6-6 6',
+  plus: 'M12 5v14M5 12h14',
+  x: 'm6 6 12 12M18 6 6 18',
+  edit: 'm4 16 11-11 4 4L8 20H4zM13 7l4 4',
+  road: 'm8 3-5 18m13-18 5 18M12 3v3m0 4v3m0 4v4',
+  car: 'm4 10 2-5h12l2 5m-17 1 1-1h16l1 1v7H3zM6 18v2m12-2v2M6 14h2m8 0h2',
+  cal: 'M4 5h16v16H4zM8 3v4m8-4v4M4 10h16',
+  book: 'M5 3h14v18l-7-5-7 5z',
+  wand: 'm4 20 12-12 3 3L7 23zM6 3l.6 2.4L9 6l-2.4.6L6 9l-.6-2.4L3 6l2.4-.6zM17 2v3m-1.5-1.5h3',
+  user: 'M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21v-2a8 7 0 0 1 16 0v2',
+  sliders: 'M3 7h7m4 0h7M3 17h12m4 0h2M10 4v6m5 4v6',
+  fuel: 'M3 20h12M5 20V4h9v16M5 10h9m0 2h2a2 2 0 0 1 2 2v2a1.5 1.5 0 0 0 3 0V9l-3-3',
+  loop: 'M4 9h15l-3-3m4 9H5l3 3',
+  pin: 'M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0zM14 10a2 2 0 1 1-4 0 2 2 0 0 1 4 0',
+  check: 'm4 12 5 5L20 6',
+  search: 'M16 10a6 6 0 1 1-12 0 6 6 0 0 1 12 0m-1 5 6 6',
+  xls: 'M6 2h8l4 4v16H6zM14 2v4h4M9 10h6M9 14h6M9 18h6',
+  calx: 'M4 6h16v14H4zM8 2v4m8-4v4M4 10h16M14.5 13.5l-5 5m0-5 5 5'
+};
+function icon(k) {
+  return `<svg class="i" aria-hidden="true" viewBox="0 0 24 24"><path d="${icons[k] || ''}"/></svg>`;
+}
+function decorate() {
+  document.querySelectorAll('i[data-icon]').forEach(n => n.outerHTML = icon(n.dataset.icon));
+}
+function btn(label, action, style = '', ico = '', id = '') {
+  return `<button type="button" class="btn ${style}" data-act="${action}" data-id="${text(id)}">${ico ? icon(ico) : ''}${text(label)}</button>`;
+}
+function txt(label, action, id = '') {
+  return `<button type="button" class="txtbtn" data-act="${action}" data-id="${text(id)}">${text(label)}</button>`;
+}
+function edit(action, label) {
+  return `<button type="button" data-act="${action}" class="iconbtn" aria-label="${text(label)}" title="${text(label)}">${icon('edit')}</button>`;
+}
+const sheet = () => db.spaces[db.active];
+const point = id => sheet().points.find(p => p.id === id);
+const ptname = id => point(id)?.title || '—';
+const driverName = s => {
+  const d = s.driverInfo || {};
+  return [d.last, d.first, d.middle].filter(Boolean).join(' ') || s.driver || '';
+};
+const addr = p => [p?.country, p?.city, [p?.street, p?.house].filter(Boolean).join(', '), p?.enterprise].filter(Boolean).join(', ');
+const ordered = () => [...sheet().trips].sort((a, b) => a.date.localeCompare(b.date));
+const ranges = s => `${day(s.start)} — ${ru(s.end, {
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric'
+}).replace(/\s?г\.$/, '')}`;
+let sheetsOpen = location.hash === '#sheets',
+  tab = location.hash === '#routes' ? 'routes' : 'trips',
+  submitAction = null,
+  pointTarget = '',
+  timer;
+function toast(message) {
+  const t = $('#toast');
+  t.textContent = message;
+  t.classList.add('on');
+  clearTimeout(timer);
+  timer = setTimeout(() => t.classList.remove('on'), 3000);
+}
+function commit(message) {
+  let ok = true;
+  try {
+    WaybillRepository.save(db);
+  } catch {
+    ok = false;
+  }
+  render();
+  if (message || !ok) toast(ok ? message : 'Изменения доступны до закрытия страницы. Хранилище браузера недоступно.');
+}
+function nav(to) {
+  sheetsOpen = to === 'sheets';
+  if (to === 'routes') tab = 'routes';
+  else if (tab === 'routes') tab = 'trips';
+  location.hash = to === 'sheets' ? '#sheets' : to === 'routes' ? '#routes' : '#sheet';
+  render();
+  window.scrollTo(0, 0);
+}
+window.addEventListener('hashchange', () => {
+  sheetsOpen = location.hash === '#sheets';
+  tab = location.hash === '#routes' ? 'routes' : tab === 'routes' ? 'trips' : tab;
+  render();
+});
+function tripsWord(n) {
+  const m10 = n % 10, m100 = n % 100;
+  return m10 === 1 && m100 !== 11 ? 'поездка' : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? 'поездки' : 'поездок';
+}
+function cardMeter(s, t) {
+  const target = t.target > 0 ? t.target : 0;
+  const left = t.target == null ? null : Math.max(0, t.target - t.driven);
+  const trips = ordered();
+  const segs = target ? trips.map(x => `<span style="width:${(x.km / target * 100).toFixed(3)}%"></span>`).join('') : '';
+  const bar = target ? `<div class="trip-bar" role="img" aria-label="Пробег по поездкам: ${num(t.driven)} из ${num(t.target)} километров">${segs}</div>` : '';
+  return `<section class="readout"><h2>${icon('road')} Сверка пробега</h2><p class="big">${num(t.driven)} <span class="of">${t.target == null ? 'км' : 'из ' + num(t.target) + ' км'}</span></p>
+    ${bar}
+    <div class="split-labels"><span>${trips.length ? trips.length + ' ' + tripsWord(trips.length) : 'Поездок нет'}</span><span>${left == null ? 'Цель не задана' : 'Осталось ' + num(left) + ' км'}</span></div>
+    <div class="odoline">Одометр <button data-act="meter" aria-label="Изменить показания одометра">${num(s.odo)} → ${num(s.target)} км ${icon('edit')}</button></div>
+  </section>`;
+}
+function vehicle(s) {
+  return `<section class="card padded vehicle"><div class="vtop"><span class="kicker">${icon('car')} Мой автомобиль</span></div><button type="button" class="veh-open" data-act="vehicle" aria-label="Карточка автомобиля: ${text(s.car)}, ${text(s.plate)} ${text(s.region)}" title="Карточка автомобиля"><span class="veh-name">${text(s.car)}</span><span class="plate">${text(s.plate)}${s.region ? `<span>${text(s.region)}</span>` : ''}</span></button><button type="button" class="driverline driver-open" data-act="profile" aria-label="Карточка водителя: ${text(driverName(s))}" title="Карточка водителя">${icon('user')}За рулём · ${text(driverName(s))}</button></section>`;
+}
+function balanceLine(gap) {
+  return gap == null ? 'Введите конечный одометр' : gap === 0 ? 'Пробег совпадает' : gap > 0 ? 'Осталось распределить' : 'Сверх показаний одометра';
+}
+function autoCard(t) {
+  const a = t.gap == null ? 'meter' : t.gap < 0 ? 'meter' : 'fill';
+  return `<section class="card padded autocard"><div class="autotop"><span class="iconbox">${icon(t.gap === 0 ? 'check' : 'wand')}</span><h2>Автоподбор</h2></div><div class="balance">${t.gap == null ? '—' : num(Math.abs(t.gap))} <span>км</span></div><p class="desc">${balanceLine(t.gap)}</p>${t.gap>0?scopeView(sheet()):''}${t.gap === 0 ? '' : btn(t.gap == null ? 'Ввести показания' : t.gap < 0 ? 'Проверить показания' : 'Дополнить лист', a, 'primary', t.gap > 0 ? 'wand' : 'edit')}</section>`;
+}
+function stop(id, kind) {
+  const p = point(id);
+  return `<div class="stop ${kind}"><div><span class="place">${text(p?.title)}</span> <span class="city">· ${text(p?.city)}</span></div></div>`;
+}
+function tripRows(s) {
+  const groups = new Map();
+  ordered().forEach(t => {
+    if (!groups.has(t.date)) groups.set(t.date, []);
+    groups.get(t.date).push(t);
+  });
+  const dates = [...groups.keys()];
+  return dates.map(d => `<div class="groupdate"><span class="groupdate-label">${cap(day(d))}, ${ru(d, {
+    weekday: 'short'
+  })}</span><span class="groupdate-side"><span>${num(groups.get(d).reduce((a, t) => a + t.km, 0))} км</span><button type="button" class="groupadd" data-act="dayadd" data-id="${text(d)}" aria-label="Добавить поездку ${text(ru(d,{day:'numeric',month:'long'}))}" title="Добавить поездку в этот день">${icon('plus')}</button></span></div>${groups.get(d).map(tripRow).join('')}`).join('') || '<div class="empty"><strong>Поездок пока нет</strong>Добавьте первую поездку и укажите её расстояние.<div class="empty-cta">' + btn('Добавить поездку', 'appendtrip', 'primary', 'plus') + '</div></div>';
+}
+function offDays(s) {
+  const out = [];
+  s.off.forEach(p => { for (let d = p.start; d <= p.end; d = W.nextDay(d)) out.push(d); });
+  return out;
+}
+function offDaysSet(s) {
+  return new Set(offDays(s));
+}
+function offRanges(days) {
+  const ranges = [];
+  [...days].sort().forEach(d => {
+    const last = ranges.at(-1);
+    if (last && W.nextDay(last.end) === d) last.end = d;
+    else ranges.push({id: W.uid(), start: d, end: d});
+  });
+  return ranges;
+}
+function periodMonths(s) {
+  const out = [];
+  for (let m = s.start.slice(0, 7); m <= s.end.slice(0, 7); m = W.nextDay(W.monthEnd(m)).slice(0, 7)) out.push(m);
+  return out;
+}
+function daysBetween(a, b) {
+  return Math.round((new Date(b + 'T12:00:00Z') - new Date(a + 'T12:00:00Z')) / 864e5) + 1;
+}
+let offMonth = '';
+function toggleOffDay(d) {
+  const s = sheet();
+  if (s.trips.some(t => t.date === d)) {
+    toast('В этот день уже есть поездки — его нельзя отметить как день без поездок.');
+    return;
+  }
+  const days = offDaysSet(s);
+  if (days.has(d)) days.delete(d); else days.add(d);
+  s.off = offRanges(days);
+  try { WaybillRepository.save(db); } catch { toast('Изменения доступны до закрытия страницы.'); }
+  redrawOffCalendar();
+  document.querySelector('[data-act="offday"][data-id="' + d + '"]')?.focus({preventScroll: true});
+}
+function shiftOffMonth(dir) {
+  const s = sheet(), months = periodMonths(s);
+  const i = months.indexOf(offMonth) + Number(dir);
+  if (i < 0 || i >= months.length) return;
+  offMonth = months[i];
+  redrawOffCalendar();
+  document.querySelector('[data-act="offmonth"][data-id="' + dir + '"]')?.focus({preventScroll: true});
+}
+function redrawOffCalendar() {
+  const s = sheet(), box = document.querySelector('#off-calendar');
+  if (box) box.outerHTML = offCalendar(s);
+  const cnt = document.querySelector('.tabs [data-tab="off"] .count');
+  if (cnt) cnt.textContent = offDays(s).length;
+}
+function offCalendar(s) {
+  const days = offDaysSet(s);
+  const months = periodMonths(s);
+  const today = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+  if (!months.includes(offMonth)) offMonth = today >= s.start && today <= s.end ? today.slice(0, 7) : months[0];
+  const first = offMonth + '-01', last = W.monthEnd(offMonth);
+  const skip = (new Date(first + 'T12:00:00Z').getUTCDay() + 6) % 7;
+  const cells = Array.from({length: skip}, () => '<span></span>');
+  const tripDates = new Set(s.trips.map(t => t.date));
+  for (let i = 1; i <= Number(last.slice(-2)); i++) {
+    const d = offMonth + '-' + String(i).padStart(2, '0');
+    const wd = new Date(d + 'T12:00:00Z').getUTCDay();
+    const outside = d < s.start || d > s.end;
+    const cls = ['calendar-day'];
+    if (wd === 0 || wd === 6) cls.push('is-weekend');
+    if (d === today) cls.push('is-today');
+    if (tripDates.has(d)) cls.push('is-tripday');
+    const marked = days.has(d);
+    cells.push(`<button type="button" class="${cls.join(' ')}" data-act="offday" data-id="${d}" aria-pressed="${marked}" aria-label="${text(ru(d, {day: 'numeric', month: 'long', year: 'numeric'}))}${marked ? ', без поездок' : ''}${tripDates.has(d) ? ', есть поездки' : ''}" ${outside ? 'disabled' : ''}>${i}</button>`);
+  }
+  const total = daysBetween(s.start, s.end);
+  const marked = [...days].filter(d => d >= s.start && d <= s.end).length;
+  return `<div class="off-cal" id="off-calendar"><div class="period-calendar">
+    <div class="calendar-nav"><b>${cap(month(first))}</b><div><button type="button" class="cal-nav" data-act="offmonth" data-id="-1" aria-label="Предыдущий месяц" ${offMonth <= months[0] ? 'disabled' : ''}>‹</button><button type="button" class="cal-nav" data-act="offmonth" data-id="1" aria-label="Следующий месяц" ${offMonth >= months[months.length - 1] ? 'disabled' : ''}>›</button></div></div>
+    <div class="calendar-days">${['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'].map((d, i) => '<small' + (i >= 5 ? ' class="wknd"' : '') + '>' + d + '</small>').join('')}${cells.join('')}</div>
+    <div class="cal-state" aria-live="polite"><span>Отмечено: <b class="off-count">${marked}</b></span><span class="sep">·</span><span>Свободно: <b>${total - marked}</b></span></div>
+    <div class="cal-legend"><span class="on"><i></i>Без поездок</span><span class="trip"><i></i>День с поездками — отметить нельзя</span></div>
+  </div></div>`;
+}
+function entries(s, t) {
+  const ts = [['trips', 'Поездки', s.trips.length, 'road'], ['fuel', 'Заправки', s.refuels.length, 'fuel'], ['off', 'Без поездок', offDays(s).length, 'calx'], ['routes', 'Мои маршруты', s.favoriteLocations.length, 'pin']];
+  let body = '';
+  if (tab === 'trips') {
+    body = tripRows(s);
+    if (s.trips.length) body += '<div class="list-end">' + btn('Добавить в конец', 'appendtrip', '', 'plus') + '</div>';
+  }
+  if (tab === 'fuel') body = `<div class="stats"><div><small>На начало</small><b>${num(s.fuelStart)} л</b></div><div><small>Заправлено</small><b>${num(t.litres)} л</b></div><div><small>На конец</small><button class="txtbtn" data-act="fuelbalance">${num(s.fuelEnd)} л ${icon('edit')}</button></div></div>` + [...s.refuels].sort((a, b) => b.date.localeCompare(a.date)).map(f => `<button class="rrow" data-act="refuel" data-id="${text(f.id)}"><span>${day(f.date)}<small>${text(f.kind)}</small></span><b>${num(f.litres)} л</b></button>`).join('');
+  if (tab === 'off') body = offCalendar(s);
+  if (tab === 'routes') body = routeRows(s);
+  const heads = {
+    trips: ['Поездки за период', '', '', ''],
+    fuel: ['Заправки за период', 'Добавить заправку', 'refuel', ''],
+    off: ['Дни без поездок', '', '', 'Нажмите на день, чтобы отметить его как день без поездок.'],
+    routes: ['Мои маршруты', 'Добавить точку', 'catalogadd', '']
+  };
+  const [title, addLabel, addAct, sub] = heads[tab] || heads.trips;
+  return `<section class="card entries"><div class="tabs" aria-label="Данные за период">${ts.map(([id, n, c, ico]) => `<button data-tab="${id}" class="${id === tab ? 'active' : ''}" aria-pressed="${id === tab}"><span class="tab-ico">${icon(ico)}</span><span class="tab-label">${n}</span><span class="count">${c}</span></button>`).join('')}</div><div class="shead"><div><h2>${title}</h2>${sub ? `<p class="sub">${sub}</p>` : ''}</div>${addLabel ? btn(addLabel, addAct, 'primary', 'plus') : ''}</div><div id="entry-top"></div>${body}</section>`;
+}
+function sheetsPage(s) {
+  const list = [s, ...s.history].sort((a, b) => b.start.localeCompare(a.start));
+  const groups = new Map();
+  list.forEach(v => {
+    const m = v.start.slice(0, 7);
+    if (!groups.has(m)) groups.set(m, []);
+    groups.get(m).push(v);
+  });
+  const body = [...groups.entries()].map(([m, items]) => `<div class="groupdate">${cap(month(items[0].start))}</div>${items.map(v => {
+    const km = W.totals(v).driven, current = v.sheetId === s.sheetId;
+    return `<button type="button" class="sheet-card${current ? ' is-current' : ''}" data-act="selectsheet" data-id="${text(v.sheetId)}">
+      <span class="sheet-num">№ ${text(v.number)}</span>
+      <span class="sheet-main"><b>${text(ranges(v))}</b><small>${v.trips.length ? v.trips.length + ' поездок · ' : ''}${num(km)} км · ${text(v.car || s.car)} · ${text(v.plate || s.plate)} ${text(v.region || s.region)}</small></span>
+      ${current ? `<span class="sheet-state">текущий ${icon('check')}</span>` : icon('right')}
+    </button>`;
+  }).join('')}`).join('');
+  return `<div class="heading"><div><div class="headingline"><h1>Мои листы</h1><span class="tag">${list.length}</span></div><p class="minor">${icon('car')}${text(s.car)} · ${text(s.plate)} ${text(s.region)}</p></div>${btn('Создать лист', 'newsheet', 'primary', 'plus')}</div><div class="sheets-groups">${body}</div>`;
+}
+function render() {
+  const s = sheet(),
+    t = W.totals(s);
+  const name = driverName(s);
+  $('#username').textContent = name;
+  $('#avatar').textContent = name.split(/\s+/).slice(0, 2).map(x => x[0]).join('');
+  const onRoutes = tab === 'routes';
+  const navKey = sheetsOpen ? 'sheets' : 'sheet';
+  document.querySelectorAll('[data-nav]').forEach(b => {
+    const active = b.dataset.nav === navKey;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-current', active ? 'page' : 'false');
+  });
+  document.title = (sheetsOpen ? 'Мои листы' : onRoutes ? 'Мои маршруты' : 'Путевой лист № ' + s.number) + ' · ' + cap(month(s.start));
+  if (sheetsOpen) {
+    $('#main').innerHTML = sheetsPage(s);
+    decorate();
+    updateScopeButtons();
+    return;
+  }
+  {
+    $('#main').innerHTML = `<div class="heading"><div><div class="headingline"><h1>Путевой лист № <button type="button" class="num-edit" data-act="sheetnumber" title="Изменить номер листа" aria-label="Изменить номер листа: ${text(s.number)}">${text(s.number)}</button></h1><button type="button" class="sheet-switch" data-act="period" aria-label="Выбрать лист" title="Все путевые листы">${icon('chev')}</button><span class="tag">Черновик</span></div><button type="button" class="minor period-open" data-act="periodedit" aria-label="Изменить период листа" title="Изменить период листа">${icon('cal')}${text(ranges(s))}</button></div><button type="button" class="btn primary icon-only" data-act="excel" aria-label="Сформировать Excel" title="Сформировать файл Excel">${icon('xls')}</button></div><div class="layout"><div class="left">${cardMeter(s, t)}${entries(s, t)}</div><aside class="right">${vehicle(s)}${autoCard(t)}</aside></div>`;
+  }
+  decorate();
+  updateScopeButtons();
+}
+function field(name, title, type, value, opts = '') {
+  return `<label>${title}<input name="${name}" id="f-${name}" type="${type}" value="${text(value)}" ${opts}></label>`;
+}
+function selectField(name, title, opts, val) {
+  return `<label>${text(title)}<select id="f-${name}" name="${name}">${opts.map(([k, v]) => `<option value="${text(k)}" ${k === val ? 'selected' : ''}>${text(v)}</option>`).join('')}</select></label>`;
+}
+const numberField = (name, title, v, required = true) => field(name, title, 'number', v, `min="0" step="0.01" inputmode="decimal" ${required ? 'required' : ''}`);
+const dateField = (name, title, value) => field(name, title, 'date', value, `min="${sheet().start}" max="${sheet().end}" required`);
+function openModal(title, kicker, body, saveLabel, fn, extra = '') {
+  const dlg = $('#dialog');
+  $('#d-title').textContent = title;
+  $('#d-kicker').textContent = kicker;
+  $('#d-body').innerHTML = body;
+  $('#error').textContent = '';
+  $('#d-foot').innerHTML = extra + btn('Отмена', 'close') + (saveLabel ? `<button type="submit" class="btn primary">${text(saveLabel)}</button>` : '');
+  submitAction = fn;
+  if (!dlg.open) dlg.showModal();
+  dlg.scrollTop = 0;
+  decorate();
+}
+const close = () => $('#dialog').close();
+function fail(msg) {
+  $('#error').textContent = msg;
+  return false;
+}
+const value = n => {
+  const scope = $('#dialog').open ? $('#dialog') : document;
+  return scope.querySelector('#f-' + n)?.value.trim() || '';
+};
+const quantity = n => value(n) === '' ? null : Number(value(n));
+function finish(msg) {
+  close();
+  commit(msg);
+}
+$('#form').addEventListener('submit', e => {
+  e.preventDefault();
+  if (submitAction) submitAction();
+});
+function allowableDate(s) {
+  const latest = ordered().at(-1)?.date || s.start;
+  for (let d = latest; d <= s.end; d = W.nextDay(d)) if (!W.unavailable(s, d)) return d;
+  for (let d = s.start; d < latest; d = W.nextDay(d)) if (!W.unavailable(s, d)) return d;
+  return s.end;
+}
+function lastPoint(date, ignore = '') {
+  return ordered().filter(t => t.id !== ignore && t.date <= date).at(-1)?.to || '';
+}
+let rangePick = {start: '', end: '', month: '', onChange: null};
+function shiftMonthKey(m, dir) {
+  return dir > 0 ? W.nextDay(W.monthEnd(m)).slice(0, 7) : W.nextDay(m + '-01', -1).slice(0, 7);
+}
+function rangeFieldHTML(withInputs = false) {
+  return `<div class="range-field"><button type="button" class="range-btn" id="range-btn" aria-expanded="false" aria-haspopup="true">${icon('cal')}<span id="range-label"></span>${icon('chev')}</button>${withInputs ? '<input type="hidden" id="f-start" name="start"><input type="hidden" id="f-end" name="end">' : ''}<div class="range-pop" id="range-pop" hidden></div></div>`;
+}
+function syncRangeInputs(notify = true) {
+  const a = $('#f-start'), b = $('#f-end');
+  if (a) a.value = rangePick.start;
+  if (b) b.value = rangePick.end;
+  if (notify && rangePick.onChange) rangePick.onChange(rangePick.start, rangePick.end);
+}
+function initRangeField({start, end, onChange = null}) {
+  rangePick = {start: start || '', end: end || '', month: (start || new Date().toISOString().slice(0, 10)).slice(0, 7), onChange};
+  const btn = $('#range-btn'), pop = $('#range-pop');
+  btn.addEventListener('click', () => {
+    const willOpen = pop.hidden;
+    pop.hidden = !willOpen;
+    btn.setAttribute('aria-expanded', String(willOpen));
+    if (willOpen) renderRangePop();
+  });
+  pop.addEventListener('click', ev => {
+    const monthBtn = ev.target.closest('[data-month]');
+    if (monthBtn) {
+      rangePick.month = shiftMonthKey(rangePick.month, Number(monthBtn.dataset.month));
+      renderRangePop();
+      return;
+    }
+    const dayBtn = ev.target.closest('[data-day]');
+    if (dayBtn) pickRangeDay(dayBtn.dataset.day);
+  });
+  renderRangeLabel();
+  syncRangeInputs(false);
+  renderRangePop();
+}
+function pickRangeDay(d) {
+  if (!rangePick.start || rangePick.end) {
+    rangePick.start = d;
+    rangePick.end = '';
+  } else if (d < rangePick.start) {
+    rangePick.end = rangePick.start;
+    rangePick.start = d;
+  } else {
+    rangePick.end = d;
+  }
+  renderRangeLabel();
+  syncRangeInputs();
+  renderRangePop();
+  if (rangePick.start && rangePick.end) {
+    $('#range-pop').hidden = true;
+    $('#range-btn').setAttribute('aria-expanded', 'false');
+  }
+}
+function renderRangeLabel() {
+  const label = $('#range-label');
+  if (!label) return;
+  const {start, end} = rangePick;
+  label.textContent = start ? (end ? `${day(start)} — ${ru(end, {day: 'numeric', month: 'long', year: 'numeric'}).replace(/\s?г\.$/, '')}` : `${day(start)} — выберите конец`) : 'Выберите период';
+}
+function renderRangePop() {
+  const pop = $('#range-pop');
+  if (!pop) return;
+  const m = rangePick.month || (rangePick.start || '').slice(0, 7) || new Date().toISOString().slice(0, 7);
+  const first = m + '-01', last = W.monthEnd(m);
+  const skip = (new Date(first + 'T12:00:00Z').getUTCDay() + 6) % 7;
+  const cells = Array.from({length: skip}, () => '<span></span>');
+  for (let i = 1; i <= Number(last.slice(-2)); i++) {
+    const d = m + '-' + String(i).padStart(2, '0');
+    const wd = new Date(d + 'T12:00:00Z').getUTCDay();
+    const cls = ['calendar-day'];
+    if (wd === 0 || wd === 6) cls.push('is-weekend');
+    if (rangePick.start && d > rangePick.start && (!rangePick.end || d < rangePick.end)) cls.push('in-range');
+    if (d === rangePick.start || d === rangePick.end) cls.push('edge');
+    cells.push(`<button type="button" class="${cls.join(' ')}" data-day="${d}" aria-label="${text(ru(d, {day: 'numeric', month: 'long', year: 'numeric'}))}">${i}</button>`);
+  }
+  const hint = rangePick.start && rangePick.end ? 'Период выбран' : rangePick.start ? 'Теперь выберите конец периода' : 'Выберите начало периода';
+  pop.innerHTML = `<div class="calendar-nav"><b>${cap(month(first))}</b><div><button type="button" data-month="-1" aria-label="Предыдущий месяц">‹</button><button type="button" data-month="1" aria-label="Следующий месяц">›</button></div></div><div class="calendar-days">${['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map((d, i) => '<small' + (i >= 5 ? ' class="wknd"' : '') + '>' + d + '</small>').join('')}${cells.join('')}</div><div class="cal-hint">${hint}</div>`;
+}
+function editPeriod() {
+  const s = sheet();
+  openModal('Период листа', 'Текущий лист', rangeFieldHTML() + '<p class="sub">Поездки и заправки должны оставаться внутри периода — иначе лист станет некорректным.</p>', 'Сохранить', () => {
+    const a = rangePick.start, b = rangePick.end;
+    if (!a || !b) return fail('Выберите начало и конец периода.');
+    if (b < a) return fail('Проверьте начало и конец периода.');
+    const outside = s.trips.find(t => t.date < a || t.date > b);
+    if (outside) return fail(`Поездка от ${day(outside.date)} окажется вне периода.`);
+    if (s.history.some(h => a <= h.end && b >= h.start)) return fail('Период пересекается с другим листом.');
+    s.off = s.off.map(p => ({id: p.id, start: p.start < a ? a : p.start, end: p.end > b ? b : p.end})).filter(p => p.start <= p.end);
+    s.start = a;
+    s.end = b;
+    finish('Период изменён');
+  });
+  initRangeField({start: s.start, end: s.end});
+}
+function exportExcel() {
+  const s = sheet(), t = W.totals(s);
+  const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const rows = [
+    ['Путевой лист', '№ ' + s.number],
+    ['Период', ranges(s)],
+    ['Автомобиль', [s.car, s.plate, s.region].filter(Boolean).join(' ')],
+    ['Водитель', driverName(s)],
+    [],
+    ['Дата', 'Откуда', 'Куда', 'Км'],
+    ...ordered().map(x => [ru(x.date), ptname(x.fr), ptname(x.to), String(x.km)]),
+    [],
+    ['Итого', '', '', String(t.driven)]
+  ];
+  const csv = '\uFEFF' + rows.map(r => r.map(q).join(';')).join('\r\n');
+  const url = URL.createObjectURL(new Blob([csv], {type: 'text/csv;charset=utf-8'}));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'Путевой лист №' + s.number + '.csv';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+  toast('Файл для Excel сформирован');
+}
+function sheetNumberForm() {
+  const s = sheet();
+  openModal('Номер листа', 'Текущий лист', field('number', 'Номер', 'text', s.number, 'required maxlength="20"') + '<p class="sub">Номер показывается в заголовке листа и в списке листов.</p>', 'Сохранить', () => {
+    const v = value('number').trim();
+    if (!v) return fail('Введите номер листа.');
+    s.number = v;
+    finish('Номер листа изменён');
+  });
+}
+function meter() {
+  const s = sheet();
+  openModal('Показания одометра', cap(month(s.start)), numberField('odo', 'На начало периода, км', s.odo) + numberField('target', 'На конец периода, км', s.target, false) + '<p class="sub">Конечное показание задаёт пробег для автоподбора.</p>', 'Сохранить', () => {
+    const a = quantity('odo'),
+      b = quantity('target');
+    if (b !== null && b < a) return fail('Конечное показание меньше начального. Проверьте числа.');
+    s.odo = a;
+    s.target = b;
+    finish('Показания сохранены');
+  });
+}
+function refuel(id) {
+  const s = sheet(),
+    old = s.refuels.find(f => f.id === id);
+  openModal(old ? 'Изменить заправку' : 'Добавить заправку', cap(month(s.start)), dateField('date', 'Дата заправки', old?.date || s.end) + `<div class="cols">${selectField('kind', 'Топливо', (s.fuelTypes?.length ? s.fuelTypes : ['АИ-92', 'АИ-95', 'АИ-98', 'АИ-100', 'ДТ']).map(x => [x, x]), old?.kind || [...s.refuels].sort((a, b) => a.date.localeCompare(b.date)).at(-1)?.kind || s.fuelDefault || 'АИ-95')}${numberField('litres', 'Количество, л', old?.litres ?? '')}</div>`, 'Сохранить', () => {
+    const litres = quantity('litres');
+    if (!(litres > 0)) return fail('Введите количество топлива больше нуля.');
+    const v = {
+      date: value('date'),
+      kind: value('kind'),
+      litres
+    };
+    if (old) Object.assign(old, v);else s.refuels.push({
+      ...v,
+      id: W.uid()
+    });
+    finish('Заправка сохранена');
+  }, old ? `<button type="button" class="txtbtn danger" data-act="delfuel" data-id="${text(id)}">Удалить</button>` : '');
+}
+function fuelBalance() {
+  const s = sheet();
+  openModal('Остатки топлива', cap(month(s.start)), numberField('fs', 'На начало периода, л', s.fuelStart) + numberField('fe', 'На конец периода, л', s.fuelEnd), 'Сохранить', () => {
+    s.fuelStart = quantity('fs');
+    s.fuelEnd = quantity('fe');
+    finish('Остатки сохранены');
+  });
+}
+function off(id) {
+  const s = sheet(),
+    old = s.off.find(o => o.id === id);
+  openModal(old ? 'Период без поездок' : 'Добавить период', 'Без поездок', `<div class="cols">${dateField('start', 'Начало', old?.start || s.start)}${dateField('end', 'Окончание', old?.end || s.start)}</div>`, 'Сохранить', () => {
+    const start = value('start'),
+      end = value('end');
+    if (end < start) return fail('Дата окончания раньше начала.');
+    if (s.trips.some(t => t.date >= start && t.date <= end)) return fail('В эти дни уже есть поездки. Уточните даты.');
+    const v = {
+      start,
+      end
+    };
+    if (old) Object.assign(old, v);else s.off.push({
+      ...v,
+      id: W.uid()
+    });
+    finish('Период сохранён');
+  }, old ? `<button type="button" class="txtbtn danger" data-act="deloff" data-id="${text(id)}">Удалить</button>` : '');
+}
+function period() {
+  const s = sheet();
+  const list = [s, ...s.history].sort((a, b) => b.start.localeCompare(a.start));
+  const rows = list.map(v => {
+    const km = W.totals(v).driven;
+    return `<button class="rrow sheet-row${v.sheetId === s.sheetId ? ' is-current' : ''}" data-act="selectsheet" data-id="${text(v.sheetId)}">
+      <span><b>Лист № ${text(v.number)} · ${text(ranges(v))}</b><small>${v.trips.length ? v.trips.length + ' поездок · ' : ''}${num(km)} км · ${text(v.plate || s.plate)} ${text(v.region || s.region)}</small></span>
+      ${v.sheetId === s.sheetId ? `<span class="sheet-state">текущий ${icon('check')}</span>` : icon('right')}
+    </button>`;
+  }).join('');
+  openModal('Мои листы', 'Путевые листы', `<p class="sub">${text(s.car)} · ${text(s.plate)} ${text(s.region)}</p><div class="sheet-list">${rows}</div>`, 'Создать лист', () => createSheetForm());
+}
+function basePreviewHTML(id) {
+  const base = point(id);
+  if (!base) return '<p class="sub">Базовая точка не выбрана.</p>';
+  return `<p class="base-addr">${text(addr(base))}</p><div class="base-fields">
+    <div><small>Страна</small><b>${text(base.country || 'Россия')}</b></div>
+    <div><small>Тип населённого пункта</small><b>${text(cityTypeLabel(base.cityType) || 'Город (г.)')}</b></div>
+    <div><small>Населённый пункт</small><b>${text(base.city || '—')}</b></div>
+    <div><small>Улица</small><b>${text(base.street || '—')}</b></div>
+    <div><small>Дом</small><b>${text(base.house || '—')}</b></div>
+    <div><small>Предприятие</small><b>${text(base.enterprise || '—')}</b></div>
+  </div>`;
+}
+function profile() {
+  const s = sheet(), d = s.driverInfo || {}, baseId = d.baseId || '';
+  const options = s.points.map(pp => `<button type="button" class="base-option${pp.id === baseId ? ' is-active' : ''}" data-base-id="${text(pp.id)}" role="option" aria-selected="${pp.id === baseId}"><span><b>${text(pp.title)}</b><small>${text(addr(pp))}</small></span><span class="base-check">${icon('check')}</span></button>`).join('') || '<p class="sub">Сначала сохраните точки в листе.</p>';
+  openModal('Карточка водителя', 'Водитель',
+    `<div class="cols">${field('last','Фамилия','text',d.last||'','required maxlength="60"')}${field('first','Имя','text',d.first||'','required maxlength="60"')}</div>
+     <div class="cols">${field('middle','Отчество','text',d.middle||'','maxlength="60"')}${field('license','Водительское удостоверение','text',d.license||'','maxlength="30" placeholder="66 35 625564"')}</div>
+     <div class="cols">${field('licenseDate','Дата выдачи','date',d.licenseDate||'')}${field('snils','СНИЛС','text',d.snils||'','maxlength="20" placeholder="130-289-831 51"')}</div>
+     <section class="base-block"><h3>Базовая точка</h3>
+       <input type="search" id="base-search" class="base-search" placeholder="Найти точку: название, город, улица, дом" aria-label="Поиск базовой точки">
+       <input type="hidden" id="f-basepoint" value="${text(baseId)}">
+       <div class="base-list" id="base-list" role="listbox" aria-label="Точки для базовой">${options}</div>
+       <div class="base-preview" id="base-preview">${basePreviewHTML(baseId)}</div>
+     </section>`,
+    'Сохранить', () => {
+      const last=value('last'), first=value('first');
+      if(!last||!first)return fail('Укажите фамилию и имя водителя.');
+      const info={...(s.driverInfo||{}),last,first,middle:value('middle'),license:value('license'),licenseDate:value('licenseDate'),snils:value('snils'),baseId:value('basepoint')};
+      s.driverInfo=info;
+      s.driver=[last,first,info.middle].filter(Boolean).join(' ');
+      finish('Карточка водителя сохранена');
+    });
+  const search=$('#base-search'), list=$('#base-list'), preview=$('#base-preview');
+  const filter=()=>{
+    const q=fold(search.value);
+    let shown=0;
+    list.querySelectorAll('.base-option').forEach(b=>{
+      const hit=fold(b.textContent).includes(q);
+      b.hidden=!hit;
+      if(hit)shown++;
+    });
+  };
+  search.addEventListener('input',filter);
+  list.addEventListener('click',e=>{
+    const btn=e.target.closest('.base-option');
+    if(!btn)return;
+    list.querySelectorAll('.base-option').forEach(b=>{b.classList.toggle('is-active',b===btn);b.setAttribute('aria-selected',String(b===btn));});
+    $('#f-basepoint').value=btn.dataset.baseId;
+    preview.innerHTML=basePreviewHTML(btn.dataset.baseId);
+  });
+}
+function myCar() {
+  const s = sheet();
+  const allTypes = ['АИ-92', 'АИ-95', 'АИ-98', 'АИ-100', 'ДТ'];
+  const types = s.fuelTypes?.length ? s.fuelTypes : ['АИ-95'];
+  const def = s.fuelDefault || types[0];
+  const carTypes = [['passenger', 'Легковой'], ['truck', 'Грузовой'], ['bus', 'Автобус'], ['special', 'Спецтехника']];
+  const plateRaw = ((s.plate || '').replace(/\s+/g, '') + (s.region || '')).toUpperCase();
+  const cons = s.consumption != null ? String(s.consumption).replace('.', ',') : '';
+  openModal('Карточка автомобиля', 'Мой автомобиль',
+    `${selectField('cartype', 'Тип автомобиля', carTypes, s.carType || 'passenger')}
+     ${field('car', 'Марка и модель', 'text', s.car, 'required maxlength="100"')}
+     ${field('plate', 'Госномер', 'text', plateRaw, 'required maxlength="12" placeholder="X960TA777"')}
+     <p class="sub">Латинские A, B, E, K, M, H, O, P, C, T, Y, X; номер из трёх цифр, кроме 000, и регион из двух или трёх цифр.</p>
+     <div class="fuel-block"><span class="fieldlabel">Топливо · марки</span><div class="fuel-chips">${allTypes.map(t => `<label class="fuel-chip"><input type="checkbox" data-fuel="${t}" ${types.includes(t) ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div></div>
+     <label>Топливо по умолчанию<select id="f-fueldefault" name="fueldefault">${types.map(t => `<option ${t === def ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+     <p class="sub" id="fuel-hint">Должно входить в выбранные марки топлива.</p>
+     <label>Норма расхода, л/100 км<input id="f-consumption" name="consumption" type="text" inputmode="decimal" value="${cons}" maxlength="10" placeholder="8,804"></label>`,
+    'Сохранить', () => {
+      const car = value('car');
+      const plateVal = value('plate').replace(/\s+/g, '').toUpperCase();
+      const m = plateVal.match(/^([A-ZА-ЯЁ]\d{3}[A-ZА-ЯЁ]{2})(\d{2,3})$/);
+      if (!car) return fail('Введите марку и модель.');
+      if (!m || m[1].slice(1, 4) === '000') return fail('Проверьте госномер: буквы, три цифры (кроме 000) и регион из 2–3 цифр.');
+      const picked = [...document.querySelectorAll('[data-fuel]')].filter(c => c.checked).map(c => c.dataset.fuel);
+      if (!picked.length) return fail('Выберите хотя бы одну марку топлива.');
+      const fdef = value('fueldefault');
+      if (!picked.includes(fdef)) return fail('Топливо по умолчанию должно входить в выбранные марки.');
+      const consVal = value('consumption').replace(',', '.');
+      const numCons = consVal === '' ? null : Number(consVal);
+      if (numCons != null && !(numCons >= 0)) return fail('Проверьте норму расхода.');
+      Object.assign(s, {carType: value('cartype'), car, plate: [m[1].slice(0, 1), m[1].slice(1, 4), m[1].slice(4)].join(' '), region: m[2], fuelTypes: picked, fuelDefault: fdef, consumption: numCons});
+      finish('Автомобиль сохранён');
+    });
+  const boxes = [...document.querySelectorAll('[data-fuel]')];
+  const defSel = $('#f-fueldefault');
+  const refreshDefault = () => {
+    const picked = boxes.filter(c => c.checked).map(c => c.dataset.fuel);
+    const cur = defSel.value;
+    defSel.innerHTML = picked.map(t => `<option ${t === cur ? 'selected' : ''}>${t}</option>`).join('');
+    defSel.disabled = !picked.length;
+    $('#fuel-hint').textContent = picked.length ? 'Должно входить в выбранные марки топлива.' : 'Выберите хотя бы одну марку топлива.';
+  };
+  boxes.forEach(c => c.addEventListener('change', refreshDefault));
+}
+function own() {
+  if (db.spaces.own) {
+    db.active = 'own';
+    finish('Открыт ваш автомобиль');
+    return;
+  }
+  openModal('Создайте свой автомобиль', 'Первый вход', field('car', 'Марка и модель', 'text', '', 'required maxlength="100" placeholder="Škoda Octavia"') + `<div class="cols">${field('plate', 'Госномер', 'text', '', 'required maxlength="16"')}${field('region', 'Регион', 'text', '', 'maxlength="3" inputmode="numeric"')}</div>`, 'Сесть в автомобиль', () => {
+    const car = value('car'),
+      plate = value('plate').toUpperCase(),
+      region = value('region');
+    if (!car || !plate) return fail('Введите модель и госномер.');
+    openModal('Карточка водителя', car, field('driver', 'Имя водителя', 'text', '', 'required maxlength="100"'), 'Выбрать период', () => {
+      const driver = value('driver');
+      if (!driver) return fail('Введите имя водителя.');
+      createSheetForm({car, plate, region, driver});
+    });
+  });
+}
+function removeItem(type, id) {
+  const s = sheet(),
+    field = type === 'deltrip' ? 'trips' : type === 'delfuel' ? 'refuels' : 'off';
+  const word = field === 'trips' ? 'поездку' : field === 'refuels' ? 'заправку' : 'период';
+  openModal('Удалить ' + word + '?', 'Текущий лист', '<p>Запись будет удалена из этого листа.</p>', 'Удалить', () => {
+    if (field === 'trips') W.manualize(s, id);
+    s[field] = s[field].filter(x => x.id !== id);
+    finish('Запись удалена');
+  });
+}
+document.addEventListener('click', e => {
+  const el = e.target.closest('button,a');
+  if (!el) return;
+  if (el.dataset.nav) {
+    nav(el.dataset.nav);
+    return;
+  }
+  if (el.dataset.tab) {
+    tab = el.dataset.tab;
+    render();
+    return;
+  }
+  const id = el.dataset.id || '',
+    action = el.dataset.act,
+    s = sheet();
+  const actions = {
+    close,
+    usepointexisting: () => useExistingPoint(id),
+    trip: () => openTripEditor({id}),
+    insertafter: () => openTripEditor({afterId: id}),
+    dayadd: () => {
+      const anchor = ordered().filter(t => t.date === id).at(-1);
+      if (!anchor) return;
+      openTripEditor({afterId: anchor.id});
+      const row = document.getElementById('row-' + anchor.id);
+      if (row) expandTrip(row);
+    },
+    appendtrip: () => openTripEditor({afterId: ordered().at(-1)?.id}),
+    usepoint: () => useFavorite(id),
+    savelocation: () => saveFavorite(id),
+    catalogadd: openCatalogPicker,
+    cancelinline: closeInline,
+    refuel: () => refuel(id),
+    off: () => off(id),
+    offday: () => toggleOffDay(id),
+    offmonth: () => shiftOffMonth(id),
+    fill: fillFromBackend,
+    showscope: () => toggleScope('showscope'),
+    hidescope: () => toggleScope('hidescope'),
+    allscope: () => toggleScope('allscope'),
+    scopeall: () => { const s = sheet(); s.fillLocations = null; saveScope(); redrawScope(); },
+    scopenone: () => { const s = sheet(); s.fillLocations = []; saveScope(); redrawScope(); },
+    scoperemove: () => { const s = sheet(); const ids = (s.fillLocations || []).filter(x => x !== id); s.fillLocations = ids; saveScope(); redrawScope(); },
+    meter,
+    period,
+    excel: exportExcel,
+    newsheet: () => createSheetForm(),
+    sheetnumber: sheetNumberForm,
+    periodedit: editPeriod,
+    profile,
+    own,
+    vehicle: myCar,
+    fuelbalance: fuelBalance,
+    pick: () => choose(el.dataset.key, id),
+    newpoint: () => newPoint(el.dataset.key),
+    selectsheet: () => {
+      W.selectSheet(s, id);
+      tab = 'trips';
+      sheetsOpen = false;
+      if (location.hash !== '#sheet') history.replaceState(null, '', '#sheet');
+      finish('Лист открыт');
+    },
+    deltrip: () => removeItem(action, id),
+    delfuel: () => removeItem(action, id),
+    deloff: () => removeItem(action, id)
+  };
+  if (actions[action]) actions[action]();
+});
+document.addEventListener('DOMContentLoaded', render);
+</script><script>
+function geoPicker(key, label, id) {
+  const p = point(id);
+  return `<div class="picker" data-picker="${key}" data-selected="${text(id || '')}"><label>${text(label)}<input type="search" data-q="${key}" role="combobox" aria-expanded="false" aria-controls="list-${key}" aria-autocomplete="list" autocomplete="off" placeholder="Название, город, улица или дом" value="${text(p ? p.title : '')}" required></label><small class="geoaddr">${text(p ? addr(p) : '')}</small><div class="suggest" id="list-${key}" role="listbox" aria-label="Мои точки"></div></div>`;
+}
+const fold = v => String(v).toLocaleLowerCase('ru').replace(/ё/g, 'е').replace(/[^a-zа-я0-9]+/g, ' ').trim();
+function showOptions(key, query, all = false) {
+  const el = $('[data-picker="' + key + '"]');
+  if (!el) return;
+  const words = fold(all ? '' : query).split(' ').filter(Boolean);
+  const ignored = new Set(['г', 'город', 'ул', 'улица', 'д', 'дом', 'россия', 'проспект', 'пр', 'корп', 'корпус', 'к']);
+  const tokens = words.filter(w => !ignored.has(w));
+  const q = tokens.length ? tokens : words;
+  const recent = new Map();
+  ordered().forEach((t, index) => {
+    recent.set(t.fr, index * 2);
+    recent.set(t.to, index * 2 + 1);
+  });
+  const result = sheet().points.map((p, index) => ({
+    p,
+    index,
+    rank: recent.get(p.id) ?? -1
+  })).filter(({
+    p
+  }) => q.every(t => fold(p.title + ' ' + addr(p)).includes(t))).sort((a, b) => Number(fold(b.p.title).startsWith(q.join(' '))) - Number(fold(a.p.title).startsWith(q.join(' '))) || b.rank - a.rank || a.index - b.index);
+  const list = $('#list-' + key);
+  list.innerHTML = result.map(({
+    p
+  }, i) => `<button type="button" role="option" aria-selected="false" id="opt-${key}-${i}" data-act="pick" data-key="${key}" data-id="${text(p.id)}"><b>${text(p.title)}</b><small>${text(addr(p))}</small></button>`).join('') + (!result.length ? '<div style="padding:8px 10px" class="sub">Совпадений среди ваших точек нет</div>' : '') + `<button type="button" role="option" class="createpoint" data-act="newpoint" data-key="${key}">＋ Создать точку${query && !all ? ' «' + text(query) + '»' : ''}</button>`;
+  el.querySelector('input').setAttribute('aria-expanded', 'true');
+}
+function collapse(key) {
+  const el = $('[data-picker="' + key + '"]');
+  if (!el) return;
+  $('#list-' + key).innerHTML = '';
+  const inp = el.querySelector('input');
+  inp.setAttribute('aria-expanded', 'false');
+  inp.removeAttribute('aria-activedescendant');
+}
+function choose(key, id) {
+  const el = $('[data-picker="' + key + '"]'),
+    p = point(id);
+  el.dataset.selected = id;
+  el.dataset.userChosen = 'true';
+  el.querySelector('input').value = p.title;
+  el.querySelector('.geoaddr').textContent = addr(p);
+  collapse(key);
+  refreshLocationActions();
+}
+const chosen = k => $('[data-picker="' + k + '"]')?.dataset.selected || '';
+document.addEventListener('pointerdown', e => {
+  const target = e.target;
+  if (target.dataset?.q && target === document.activeElement && target.getAttribute('aria-expanded') === 'false') {
+    showOptions(target.dataset.q, target.value, Boolean(target.closest('.picker').dataset.selected));
+  }
+});
+document.addEventListener('focusin', e => {
+  const el = e.target;
+  if (el.dataset?.q) {
+    if (el.closest('.picker').dataset.selected) el.select();
+    document.querySelectorAll('[data-picker]').forEach(p => {
+      if (p.dataset.picker !== el.dataset.q) collapse(p.dataset.picker);
+    });
+    showOptions(el.dataset.q, el.value, Boolean(el.closest('.picker').dataset.selected));
+  }
+});
+document.addEventListener('input', e => {
+  const el = e.target;
+  if (el.dataset?.q) {
+    const box = el.closest('.picker');
+    box.dataset.selected = '';
+    box.querySelector('.geoaddr').textContent = '';
+    el.removeAttribute('aria-activedescendant');
+    refreshLocationActions();
+    showOptions(el.dataset.q, el.value);
+  }
+});
+document.addEventListener('focusout', e => {
+  const box = e.target.closest?.('.picker');
+  if (box && !box.contains(e.relatedTarget)) setTimeout(() => {
+    if (!box.contains(document.activeElement)) collapse(box.dataset.picker);
+  }, 0);
+});
+document.addEventListener('keydown', e => {
+  const key = e.target.dataset?.q;
+  if (!key) return;
+  const input = e.target,
+    list = $('#list-' + key);
+  if (e.key === 'Escape' && list.childElementCount) {
+    e.preventDefault();
+    e.stopPropagation();
+    collapse(key);
+    return;
+  }
+  if (!['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key)) return;
+  if (!list.childElementCount) {
+    if (e.key === 'Enter') return;
+    showOptions(key, input.value, Boolean(input.closest('.picker').dataset.selected));
+  }
+  const buttons = [...list.querySelectorAll('button')],
+    i = buttons.findIndex(b => b.classList.contains('highlight'));
+  if (!buttons.length) return;
+  e.preventDefault();
+  if (e.key === 'Enter') {
+    buttons[i < 0 ? 0 : i].click();
+    return;
+  }
+  const index = (i + (e.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length;
+  buttons.forEach((b, j) => {
+    b.classList.toggle('highlight', j === index);
+    b.setAttribute('aria-selected', String(index === j));
+  });
+  const b = buttons[index];
+  if (!b.id) b.id = 'opt-' + key + '-new';
+  input.setAttribute('aria-activedescendant', b.id);
+  b.scrollIntoView({
+    block: 'nearest'
+  });
+});
+
+const CITY_TYPES = [['','Не указан'],['village','Деревня (д.)'],['selo','Село (с.)'],['settlement','Посёлок (п.)'],['khutor','Хутор (х.)'],['urban_settlement','Посёлок городского типа (пгт)'],['city','Город (г.)']];
+function cityTypeLabel(code) {
+  return (CITY_TYPES.find(([k]) => k === code) || [,''])[1];
+}
+function samePoint(p, draft) {
+  const a = fold([draft.city, draft.street, draft.house].filter(Boolean).join(' '));
+  const full = fold([p.city, p.street, p.house].filter(Boolean).join(' '));
+  const short = fold([p.city, p.street].filter(Boolean).join(' '));
+  return !!a && (a === full || a === short);
+}
+function newPoint(key) {
+  pointTarget=key;
+  const box=$('[data-picker="'+key+'"]');
+  const query=box&&!box.dataset.selected?box.querySelector('input').value.trim():'';
+  const isStreet=/\d|^(ул[. ]|улица |проспект |переулок )/i.test(query);
+  if(box)collapse(key);
+  const s=sheet();
+  const other=key==='to'?point(chosen('from')):point(lastPoint(allowableDate(s)));
+  const cities=[...new Set(s.points.map(p=>p.city).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru'));
+  const streets=[...new Set(s.points.map(p=>p.street).filter(Boolean))];
+  openModal('Новая точка','Мои маршруты',
+    `<div class="point-form">
+      <div class="cols">${field('point-country','Страна','text',other?.country||'Россия','maxlength="60"')}${selectField('point-citytype','Тип населённого пункта',CITY_TYPES,'city')}</div>
+      <div class="cols">${field('point-city','Населённый пункт','text',other?.city||'','maxlength="100" list="dl-cities" placeholder="Курган"')}${field('point-street','Улица','text',isStreet?query:'','maxlength="150" list="dl-streets" placeholder="Пичугина"')}</div>
+      <div class="cols">${field('point-house','Дом','text','','maxlength="20" placeholder="6 к 2"')}${field('point-enterprise','Предприятие','text','','maxlength="100" placeholder="гостиница"')}</div>
+      <datalist id="dl-cities">${cities.map(c=>`<option value="${text(c)}"></option>`).join('')}</datalist>
+      <datalist id="dl-streets">${streets.map(c=>`<option value="${text(c)}"></option>`).join('')}</datalist>
+      <p class="inline-dupe" hidden></p>
+      ${key==='catalog'
+        ? numberField('point-basekm','Расстояние до базы, км','',false)
+        : `<label class="check"><input type="checkbox" id="save-new-favorite"><span>Сохранить в «Мои маршруты» — иначе точка не попадёт в автоподбор</span></label>
+           <div id="point-basekm-wrap" hidden>${numberField('point-basekm','Расстояние до базы, км','',false)}</div>`}
+    </div>`,
+    key==='catalog'?'Сохранить в мои маршруты':'Сохранить и выбрать',
+    saveNewPoint);
+  const dupe=$('#dialog .inline-dupe');
+  const checkDupe=()=>{
+    const draft={country:value('point-country'),city:value('point-city'),street:value('point-street'),house:value('point-house')};
+    const match=draft.city&&draft.street?s.points.find(p=>samePoint(p,draft)):null;
+    if(match&&match.id!==chosen(key)){
+      dupe.hidden=false;
+      dupe.innerHTML=`Такая точка уже есть: <b>${text(match.title)}</b> · ${text(addr(match))} — <button type="button" class="txtbtn" data-act="usepointexisting" data-id="${text(match.id)}">использовать её</button>`;
+    }else{dupe.hidden=true;dupe.innerHTML='';}
+  };
+  ['point-city','point-street','point-house'].forEach(n=>$('#f-'+n)?.addEventListener('input',checkDupe));
+  const favBox=$('#save-new-favorite');
+  if(favBox)favBox.addEventListener('change',()=>{
+    const wrap=$('#point-basekm-wrap');
+    if(wrap)wrap.hidden=!favBox.checked;
+    if(favBox.checked)$('#f-point-basekm')?.focus();
+  });
+  $('#f-point-'+(isStreet?'city':'street'))?.focus();
+}
+function useExistingPoint(id) {
+  if(!pointTarget)return;
+  $('#dialog').close();
+  choose(pointTarget,id);
+  persistInline('Точка выбрана');
+  const next=pointTarget==='from'?$('[data-q="to"]'):$('#f-km');
+  next?.focus();
+}
+function saveNewPoint() {
+  const country=value('point-country'),cityType=value('point-citytype'),city=value('point-city'),street=value('point-street'),house=value('point-house'),enterprise=value('point-enterprise');
+  if(!city||!street)return fail('Укажите населённый пункт и улицу.');
+  const draft={country,cityType,city,street,house,enterprise};
+  const title=[street,house].filter(Boolean).join(', ')||enterprise||city;
+  const s=sheet(), match=s.points.find(p=>samePoint(p,draft));
+  const p=match||{id:W.uid(),...draft,title};
+  if(!match)s.points.push(p);
+  const favorite=pointTarget==='catalog'||$('#save-new-favorite')?.checked;
+  const baseKm=quantity('point-basekm');
+  if(favorite){
+    if(!(baseKm>0))return fail('Укажите расстояние до базы, км.');
+    p.baseKm=baseKm;
+    W.saveLocation(s,p.id);
+  }
+  $('#dialog').close();
+  if(pointTarget==='catalog'){commit('Точка в «Моих маршрутах»');return;}
+  choose(pointTarget,p.id);
+  if (document.querySelector('.fill-scope')) redrawScope();
+  persistInline(favorite?'Точка выбрана и сохранена в «Моих маршрутах»':'Точка выбрана');
+  const next=pointTarget==='from'?$('[data-q="to"]'):$('#f-km');
+  next?.focus();
+}
+
+</script><script>
+function locationButton(id) {
+  if (!id) return '';
+  if (sheet().favoriteLocations.includes(id)) {
+    return `<span class="saved-point">${icon('check')} В моих маршрутах</span>`;
+  }
+  return `<button type="button" class="txtbtn" data-act="savelocation" data-id="${text(id)}" aria-label="Сохранить точку ${text(ptname(id))} в мои маршруты">${icon('book')} В мои маршруты</button>`;
+}
+function tripRow(t) {
+  const id = text(t.id);
+  const description = text(day(t.date) + ' · ' + ptname(t.fr) + ' — ' + ptname(t.to));
+  return `<details class="trip-record" id="row-${id}">
+    <summary class="trip" aria-label="Поездка · ${description}">
+      <span class="trip-caret" aria-hidden="true"></span>
+      <div class="stops">${stop(t.fr,'start')}${stop(t.to,'end')}</div>
+      <span class="num">${num(t.km)} <span class="unit">км</span>${t.group?'<span class="source">Автоподбор</span>':''}</span>
+    </summary>
+    <div class="trip-panel">
+      <div class="trip-points">
+        <div class="trip-point"><span class="trip-point-mark from" role="img" aria-label="Откуда"></span><div class="trip-point-body"><b>${text(ptname(t.fr))}</b><small>${text(addr(point(t.fr)))}</small></div><span data-pin="${text(t.fr)}">${locationButton(t.fr)}</span></div>
+        <div class="trip-point"><span class="trip-point-mark to" role="img" aria-label="Куда"></span><div class="trip-point-body"><b>${text(ptname(t.to))}</b><small>${text(addr(point(t.to)))}</small></div><span data-pin="${text(t.to)}">${locationButton(t.to)}</span></div>
+      </div>
+      <div class="trip-panel-secondary">
+        <button type="button" class="txtbtn" data-act="trip" data-id="${id}">${icon('edit')} Изменить</button>
+        <button type="button" class="txtbtn danger" data-act="deltrip" data-id="${id}">${icon('x')} Удалить</button>
+      </div>
+      <button type="button" class="trip-add" data-act="insertafter" data-id="${id}">${icon('plus')} Добавить поездку после этой</button>
+      <div id="anchor-${id}"></div>
+    </div>
+  </details>`;
+}
+const motionOK = () => !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+function expandTrip(rec) {
+  if (!rec || rec.open) return;
+  document.querySelectorAll('.trip-record[open]').forEach(other => collapseTrip(other));
+  rec.open = true;
+  const panel = rec.querySelector('.trip-panel');
+  if (!panel || !motionOK()) return;
+  const h = panel.scrollHeight;
+  panel.style.overflow = 'hidden';
+  const a = panel.animate([{height: '0px', opacity: 0}, {height: h + 'px', opacity: 1}], {duration: 220, easing: 'cubic-bezier(.22,.61,.36,1)'});
+  a.onfinish = () => {panel.style.overflow = '';};
+}
+function collapseTrip(rec) {
+  if (!rec || !rec.open) return;
+  const panel = rec.querySelector('.trip-panel');
+  if (!panel || !motionOK()) {rec.open = false; return;}
+  const h = panel.scrollHeight;
+  panel.style.overflow = 'hidden';
+  const a = panel.animate([{height: h + 'px', opacity: 1}, {height: '0px', opacity: 0}], {duration: 160, easing: 'ease-in'});
+  a.onfinish = () => {rec.open = false; panel.style.overflow = '';};
+}
+document.addEventListener('click', event => {
+  const summary = event.target.closest('.trip-record > summary');
+  if (!summary) return;
+  event.preventDefault();
+  const rec = summary.parentElement;
+  if (rec.open) collapseTrip(rec); else expandTrip(rec);
+}, true);
+function routeRows(s) {
+  const saved=s.favoriteLocations.map(point).filter(Boolean);
+  const meta=p=>`<small>${text(addr(p))}</small><small>${p.baseKm>0?`<button type="button" class="linkkm" data-act="savelocation" data-id="${text(p.id)}" title="Изменить расстояние до базы">${num(p.baseKm)} км до базы</button>`:`<button type="button" class="linkkm" data-act="savelocation" data-id="${text(p.id)}">указать расстояние до базы</button>`}</small>`;
+  return `<div id="catalog-editor"></div>` + (saved.map(p=>`<div class="rrow"><div class="inline"><div class="routeicon">${icon('pin')}</div><div><strong>${text(p.title)}</strong>${meta(p)}</div></div>${btn('В поездку','usepoint','','plus',p.id)}</div>`).join('')||'<div class="empty"><strong>Пока нет сохранённых точек</strong>Сохраняйте точки из поездок или добавьте первую здесь.</div>');
+}
+function closeInline() { $('#inline-editor')?.remove(); }
+function persistInline(message) {
+  try { WaybillRepository.save(db); toast(message); }
+  catch { toast('Изменения доступны до закрытия страницы. Хранилище браузера недоступно.'); }
+}
+function refreshLocationActions() {
+  document.querySelectorAll('[data-pin]').forEach(n=>{n.innerHTML=locationButton(n.dataset.pin);});
+  document.querySelectorAll('[data-field-pin]').forEach(n=>{n.innerHTML=locationButton(chosen(n.dataset.fieldPin));});
+}
+function saveFavorite(id) {
+  const s=sheet(), p=point(id);
+  openModal('Расстояние до базы', p?.title || 'Мои маршруты', `<p class="sub">${text(addr(p))}</p>${numberField('basekm','Расстояние до базы, км',p?.baseKm ?? '',false)}`, 'Сохранить', () => {
+    const km=quantity('basekm');
+    if(!(km>0))return fail('Укажите расстояние до базы больше нуля.');
+    p.baseKm=km;
+    const added=W.saveLocation(s,id);
+    finish(added?'Точка добавлена в «Мои маршруты»':'Расстояние обновлено');
+  });
+}
+function useFavorite(id) {
+  if ($('#inline-editor [data-picker="to"]')) {
+    choose('to',id);
+    $('#f-km')?.focus();return;
+  }
+  if(tab!=='trips') {
+    tab='trips';
+    if(location.hash!=='#sheet')history.replaceState(null,'','#sheet');
+    render();
+  }
+  openTripEditor({to:id});
+}
+function pinField(key,title,id) {
+  return `<div>${geoPicker(key,title,id)}<div class="field-pin" data-field-pin="${key}">${locationButton(id)}</div></div>`;
+}
+function openTripEditor({id='',afterId='',to=''}={}) {
+  const s=sheet(),list=ordered(),old=list.find(t=>t.id===id);
+  const position=list.findIndex(t=>t.id===afterId);
+  const anchor=list[position],next=anchor?list[position+1]:null;
+  closeInline();
+  const date=old?.date||anchor?.date||allowableDate(s);
+  const origin=old?.fr||anchor?.to||lastPoint(date);
+  const host=anchor||old?document.getElementById('anchor-'+(anchor||old).id):$('#entry-top');
+  if(!host)return;
+  host.innerHTML=`<form id="inline-editor" class="inline-editor">
+    <div class="inline-title"><h3>${old?'Изменить поездку':anchor?'Поездка после выбранной строки':'Новая поездка'}</h3>
+    <button type="button" class="iconbtn" data-act="cancelinline" aria-label="Закрыть форму">${icon('x')}</button></div>
+    <div class="cols">${field('date','Дата поездки','date',date,`required min="${anchor?.date||s.start}" max="${next?.date||s.end}"`)}
+    ${numberField('km','Расстояние, км',old?.km??'')}</div>
+    <div class="cols addresses">${pinField('from','Откуда',origin)}${pinField('to','Куда',old?.to||to)}</div>
+    <div class="inline-error" role="alert"></div>
+    <div class="inline-footer">${old?btn('Удалить','deltrip','','',old.id):''}${btn('Отмена','cancelinline')}<button class="btn primary">${old?'Сохранить изменения':'Добавить в лист'}</button></div>
+  </form>`;
+  const editor=$('#inline-editor');
+  if(!old&&!anchor)$('#f-date').addEventListener('change',()=>{
+    const el=$('[data-picker="from"]');if(el.dataset.userChosen)return;
+    const guess=lastPoint(value('date'));
+    el.dataset.selected=guess;el.querySelector('input').value=guess?ptname(guess):'';el.querySelector('.geoaddr').textContent=addr(point(guess));refreshLocationActions();
+  });
+  editor.addEventListener('submit',e=>{
+    e.preventDefault();
+    const v={date:value('date'),fr:chosen('from'),to:chosen('to'),km:quantity('km')};
+    const err=editor.querySelector('.inline-error');
+    if(!v.fr||!v.to){err.textContent='Выберите обе точки из списка или создайте точку по адресу.';return;}
+    if(v.fr===v.to||!(v.km>0)){err.textContent='Укажите разные точки и расстояние больше нуля.';return;}
+    if(W.unavailable(s,v.date)){err.textContent='Этот день отмечен как день без поездок.';return;}
+    const savedId=old?.id||W.uid();
+    if(old){W.manualize(s,old.id);Object.assign(old,v);}
+    else if(!W.insertTrip(s,{id:savedId,...v},afterId)){err.textContent='Проверьте дату относительно соседних поездок.';return;}
+    commit('Поездка сохранена');
+    const row=document.getElementById('row-'+savedId);
+    row?.scrollIntoView({block:'nearest'});
+    if(row?.matches('details')){expandTrip(row);row.querySelector('summary')?.focus({preventScroll:true});}
+  });
+  editor.scrollIntoView({block:'nearest'});
+  editor.querySelector('[data-q="'+(origin?'to':'from')+'"]').focus({preventScroll:true});
+}
+function openCatalogPicker() {
+  closeInline();
+  $('#catalog-editor').innerHTML=`<div id="inline-editor" class="inline-editor"><div class="inline-title"><h3>Добавить в мои маршруты</h3>${btn('Закрыть','cancelinline')}</div>
+    ${geoPicker('catalog','Найдите или создайте точку','')}
+    <div class="inline-error" role="alert"></div><button type="button" id="catalog-save" class="btn primary">Добавить в мои маршруты</button></div>`;
+  $('#catalog-save').onclick=()=>{
+    const id=chosen('catalog');
+    if(!id){$('.inline-error').textContent='Выберите точку из списка или создайте новую.';return;}
+    const p=point(id);
+    if(p&&!(p.baseKm>0)){
+      openModal('Расстояние до базы', p.title, `<p class="sub">${text(addr(p))}</p>${numberField('basekm','Расстояние до базы, км','',false)}`, 'Сохранить', () => {
+        const km=quantity('basekm');
+        if(!(km>0))return fail('Укажите расстояние до базы больше нуля.');
+        p.baseKm=km;
+        const added=W.saveLocation(sheet(),id);
+        finish(added?'Точка добавлена в «Мои маршруты»':'Точка уже в «Моих маршрутах»');
+      });
+      return;
+    }
+    const added=W.saveLocation(sheet(),id);commit(added?'Точка добавлена':'Точка уже в «Моих маршрутах»');
+  };
+  $('[data-q="catalog"]').focus();
+}
+
+</script><script>
+function createSheetForm(firstDriver=null) {
+  const s=sheet();
+  const sheets=firstDriver?[]:[s,...s.history].sort((a,b)=>a.end.localeCompare(b.end));
+  const today=new Date();
+  const current=today.getFullYear()+'-'+String(today.getMonth()+1).padStart(2,'0')+'-01';
+  // Пользователь обычно создаёт лист в конце месяца за текущий месяц:
+  // если прошлый лист закончился раньше этого месяца — начинаем с 1-го числа текущего,
+  // иначе продолжаем со следующего дня после последнего листа.
+  const afterLast=sheets.length?W.nextDay(sheets.at(-1).end):'';
+  const start=afterLast>=current?afterLast:current;
+  const end=W.monthEnd(start.slice(0,7));
+  const selected=new Set();
+  let visibleMonth=start.slice(0,7);
+  const latest=sheets.at(-1);
+  const previousMileage=last=>!last?'':last.target??W.round(last.odo+W.totals(last).driven);
+  const carLabel=firstDriver?firstDriver.car:s.car;
+  const plateLabel=firstDriver?firstDriver.plate:s.plate;
+  const regionLabel=firstDriver?firstDriver.region:s.region;
+  const nextNumber=firstDriver?'1':String(1+Math.max(0,...[s,...s.history].map(i=>Number(i.number)||0)));
+  const daysWord=n=>{const m10=n%10,m100=n%100;return m10===1&&m100!==11?'день':m10>=2&&m10<=4&&(m100<12||m100>14)?'дня':'дней';};
+  openModal('Новый путевой лист',`${text(carLabel)} · ${text(plateLabel)} ${text(regionLabel)}`,
+    `<section class="create-preview" aria-live="polite">
+      <div class="create-preview-head"><span class="create-badge">${icon('book')}Лист № ${text(nextNumber)}</span><span class="create-period" id="sum-period"></span></div>
+      <div class="create-preview-stats"><span id="sum-days"></span><span id="sum-work"></span></div>
+      <div class="create-readings" id="sum-read"></div>
+      <p class="create-source" id="sum-source"></p>
+      <p class="create-warn" id="sum-warn" hidden></p>
+    </section>
+    ${rangeFieldHTML(true)}
+    <section class="period-calendar"><div class="period-calendar-head"><h3>Дни без поездок</h3><p class="sub">Отметьте даты, которые нужно пропустить.</p></div><div id="off-calendar"></div></section>
+    <div class="cols">${numberField('odo','Одометр на начало, км',previousMileage(latest))}${numberField('fuel','Топливо на начало, л',latest?.fuelEnd??'',!!firstDriver)}</div>`,
+    'Создать лист',()=>{
+      const a=value('start'),b=value('end');
+      if(!a||!b||b<a)return fail('Проверьте начало и конец периода.');
+      if(sheets.some(h=>a<=h.end&&b>=h.start))return fail('У этого автомобиля уже есть лист, который включает выбранные даты.');
+      const off=[];
+      [...selected].filter(d=>d>=a&&d<=b).sort().forEach(d=>{
+        const last=off.at(-1);
+        if(last&&W.nextDay(last.end)===d)last.end=d;else off.push({id:W.uid(),start:d,end:d});
+      });
+      const period={start:a,end:b,off,odo:quantity('odo'),fuelStart:quantity('fuel')};
+      if(firstDriver){
+        db.spaces.own={...firstDriver,...period,number:'1',sheetId:W.uid(),target:null,fuelEnd:null,trips:[],refuels:[],points:[],favoriteLocations:[],history:[]};
+        db.active='own';
+      }else W.newSheet(s,period);
+      tab='trips';history.replaceState(null,'','#sheet');finish('Путевой лист создан');
+    });
+  initRangeField({start, end, onChange: () => {
+    const st = $('#f-start');
+    if (st) st.dispatchEvent(new Event('change', {bubbles: true}));
+    paint();
+  }});
+  function syncPreview(){
+    const a=value('start'),b=value('end');
+    if(!a||!b||b<a){
+      $('#sum-period').textContent='';
+      $('#sum-days').innerHTML='';
+      $('#sum-work').innerHTML='';
+      $('#sum-read').innerHTML='';
+      $('#sum-warn').hidden=true;
+      return;
+    }
+    const total=Math.round((new Date(b+'T12:00:00Z')-new Date(a+'T12:00:00Z'))/864e5)+1;
+    const excluded=[...selected].filter(d=>d>=a&&d<=b).length;
+    $('#sum-period').textContent=`${day(a)} — ${ru(b,{day:'numeric',month:'long',year:'numeric'}).replace(/\s?г\.$/,'')}`;
+    $('#sum-days').innerHTML=`В периоде: <b>${total}</b> ${daysWord(total)}`;
+    $('#sum-work').innerHTML=`Рабочих: <b>${total-excluded}</b>`;
+    const o=quantity('odo'),f=quantity('fuel');
+    $('#sum-read').innerHTML=`Старт: <b>${o==null?'—':num(o)} км</b> · топливо <b>${f==null?'—':num(f)} л</b>`;
+    $('#sum-source').textContent=latest?`Начальные показания перенесены из листа № ${latest.number} (по ${ru(latest.end,{day:'numeric',month:'long',year:'numeric'}).replace(/\s?г\.$/,'')}). Их можно изменить.`:'Введите начальные показания автомобиля — они станут отправной точкой листа.';
+    const hit=sheets.find(h=>a<=h.end&&b>=h.start);
+    const warn=$('#sum-warn');
+    if(hit){warn.hidden=false;warn.textContent=`Период пересекается с листом № ${hit.number} (${ranges(hit)}). Измените даты, чтобы создать новый лист.`;}
+    else warn.hidden=true;
+  }
+  const calendar=$('#off-calendar');
+  function paint() {
+    const a=value('start'),b=value('end');
+    if(!a||!b||b<a){calendar.textContent='Выберите период.';syncPreview();return;}
+    if(visibleMonth<a.slice(0,7)||visibleMonth>b.slice(0,7))visibleMonth=a.slice(0,7);
+    const first=visibleMonth+'-01',last=W.monthEnd(visibleMonth);
+    const skip=(new Date(first+'T12:00:00Z').getUTCDay()+6)%7;
+    const cells=Array.from({length:skip},()=>'<span></span>');
+    const todayISO=new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10);
+    for(let i=1;i<=Number(last.slice(-2));i++){
+      const d=visibleMonth+'-'+String(i).padStart(2,'0');
+      const wd=new Date(d+'T12:00:00Z').getUTCDay();
+      const extra=(wd===0||wd===6?' is-weekend':'')+(d===todayISO?' is-today':'');
+      const offDay=selected.has(d);
+      cells.push(`<button type="button" class="calendar-day${extra}" data-day="${d}" aria-label="${text(ru(d,{day:'numeric',month:'long',year:'numeric'}))}${offDay?', без поездок':''}" aria-pressed="${offDay}" ${d<a||d>b?'disabled':''}>${i}</button>`);
+    }
+    const count=[...selected].filter(d=>d>=a&&d<=b).length;
+    const total=Math.round((new Date(b+'T12:00:00Z')-new Date(a+'T12:00:00Z'))/864e5)+1;
+    calendar.innerHTML=`<div class="calendar-nav"><b>${cap(month(first))}</b><div><button type="button" class="cal-nav" data-month="-1" aria-label="Предыдущий месяц" ${visibleMonth<=a.slice(0,7)?'disabled':''}>‹</button><button type="button" class="cal-nav" data-month="1" aria-label="Следующий месяц" ${visibleMonth>=b.slice(0,7)?'disabled':''}>›</button></div></div>
+      <div class="calendar-days">${['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map((d,i)=>'<small'+(i>=5?' class="wknd"':'')+'>'+d+'</small>').join('')}${cells.join('')}</div>
+      <div class="cal-state" aria-live="polite"><span>Исключено дней: <b>${count}</b></span><span class="sep">·</span><span>Рабочих: <b>${total-count}</b></span></div>`;
+    syncPreview();
+  }
+  calendar.addEventListener('click',e=>{
+    const button=e.target.closest('button');if(!button)return;
+    const d=button.dataset.day;
+    if(d){
+      if(selected.has(d))selected.delete(d);else selected.add(d);
+    }else if(button.dataset.month){
+      visibleMonth=(button.dataset.month==='1'?W.nextDay(W.monthEnd(visibleMonth)):W.nextDay(visibleMonth+'-01',-1)).slice(0,7);
+    }
+    paint();if(d)calendar.querySelector('[data-day="'+d+'"]')?.focus({preventScroll:true});
+  });
+  const readings=['odo','fuel'].map(n=>$('#f-'+n));
+  readings.forEach(el=>el.addEventListener('input',()=>{el.dataset.edited='true';syncPreview();}));
+  $('#f-start').addEventListener('change',()=>{
+    const a=value('start');if(!a)return;
+    if(value('end')<a)$('#f-end').value=W.monthEnd(a.slice(0,7));
+    const prior=sheets.filter(h=>h.end<a).at(-1);
+    if(!readings[0].dataset.edited)readings[0].value=previousMileage(prior);
+    if(!readings[1].dataset.edited)readings[1].value=prior?.fuelEnd??'';
+    visibleMonth=a.slice(0,7);paint();
+  });
+  $('#f-end').addEventListener('change',paint);paint();
+}
+
+</script><script>
+// Fixed response for the offline example. The backend selects trips for real sheets.
+const sampleAutomaticTrips = [
+  {id:'sample-auto-out',date:'2026-11-30',fr:'p0',to:'p3',km:388,group:'sample-nov30'},
+  {id:'sample-auto-back',date:'2026-11-30',fr:'p3',to:'p0',km:250,group:'sample-nov30'}
+];
+const fillInProgress = new Set();
+
+function makeFillRequest(s) {
+  return W.copy({
+    sheetId:s.sheetId,number:s.number,start:s.start,end:s.end,
+    odometerStart:s.odo,odometerEnd:s.target,trips:s.trips,
+    excludedPeriods:s.off,locationScope:Array.isArray(s.fillLocations)?'selected':'all',
+    savedLocationIds:fillLocations(s),locations:s.points
+  });
+}
+function sampleFillResponse(request) {
+  const seed=demoSheet;
+  const sameTrips=request.trips.length===seed.trips.length && request.trips.every((t,i)=>{
+    const original=seed.trips[i];
+    return ['id','date','fr','to','km'].every(key=>t[key]===original[key]) && !t.group;
+  });
+  const eligible=db.active==='demo' && request.sheetId==='nov26' &&
+    request.odometerStart===seed.odo && request.odometerEnd===seed.target &&
+    request.start===seed.start && request.end===seed.end && sameTrips &&
+    request.savedLocationIds.includes('p3') &&
+    !request.excludedPeriods.some(p=>p.start<='2026-11-30'&&p.end>='2026-11-30');
+  return eligible?{sheetId:request.sheetId,trips:[...request.trips,...W.copy(sampleAutomaticTrips)]}:null;
+}
+function validateFilledSheet(request,result) {
+  if(result?.sheetId!==request.sheetId||!Array.isArray(result.trips))return false;
+  const locations=new Set(request.locations.map(p=>p.id)),seen=new Map();
+  for(const trip of result.trips) {
+    if(!trip||typeof trip.id!=='string'||!trip.id||seen.has(trip.id)||!locations.has(trip.fr)||!locations.has(trip.to))return false;
+    if(typeof trip.date!=='string'||trip.date<request.start||trip.date>request.end||!Number.isFinite(trip.km)||trip.km<=0)return false;
+    if(request.excludedPeriods.some(r=>trip.date>=r.start&&trip.date<=r.end))return false;
+    seen.set(trip.id,trip);
+  }
+  return request.trips.filter(t=>!t.group).every(t=>{
+    const row=seen.get(t.id);
+    return row&&!row.group&&row.date===t.date&&row.fr===t.fr&&row.to===t.to&&row.km===t.km;
+  });
+}
+async function fillFromBackend() {
+  const s=sheet(),sheetId=s.sheetId;
+  if(fillInProgress.has(sheetId))return;
+  const draft=$('#inline-editor');
+  if(draft?.matches('form')){
+    draft.requestSubmit();
+    if(draft.isConnected)return;
+  }
+  if(!fillLocations(s).length){toast('Выберите хотя бы одну точку.');return;}
+  if(s.target===null||W.totals(s).gap<=0){render();return;}
+  const request=makeFillRequest(s),api=window.waybillApi;
+  const demoMode=typeof api?.fillWaybill!=='function';
+  fillInProgress.add(sheetId);
+  const buttons=[...document.querySelectorAll('button[data-act="fill"]')];
+  for(const b of buttons){b.disabled=true;b.setAttribute('aria-busy','true');}
+  try {
+    const result=demoMode?sampleFillResponse(request):await api.fillWaybill(W.copy(request));
+    if(demoMode&&!result){toast('Для этого листа автозаполнение доступно после подключения бэкенда.');return;}
+    if(sheet()!==s||s.sheetId!==sheetId||JSON.stringify(request)!==JSON.stringify(makeFillRequest(s))){
+      toast('Лист изменился во время запроса. Проверьте его текущие данные.');return;
+    }
+    if(!validateFilledSheet(request,result)){toast('Не удалось применить ответ сервера. Проверьте состав поездок.');return;}
+    s.trips=W.copy(result.trips);
+    tab='trips';
+    const gap=W.totals(s).gap;
+    const message=gap===0?'Лист дополнен. Пробег совпадает.':`Лист обновлён. Расхождение ${num(Math.abs(gap))} км.`;
+    commit(demoMode?message+' Показан пример ответа сервера.':message);
+  } catch {
+    toast('Не удалось получить заполненный лист с сервера.');
+  } finally {
+    fillInProgress.delete(sheetId);
+    for(const b of buttons)b.removeAttribute('aria-busy');
+    updateScopeButtons();
+  }
+}
+
+
+let openScopeFor=null;
+function fillLocations(s) {
+  const favorites=s.favoriteLocations;
+  return Array.isArray(s.fillLocations)?favorites.filter(id=>s.fillLocations.includes(id)):favorites.slice();
+}
+function scopeChips(s, ids) {
+  return s.favoriteLocations.map(point).filter(p => p && ids.includes(p.id))
+    .map(p => `<button type="button" class="scope-chip" data-act="scoperemove" data-id="${text(p.id)}" aria-label="Убрать точку ${text(p.title)} из подбора" title="Убрать из подбора">${text(p.title)}<span aria-hidden="true">×</span></button>`)
+    .join('');
+}
+function scopeView(s) {
+  const isAll=!Array.isArray(s.fillLocations),ids=fillLocations(s),open=openScopeFor===s.sheetId,total=s.favoriteLocations.length;
+  const usage=new Map();
+  ordered().forEach(x=>{usage.set(x.fr,(usage.get(x.fr)||0)+1);usage.set(x.to,(usage.get(x.to)||0)+1);});
+  const ranked=s.favoriteLocations.map(point).filter(Boolean)
+    .sort((a,b)=>(usage.get(b.id)||0)-(usage.get(a.id)||0)||a.title.localeCompare(b.title,'ru'));
+  const chips=scopeChips(s,ids);
+  const summary=isAll?`Все точки · ${total}`:`Выбрано ${ids.length} из ${total}`;
+  return `<section class="fill-scope" aria-label="Точки для автоподбора"><div class="scope-summary">
+    <strong data-scope-label>${text(summary)}</strong><button type="button" class="txtbtn" data-act="${open?'hidescope':'showscope'}" aria-expanded="${open}">${open?'Готово':isAll?'Выбрать точки':'Изменить'}</button>
+    </div>${!open&&chips?`<div class="scope-chips">${chips}</div>`:''}
+    ${open?`<div class="scope-tools"><input type="search" data-scope-search aria-label="Найти точку в моих маршрутах" placeholder="Найти точку: название, город, улица"><span class="scope-count" data-scope-count>${ids.length} из ${total}</span></div>
+    <div class="scope-chips" data-scope-chips>${chips}</div>
+    <div class="scope-list" role="group" aria-label="Мои точки">${ranked.map(p=>`<label class="scope-option"><input type="checkbox" data-scope-id="${text(p.id)}" ${ids.includes(p.id)?'checked':''}><span class="scope-option-text"><b>${text(p.title)}</b><small>${text(addr(p))}${p.baseKm>0?' · '+num(p.baseKm)+' км':''}</small></span><span class="scope-usage" title="Используется в поездках: ${usage.get(p.id)||0}">${usage.get(p.id)||0}</span></label>`).join('')||'<p class="sub">Сначала сохраните точку из поездки.</p>'}</div>
+    <p class="sub scope-empty" hidden>Ничего не найдено — измените запрос.</p>
+    <div class="scope-actions"><button type="button" class="txtbtn" data-act="scopeall">Выбрать все</button><button type="button" class="txtbtn" data-act="scopenone">Снять все</button></div>`:''}
+  </section>`;
+}
+function updateScopeButtons() {
+  const s=sheet(),ids=fillLocations(s);
+  document.querySelectorAll('button[data-act="fill"]').forEach(b=>{b.disabled=!ids.length||fillInProgress.has(s.sheetId);});
+  const label=Array.isArray(s.fillLocations)?`Выбрано ${ids.length} из ${s.favoriteLocations.length}`:`Все точки · ${s.favoriteLocations.length}`;
+  document.querySelectorAll('[data-scope-label]').forEach(n=>{n.textContent=label;});
+  const cnt=document.querySelector('[data-scope-count]');
+  if(cnt)cnt.textContent=`${ids.length} из ${s.favoriteLocations.length}`;
+}
+function redrawScope() {
+  const box=$('.fill-scope');if(box)box.outerHTML=scopeView(sheet());
+  updateScopeButtons();
+}
+function saveScope() {
+  try{WaybillRepository.save(db);}catch{toast('Выбор точек доступен до закрытия страницы.');}
+}
+function toggleScope(action) {
+  const s=sheet();
+  if(action==='showscope'){
+    openScopeFor=s.sheetId;
+    if(!Array.isArray(s.fillLocations))s.fillLocations=s.favoriteLocations.slice();
+  }else{
+    openScopeFor=null;if(action==='allscope'||!fillLocations(s).length)s.fillLocations=null;
+  }
+  saveScope();redrawScope();
+  if(action==='showscope')$('.fill-scope')?.scrollIntoView({block:'nearest'});
+}
+document.addEventListener('change',e=>{
+  const id=e.target.dataset?.scopeId;if(!id)return;
+  const s=sheet(),ids=new Set(s.fillLocations||[]);
+  if(e.target.checked)ids.add(id);else ids.delete(id);
+  s.fillLocations=[...ids];
+  saveScope();updateScopeButtons();
+  const chipsBox=document.querySelector('[data-scope-chips]');
+  if(chipsBox)chipsBox.innerHTML=scopeChips(s,[...ids]);
+});
+document.addEventListener('input',e=>{
+  if(!e.target.hasAttribute('data-scope-search'))return;
+  const words=fold(e.target.value).split(' ').filter(Boolean);
+  let shown=0;
+  document.querySelectorAll('.scope-option').forEach(label=>{
+    const text=fold(label.querySelector('.scope-option-text')?.textContent||'');
+    const hit=words.every(w=>text.includes(w));
+    label.hidden=!hit;
+    if(hit)shown++;
+  });
+  const empty=document.querySelector('.scope-empty');
+  if(empty)empty.hidden=shown>0;
+});
+
+</script></body></html>

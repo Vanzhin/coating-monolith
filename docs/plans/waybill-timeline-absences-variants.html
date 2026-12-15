@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Варианты шкалы — дни без поездок</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f2f4f7; color: #14181f; font: 15px/1.45 Inter, "Segoe UI", Arial, sans-serif; }
+    main { max-width: 930px; margin: auto; padding: 32px 20px 48px; }
+    h1 { margin: 0; font-size: 24px; letter-spacing: -.03em; }
+    .intro { max-width: 700px; margin: 7px 0 24px; color: #616b7a; }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
+    article { min-width: 0; }
+    h2 { margin: 0 0 5px; font-size: 16px; }
+    .description { min-height: 42px; margin: 0 0 12px; color: #616b7a; font-size: 13px; }
+    .card { padding: 20px 22px; border-radius: 17px; background: linear-gradient(112deg, #1c2634, #1b2433 70%, #1f2937); color: #fff; box-shadow: 0 8px 24px -12px #10182850; }
+    .head { display: flex; align-items: center; gap: 9px; color: #e6eaf0; font-size: 16px; }
+    .head svg { width: 18px; height: 18px; color: #b7d0f7; }
+    .big { margin: 14px 0 4px; font-size: clamp(29px, 3vw, 38px); line-height: 1.1; font-weight: 650; letter-spacing: -.055em; }
+    .big small { color: #c7cfda; font-size: .43em; font-weight: 500; letter-spacing: -.02em; white-space: nowrap; }
+    .labels, .range { display: flex; justify-content: space-between; gap: 10px; }
+    .labels { margin-top: 7px; color: #c7cfda; font-size: 12px; }
+    .labels b { color: #fff; }
+    .timeline { margin-top: 12px; }
+    .timeline-title { color: #cbd4de; font-size: 12px; }
+    .track { position: relative; height: 56px; margin-top: 6px; border-radius: 6px; background: #ffffff08; }
+    .track::after { content: ""; position: absolute; z-index: 1; right: 0; bottom: 12px; left: 0; height: 2px; background: #8491a280; pointer-events: none; }
+    .off { position: absolute; inset-block: 0; z-index: 0; border-radius: 4px; }
+    .off.one { left: 2.08%; width: 16.67%; }
+    .off.two { left: 31.25%; width: 8.33%; }
+    .off.three { left: 43.75%; width: 12.5%; }
+    .stack { position: absolute; z-index: 2; bottom: 6px; display: flex; flex-direction: column-reverse; gap: 2px; transform: translateX(-50%); }
+    .stack.last { transform: translateX(-100%); }
+    .dot { display: inline-block; flex: none; width: 9px; height: 9px; border: 2px solid #cbd4de; border-radius: 2px; background: #1b2433; }
+    .dot.auto { border-color: #6fa3f0; border-radius: 50%; background: #6fa3f0; }
+    .range { margin-top: 5px; color: #9fb0c4; font-size: 11px; }
+    .legend { display: flex; flex-wrap: wrap; gap: 8px 10px; margin-top: 10px; color: #cbd4de; font-size: 11px; }
+    .legend span { display: inline-flex; align-items: center; gap: 5px; }
+    .legend .dot { width: 8px; height: 8px; }
+    .swatch { display: inline-block; flex: none; width: 15px; height: 10px; border-radius: 2px; }
+    .detail { margin-top: 8px; color: #c7cfda; font-size: 11px; }
+    .odometer { margin-top: 14px; color: #dde2ea; font-size: 13px; }
+    .odometer b { color: #fff; }
+    .field-label { display: block; margin-top: 14px; color: #c7cfda; font-size: 12px; }
+    input { width: 100%; max-width: 190px; min-height: 38px; margin-top: 6px; padding: 6px 10px; border: 0; border-radius: 9px; background: #ffffff1f; color: white; font: inherit; font-weight: 600; }
+    .striped .off, .striped .swatch { border-bottom: 2px solid #f29e9a; background: repeating-linear-gradient(135deg, #d86d6b40 0 5px, #d86d6b26 5px 10px); }
+    .solid .off, .solid .swatch { border-bottom: 2px solid #e8a4a0; background: #d66b6b40; }
+    .outline .off, .outline .swatch { border: 1px dashed #e6a3a0; background: #d66b6b1a; }
+    .soft .off, .soft .swatch { border-bottom: 2px solid #f3c878; background: #f0bf6a30; }
+    .note { margin-top: 24px; color: #616b7a; font-size: 13px; }
+    @media (max-width: 680px) { main { padding: 20px 13px 36px; } .grid { grid-template-columns: 1fr; } .description { min-height: 0; } }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Дни без поездок на одной шкале</h1>
+  <p class="intro">Четыре варианта одной и той же шкалы. В примере периоды без поездок: 7–10, 14–15 и 17–19 ноября. Данные демонстрационные, макет не изменяет приложение.</p>
+  <div class="grid">
+    <article>
+      <h2>1. Штриховка</h2>
+      <p class="description">Полупрозрачная штриховка и нижняя граница. Состояние различается не только цветом.</p>
+      <section class="card striped" aria-label="Вариант 1: штриховка">
+        <div class="head"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 3v18M6 4h11l3 3-3 3H6zM18 13H7l-3 3 3 3h11z"/></svg> Сверка пробега</div>
+        <div class="big">2 142 <small>из <b>2 142 км</b></small></div>
+        <div class="labels"><span><b>22</b> поездки</span><span>Осталось <b>0 км</b></span></div>
+        <div class="timeline"><div class="timeline-title">Поездки по дням</div>
+          <div class="track" role="img" aria-label="Дни без поездок: 7–10, 14–15 и 17–19 ноября"><span class="off one"></span><span class="off two"></span><span class="off three"></span><span class="stack" style="left:20.833%"><i class="dot"></i></span><span class="stack" style="left:25%"><i class="dot"></i><i class="dot"></i></span><span class="stack" style="left:29.167%"><i class="dot auto"></i><i class="dot auto"></i></span><span class="stack" style="left:41.667%"><i class="dot auto"></i><i class="dot auto"></i></span><span class="stack" style="left:58.333%"><i class="dot auto"></i><i class="dot auto"></i></span><span class="stack" style="left:70.833%"><i class="dot"></i><i class="dot"></i><i class="dot"></i></span><span class="stack" style="left:75%"><i class="dot"></i><i class="dot"></i></span><span class="stack" style="left:79.167%"><i class="dot"></i><i class="dot"></i></span><span class="stack" style="left:83.333%"><i class="dot"></i><i class="dot"></i></span><span class="stack" style="left:87.5%"><i class="dot"></i><i class="dot"></i></span><span class="stack last" style="left:100%"><i class="dot"></i><i class="dot"></i></span></div>
+          <div class="range"><span>6 ноя</span><span>30 ноя</span></div><div class="legend"><span><i class="dot auto"></i> Автоматическая</span><span><i class="dot"></i> Ручная</span><span><i class="swatch"></i> Без поездок</span></div><div class="detail">Без поездок: 7–10, 14–15, 17–19 ноя</div></div>
+        <div class="odometer">Одометр <b>208 048 км</b> → <b>210 190 км</b></div><label class="field-label" for="end-1">Конечный одометр / цель для подбора, км</label><input id="end-1" value="210190" readonly>
+      </section>
+    </article>
+    <article>
+      <h2>2. Спокойная заливка</h2>
+      <p class="description">Ровный приглушённый фон и нижняя граница. Менее шумно, но заметнее обычной пустой шкалы.</p>
+      <section class="card solid" aria-label="Вариант 2: спокойная заливка">
+        <div class="head"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 3v18M6 4h11l3 3-3 3H6zM18 13H7l-3 3 3 3h11z"/></svg> Сверка пробега</div>
+        <div class="big">2 142 <small>из <b>2 142 км</b></small></div><div class="labels"><span><b>22</b> поездки</span><span>Осталось <b>0 км</b></span></div>
+        <div class="timeline"><div class="timeline-title">Поездки по дням</div>
+          <div class="track" role="img" aria-label="Дни без поездок: 7–10, 14–15 и 17–19 ноября"><span class="off one"></span><span class="off two"></span><span class="off three"></span><span class="stack" style="left:20.833%"><i class="dot"></i></span><span class="stack" style="left:25%"><i class="dot"></i><i class="dot"></i></span><span class="stack" style="left:29.167%"><i class="dot auto"></i><i class="dot auto"></i></span><span class="stack" style="left:41.667%"><i class="dot auto"></i><i class="dot auto"></i></span><span class="stack" style="left:58.333%"><i class="dot auto"></i><i class="dot auto"></i></span><span class="stack" style="left:70.833%"><i class="dot"></i><i class="dot"></i><i class="dot"></i></span><span class="stack" style="left:75%"><i class="dot"></i><i class="dot"></i></span><span class="stack" style="left:79.167%"><i class="dot"></i><i class="dot"></i></span><span class="stack" style="left:83.333%"><i class="dot"></i><i class="dot"></i></span><span class="stack" style="left:87.5%"><i class="dot"></i><i class="dot"></i></span><span class="stack last" style="left:100%"><i class="dot"></i><i class="dot"></i></span></div>
+          <div class="range"><span>6 ноя</span><span>30 ноя</span></div><div class="legend"><span><i class="dot auto"></i> Автоматическая</span><span><i class="dot"></i> Ручная</span><span><i class="swatch"></i> Без поездок</span></div><div class="detail">Без поездок: 7–10, 14–15, 17–19 ноя</div></div>
+        <div class="odometer">Одометр <b>208 048 км</b> → <b>210 190 км</b></div><label class="field-label" for="end-2">Конечный одометр / цель для подбора, км</label><input id="end-2" value="210190" readonly>
+      </section>
+    </article>
+    <article>
+      <h2>3. Контур периода</h2>
+      <p class="description">Пунктирная рамка с едва заметным фоном. Границы интервала видны, цвет менее выражен.</p>
+      <section class="card outline" aria-label="Вариант 3: контур периода">
+        <div class="head"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 3v18M6 4h11l3 3-3 3H6zM18 13H7l-3 3 3 3h11z"/></svg> Сверка пробега</div>
+        <div class="big">2 142 <small>из <b>2 142 км</b></small></div><div class="labels"><span><b>22</b> поездки</span><span>Осталось <b>0 км</b></span></div>
+        <div class="timeline"><div class="timeline-title">Поездки по дням</div>
+          <div class="track" role="img" aria-label="Дни без поездок: 7–10, 14–15 и 17–19 ноября"><span class="off one"></span><span class="off two"></span><span class="off three"></span><span class="stack" style="left:20.833%"><i class="dot"></i></span><span class="stack" style="left:25%"><i class="dot"></i><i class="dot"></i></span><span class="stack" style="left:29.167%"><i class="dot auto"></i><i class="dot auto"></i></span><span class="stack" style="left:41.667%"><i class="dot auto"></i><i class="dot auto"></i></span><span class="stack" style="left:58.333%"><i class="dot auto"></i><i class="dot auto"></i></span><span class="stack" style="left:70.833%"><i class="dot"></i><i class="dot"></i><i class="dot"></i></span><span class="stack" style="left:75%"><i class="dot"></i><i class="dot"></i></span><span class="stack" style="left:79.167%"><i class="dot"></i><i class="dot"></i></span><span class="stack" style="left:83.333%"><i class="dot"></i><i class="dot"></i></span><span class="stack" style="left:87.5%"><i class="dot"></i><i class="dot"></i></span><span class="stack last" style="left:100%"><i class="dot"></i><i class="dot"></i></span></div>
+          <div class="range"><span>6 ноя</span><span>30 ноя</span></div><div class="legend"><span><i class="dot auto"></i> Автоматическая</span><span><i class="dot"></i> Ручная</span><span><i class="swatch"></i> Без поездок</span></div><div class="detail">Без поездок: 7–10, 14–15, 17–19 ноя</div></div>
+        <div class="odometer">Одометр <b>208 048 км</b> → <b>210 190 км</b></div><label class="field-label" for="end-3">Конечный одометр / цель для подбора, км</label><input id="end-3" value="210190" readonly>
+      </section>
+    </article>
+    <article>
+      <h2>4. Тёплая заливка</h2>
+      <p class="description">Та же ровная заливка, но без красного: отсутствие выглядит как нейтральное состояние, а не ошибка.</p>
+      <section class="card soft" aria-label="Вариант 4: тёплая заливка">
+        <div class="head"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 3v18M6 4h11l3 3-3 3H6zM18 13H7l-3 3 3 3h11z"/></svg> Сверка пробега</div>
+        <div class="big">2 142 <small>из <b>2 142 км</b></small></div><div class="labels"><span><b>22</b> поездки</span><span>Осталось <b>0 км</b></span></div>
+        <div class="timeline"><div class="timeline-title">Поездки по дням</div>
+          <div class="track" role="img" aria-label="Дни без поездок: 7–10, 14–15 и 17–19 ноября"><span class="off one"></span><span class="off two"></span><span class="off three"></span><span class="stack" style="left:20.833%"><i class="dot"></i></span><span class="stack" style="left:25%"><i class="dot"></i><i class="dot"></i></span><span class="stack" style="left:29.167%"><i class="dot auto"></i><i class="dot auto"></i></span><span class="stack" style="left:41.667%"><i class="dot auto"></i><i class="dot auto"></i></span><span class="stack" style="left:58.333%"><i class="dot auto"></i><i class="dot auto"></i></span><span class="stack" style="left:70.833%"><i class="dot"></i><i class="dot"></i><i class="dot"></i></span><span class="stack" style="left:75%"><i class="dot"></i><i class="dot"></i></span><span class="stack" style="left:79.167%"><i class="dot"></i><i class="dot"></i></span><span class="stack" style="left:83.333%"><i class="dot"></i><i class="dot"></i></span><span class="stack" style="left:87.5%"><i class="dot"></i><i class="dot"></i></span><span class="stack last" style="left:100%"><i class="dot"></i><i class="dot"></i></span></div>
+          <div class="range"><span>6 ноя</span><span>30 ноя</span></div><div class="legend"><span><i class="dot auto"></i> Автоматическая</span><span><i class="dot"></i> Ручная</span><span><i class="swatch"></i> Без поездок</span></div><div class="detail">Без поездок: 7–10, 14–15, 17–19 ноя</div></div>
+        <div class="odometer">Одометр <b>208 048 км</b> → <b>210 190 км</b></div><label class="field-label" for="end-4">Конечный одометр / цель для подбора, км</label><input id="end-4" value="210190" readonly>
+      </section>
+    </article>
+  </div>
+  <p class="note">Цветом отмечаются только явно заданные периоды. Пустое место между поездками само по себе не означает день без поездок. Легенда и текст дат показаны во всех вариантах.</p>
+</main>
+</body>
+</html>

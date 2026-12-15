@@ -1,23 +1,37 @@
-<aside id="odometer-control" class="wb-odo wb-odo-stack">
-    <div class="d-flex align-items-center gap-2">
-        <i class="bi bi-speedometer2 text-secondary"></i>
-        <h2 class="wb-sec-title">Контроль пробега</h2>
+<section id="odometer-control" class="wb-readout" aria-label="Сверка пробега">
+    <div class="wb-readout-head">
+        <i class="bi bi-signpost-2" aria-hidden="true"></i>
+        <h2>Сверка пробега</h2>
     </div>
-    <div>
-        <div class="wb-odo-row"><span>Начальный одометр</span><b data-waybill-form-target="startOdometer">{{ input.initialOdometer }} км</b></div>
-        <div class="wb-odo-row"><span>По поездкам</span><b data-waybill-form-target="distance">—</b></div>
-        <div class="wb-odo-row"><span>Расчётный одометр</span><b data-waybill-form-target="calculated">—</b></div>
+    <div class="wb-readout-big">
+        <span data-waybill-form-target="distance">{{ mileage.distance ?? '—' }}</span>
+        <span class="of">из <b data-waybill-form-target="targetRange">{{ mileage.target ?? '—' }}</b></span>
     </div>
-    <div class="wb-odo-divider"></div>
-    <div>
-        <label class="wb-odo-label" for="odometerEnd">{{ locked ? 'Конечный одометр, км' : 'Конечный одометр / цель для подбора, км' }}</label>
-        <input id="odometerEnd" name="odometerEnd" value="{{ input.odometerEnd }}" class="wb-odo-input" type="number" min="0" step="1" data-waybill-form-target="end" data-action="input->waybill-form#recalculate">
+    <div class="wb-readout-labels">
+        <span><b data-waybill-form-target="timelineTripCount">{{ input.trips|length }}</b> поездок</span>
+        <span><span data-waybill-form-target="remainingLabel">{{ mileage.remainingNegative ? 'Превышение' : 'Осталось' }}</span> <b data-waybill-form-target="remaining">{{ mileage.remainingSigned ?? '—' }}</b></span>
     </div>
-    <div class="wb-diff wb-diff--neutral" data-waybill-form-target="difference" aria-live="polite"><i class="bi bi-dash-circle" data-role="difference-icon" aria-hidden="true"></i><span data-waybill-form-target="differenceText">Расхождение: —</span></div>
-    {% if not locked %}
-        <button type="submit" name="action" value="fill_route" class="wb-primary"><i class="bi bi-magic"></i> Заполнить автоматически</button>
-        <div class="wb-hint text-center">Подберёт поездки под целевой одометр</div>
-        <div class="wb-hint">Цель можно оставить пустой: конечный одометр рассчитается при сохранении. Для автоподбора нужна указанная цель.</div>
-        <div class="wb-hint">Автоподбор предлагает поездки, но не сохраняет лист. Повторный подбор заменит неизменённые автоматические пары; после правки пара станет ручной.</div>
-    {% endif %}
-</aside>
+    <div class="wb-timeline" aria-label="Поездки по дням">
+        <div class="wb-timeline-head">Поездки по дням</div>
+        <div class="wb-timeline-track" data-waybill-form-target="timelineTrack" role="group" aria-label="Дни с поездками и заданные дни без поездок"></div>
+        <div class="wb-timeline-range"><span data-waybill-form-target="timelineFrom">{{ input.from ?: '—' }}</span><span data-waybill-form-target="timelineTo">{{ input.to ?: '—' }}</span></div>
+        <div class="wb-timeline-legend" aria-label="Обозначения на шкале">
+            <span><i class="wb-timeline-dot wb-timeline-dot--auto" aria-hidden="true"></i> Автоматическая</span>
+            <span><i class="wb-timeline-dot wb-timeline-dot--manual" aria-hidden="true"></i> Ручная</span>
+            <span><i class="wb-timeline-absence-swatch" aria-hidden="true"></i> Без поездок</span>
+        </div>
+        <div class="wb-timeline-absences" data-waybill-form-target="timelineAbsences" aria-live="polite"></div>
+        <div class="wb-timeline-info" data-waybill-form-target="timelineDayInfo" aria-live="polite">Даты и состав поездок — в журнале слева. Дни без поездок задаются в разделе «Без поездок».</div>
+        <template data-waybill-form-target="timelineTemplate"><span class="wb-timeline-dot" aria-hidden="true"></span></template>
+        <template data-waybill-form-target="timelineAbsenceTemplate"><span class="wb-timeline-absence"></span></template>
+    </div>
+    <div class="wb-readout-line">
+        Одометр <b data-waybill-form-target="startOdometer">{{ input.initialOdometer }} км</b>
+        <span aria-hidden="true">→</span>
+        <b data-waybill-form-target="calculated">{{ mileage.calculated ?? '—' }}</b>
+    </div>
+    <div class="wb-readout-end">
+        <label class="wb-readout-label" for="odometerEnd">{{ locked ? 'Конечный одометр, км' : 'Конечный одометр / цель для подбора, км' }}</label>
+        <input id="odometerEnd" name="odometerEnd" value="{{ input.odometerEnd }}" class="wb-readout-input" type="number" min="0" step="1" data-waybill-form-target="end" data-action="input->waybill-form#recalculate">
+    </div>
+</section>

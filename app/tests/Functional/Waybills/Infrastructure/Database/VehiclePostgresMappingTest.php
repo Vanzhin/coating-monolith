@@ -11,6 +11,7 @@ use App\Shared\Infrastructure\Database\Migrations\Version20261121000002;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000006;
 use App\Shared\Infrastructure\Database\Migrations\Version20261130000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261210000000;
+use App\Shared\Infrastructure\Database\Migrations\Version20261212000000;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
 use App\Waybills\Domain\Aggregate\Route\Location;
@@ -37,7 +38,7 @@ final class VehiclePostgresMappingTest extends KernelTestCase
         self::assertSame('app_test', $connection->getParams()['dbname'] ?? null);
 
         // Run the real migration SQL against connection-local temporary tables, never the existing tables.
-        foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000006::class, Version20261130000000::class, Version20261210000000::class] as $migrationClass) {
+        foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000006::class, Version20261130000000::class, Version20261210000000::class, Version20261212000000::class] as $migrationClass) {
             $migration = new $migrationClass($connection, new NullLogger());
             $migration->up(new Schema());
             foreach ($migration->getSql() as $query) {
