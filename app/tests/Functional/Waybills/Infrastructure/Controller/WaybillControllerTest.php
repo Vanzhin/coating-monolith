@@ -99,12 +99,13 @@ final class WaybillControllerTest extends WebTestCase
         self::assertSame('test_db', $this->connection->getParams()['host'] ?? null);
         self::assertSame('app_test', $this->connection->getParams()['dbname'] ?? null);
         $this->connection->executeStatement('CREATE TEMPORARY TABLE user_user (ulid VARCHAR(26) PRIMARY KEY, email VARCHAR(255) NOT NULL, password VARCHAR(255), roles JSON NOT NULL, is_active BOOLEAN NOT NULL)');
+        $this->connection->executeStatement('CREATE TEMPORARY TABLE user_channel (id UUID PRIMARY KEY, owner_id VARCHAR(26) NOT NULL REFERENCES user_user(ulid), type VARCHAR(100) NOT NULL, value TEXT NOT NULL, is_verified BOOLEAN NOT NULL, verified_at TIMESTAMP(0) WITHOUT TIME ZONE)');
         $this->connection->executeStatement('CREATE TEMPORARY TABLE notification (id UUID PRIMARY KEY, owner_id TEXT NOT NULL, is_read BOOLEAN NOT NULL)');
         $this->connection->executeStatement('CREATE TEMPORARY TABLE audit_tracked_class (id UUID PRIMARY KEY, entity_class TEXT NOT NULL, fields JSON NOT NULL)');
         foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000003::class, Version20261121000004::class, Version20261121000005::class, Version20261121000006::class, Version20261121000007::class, Version20261121000008::class, Version20261121000009::class, Version20261121000010::class, Version20261122000000::class, Version20261122000001::class, Version20261130000000::class, Version20261208000000::class, Version20261210000000::class, Version20261212000000::class] as $migrationClass) {
             $this->applyTemporaryMigration($migrationClass);
         }
-        foreach (['user_user', 'notification', 'audit_tracked_class', 'waybills_vehicle', 'waybills_driver_profile', 'waybills_waybill', 'waybills_route_log'] as $table) {
+        foreach (['user_user', 'user_channel', 'notification', 'audit_tracked_class', 'waybills_vehicle', 'waybills_driver_profile', 'waybills_waybill', 'waybills_route_log'] as $table) {
             self::assertNotNull($this->connection->fetchOne('SELECT to_regclass(?)', ['pg_temp.'.$table]));
         }
         $user = new User(new Email('waybill-web@example.com'));
@@ -4614,6 +4615,7 @@ final class WaybillControllerTest extends WebTestCase
 
         $url = '/cabinet/waybill/sheets/new/'.$this->vehicleId;
         $crawler = $this->client->request('GET', $url);
+        self::assertSelectorTextContains('[data-destination-selection-target="cardState"]', 'Все 2 направления');
         $signature = $crawler->filter('input[name="destinationSnapshotSignature"]')->attr('value');
         $input = $this->creationInput($crawler);
         $input['action'] = 'fill_route';
@@ -4633,7 +4635,11 @@ final class WaybillControllerTest extends WebTestCase
         self::assertSame(200, $this->client->getResponse()->getStatusCode(), (string) $this->client->getResponse()->headers->get('X-Debug-Exception'));
         self::assertCount(0, $crawler->filter('.form-alert'));
         self::assertCount(2, $crawler->filter('#trip-rows [data-waybill-form-target~="tripRow"]'));
-        self::assertSelectorTextContains('.wb-autopick-result', 'Клиент');
+        self::assertSelectorTextContains('.wb-autopick-result', 'Использовано: 1 направление');
+        self::assertSelectorTextContains('[data-destination-selection-target="cardState"]', 'Выбрано 1 из 2');
+        self::assertStringNotContainsString('Клиент', $crawler->filter('.wb-autopick')->text());
+        self::assertSelectorExists('#trip-rows input[name="trips[0][city]"][value="Клиент"]');
+        self::assertSelectorNotExists('#trip-rows input[name$="[city]"][value="Дальнее"]');
         self::assertSame('include', $crawler->filter('select[name="destinationFallbackMode"] option[selected]')->attr('value'));
         self::assertSelectorExists('input[name="destinationFallback[]"][value="0"][checked]');
         self::assertSelectorNotExists('input[name="destinationFallback[]"][value="1"][checked]');
@@ -4679,6 +4685,7 @@ final class WaybillControllerTest extends WebTestCase
 
         self::assertSame(422, $this->client->getResponse()->getStatusCode(), (string) $this->client->getResponse()->headers->get('X-Debug-Exception'));
         self::assertSelectorTextContains('.form-alert', 'Выберите хотя бы одно направление');
+        self::assertSelectorTextContains('[data-destination-selection-target="cardState"]', 'Направления не выбраны');
         self::assertCount(0, $crawler->filter('#trip-rows [data-waybill-form-target~="tripRow"]'));
         self::assertSelectorExists('input[name="odometerEnd"][value="160"]');
         self::assertSame('none', $crawler->filter('select[name="destinationFallbackMode"] option[selected]')->attr('value'));
@@ -4715,7 +4722,9 @@ final class WaybillControllerTest extends WebTestCase
             self::assertSame('exclude', $crawler->filter('select[name="destinationFallbackMode"] option[selected]')->attr('value'));
             self::assertSelectorNotExists('input[name="destinationFallback[]"][value="0"][checked]');
             self::assertSelectorExists('input[name="destinationFallback[]"][value="1"][checked]');
-            self::assertSelectorTextContains('.wb-autopick-result', 'Клиент');
+            self::assertSelectorTextContains('.wb-autopick-result', 'Использовано: 1 направление');
+            self::assertSelectorExists('#trip-rows input[name="trips[0][city]"][value="Клиент"]');
+            self::assertSelectorNotExists('#trip-rows input[name$="[city]"][value="Дальнее"]');
             self::assertSame(0, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM pg_temp.waybills_waybill'));
 
             $input = $crawler->filter('#waybill-form')->form()->getPhpValues();
@@ -5092,6 +5101,8 @@ final class WaybillControllerTest extends WebTestCase
         self::assertSelectorTextContains('.wb-heading .wb-tag', 'Утверждён');
         self::assertStringNotContainsString('destination-selection', (string) $crawler->filter('.wb-sheet-screen')->attr('data-controller'));
         self::assertSelectorNotExists('#destinationSelectionModal');
+        self::assertSelectorNotExists('.wb-autopick [data-summary-toggle]');
+        self::assertSelectorExists('.wb-autopick [data-summary-pin]');
         self::assertCount(4, $crawler->filter('.wb-entry-tabs > button:not([disabled])'));
         if (is_string($fixtureDirectory) && '' !== $fixtureDirectory) {
             file_put_contents($fixtureDirectory.'/locked.html', (string) $this->client->getResponse()->getContent());
@@ -5242,7 +5253,9 @@ final class WaybillControllerTest extends WebTestCase
         } else {
             self::assertResponseIsSuccessful();
             self::assertCount(0, $crawler->filter('.form-alert'));
-            self::assertSelectorTextContains('.wb-autopick-result', 'Исходное');
+            self::assertSelectorTextContains('.wb-autopick-result', 'Использовано: 1 направление');
+            self::assertSelectorExists('#trip-rows input[name="trips[0][city]"][value="Исходное"]');
+            self::assertSelectorNotExists('#trip-rows input[name$="[city]"][value="Новое"]');
         }
         self::assertSelectorExists('input[name="number"][value="741"]');
         self::assertSame(0, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM pg_temp.waybills_waybill'));

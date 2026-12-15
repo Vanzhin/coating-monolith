@@ -7,6 +7,7 @@ const vm = require('node:vm');
 const source = fs.readFileSync(path.resolve(__dirname, '../../../../../assets/controllers/route_destination_modal_controller.js'), 'utf8')
     .replace("import { Controller } from '@hotwired/stimulus';", 'class Controller {}')
     .replace("import { showToast } from '../flash_toast.js';", 'function showToast(message, type) { toasts.push({ message, type }); }')
+    .replace("import { formatDestinationSelection } from './destination_selection_controller.js';", fs.readFileSync(path.resolve(__dirname, '../../../../../assets/controllers/destination_selection_controller.js'), 'utf8').match(/export function formatDestinationSelection\([\s\S]*?\n\}/)[0].replace('export function', 'function'))
     .replace('export default class extends Controller', 'class RouteDestinationModalController extends Controller');
 
 const shown = [];
@@ -234,6 +235,30 @@ function setupSend() {
     toasts.length = 0;
     return { controller, inputs, selectionList };
 }
+
+for (const [count, selectedCount, expected] of [[0, 0, 'Направления не выбраны'], [4, 0, 'Направления не выбраны'], [4, 2, 'Выбрано 2 из 4'], [1, 1, 'Все 1 направление'], [2, 2, 'Все 2 направления'], [5, 5, 'Все 5 направлений'], [11, 11, 'Все 11 направлений'], [21, 21, 'Все 21 направление'], [22, 22, 'Все 22 направления']]) {
+    test(`асинхронный счётчик: ${selectedCount} из ${count}`, () => {
+        const { controller } = setupSend();
+        const card = { textContent: '' };
+        const query = controller.element.querySelector;
+        controller.element.querySelector = (selector) => selector === '[data-destination-selection-target="cardState"]' ? card : query(selector);
+        controller.applyResult(result({ count, selectedCount }));
+        assert.equal(card.textContent, expected);
+    });
+}
+
+test('при конфликте счётчик не выдаёт ответ сервера за применённый выбор', () => {
+    const { controller, inputs } = setupSend();
+    const card = { textContent: '' };
+    const query = controller.element.querySelector;
+    controller.element.querySelector = (selector) => selector === '[data-destination-selection-target="cardState"]' ? card : query(selector);
+    controller.applyResult(result({ count: 2, selectedCount: 2 }), true);
+    assert.equal(card.textContent, 'Направления не выбраны');
+    assert.equal(inputs['input[name="destinationSnapshotSignature"]'].value, 'old');
+    controller.applyResult(result({ signature: 'old', count: 2, selectedCount: 2 }), true);
+    assert.equal(card.textContent, 'Выбрано 1 из 2');
+    assert.equal(inputs['input[name="destinationSelection"]'].value, '[1]');
+});
 
 for (const operation of ['create', 'update', 'delete']) {
     test(`${operation}: реальная JSON-обёртка обновляет только блок направлений`, async () => {

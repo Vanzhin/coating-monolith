@@ -1,5 +1,6 @@
 import { Controller } from '@hotwired/stimulus';
 import { showToast } from '../flash_toast.js';
+import { formatDestinationSelection } from './destination_selection_controller.js';
 
 /**
  * Одна модалка «Новая точка» / «Редактирование точки» для «Моих маршрутов».
@@ -349,8 +350,11 @@ export default class extends Controller {
         const cardState = this.element.querySelector('[data-destination-selection-target="cardState"]');
         if (cardState) {
             const total = Number(payload.count ?? 0);
-            const selected = Number(payload.selectedCount ?? 0);
-            cardState.textContent = total === 0 ? 'Направления не выбраны' : (selected === total ? `Все ${total} направлений` : (selected === 0 ? 'Направления не выбраны' : `Выбрано ${selected} из ${total}`));
+            const signature = mainForm?.querySelector('input[name="destinationSnapshotSignature"]')?.value;
+            const selected = requireSelection
+                ? (signature === payload.signature ? this.appliedSelection().length : 0)
+                : Number(payload.selectedCount ?? 0);
+            cardState.textContent = formatDestinationSelection(selected, total);
         }
         if (typeof payload.receipt === 'string' && payload.receipt !== '') {
             const receipt = mainForm?.querySelector('[data-role="locations-receipt"]');

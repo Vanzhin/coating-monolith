@@ -802,10 +802,24 @@ body.wb-module .wb-card {
 
 /* Экран листа — раскладка прототипа: контент слева, карточка автомобиля справа. */
 .wb-sheet-screen { max-width: 1180px; margin: 0 auto; padding: 6px 0 96px; }
-.wb-layout { display: grid; grid-template-columns: minmax(0, 2.3fr) minmax(265px, 1fr); gap: 19px; align-items: start; }
+.wb-layout { display: grid; grid-template-columns: minmax(0, 2.3fr) minmax(265px, 1fr); gap: 19px; align-items: start; overflow-anchor: none; }
 .wb-left { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 19px; }
-.wb-right { min-width: 0; display: grid; gap: 19px; }
-.wb-aside { position: sticky; top: 84px; }
+.wb-right { min-width: 0; align-self: stretch; display: grid; align-content: start; gap: 19px; }
+.wb-summary-card--sticky { position: sticky; top: var(--wb-summary-sticky-top); z-index: 5; }
+.wb-summary-toggle { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; margin-left: auto; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.wb-summary-toggle[hidden] { display: none; }
+.wb-summary-toggle + .wb-summary-toggle { margin-left: 0; }
+.wb-summary-toggle[data-summary-pin][aria-pressed="false"] { opacity: .5; }
+.wb-summary-toggle:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.wb-summary-details { display: grid; grid-template-rows: 1fr; transition: grid-template-rows 240ms ease; }
+.wb-summary-details--instant { transition: none; }
+.wb-summary-details[hidden] { display: none; }
+.wb-summary-details.is-collapsed { grid-template-rows: 0fr; }
+.wb-summary-details-inner { min-width: 0; min-height: 0; overflow: visible; transition: overflow 0s 240ms; }
+.wb-summary-details.is-collapsed .wb-summary-details-inner { overflow: hidden; transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .wb-summary-details, .wb-summary-details-inner { transition: none; }
+}
 .wb-heading-actions { display: flex; gap: 8px; flex: none; }
 .wb-btn--icon { width: 42px; padding: 0; }
 .wb-btn--icon .bi { font-size: 17px; }
@@ -847,8 +861,13 @@ body.wb-module .wb-sheet-screen:has(#sec-trips.active) .form-savebar .btn-outlin
 body.wb-module .wb-sheet-screen:has(#sec-trips.active) .form-savebar .d-md-inline { display: inline !important; margin-left: 0 !important; }
 @media (max-width: 991.98px) {
   .wb-layout { grid-template-columns: minmax(0, 1fr); }
-  .wb-aside { position: static; }
   .wb-right { order: -1; }
+  /* Высоту карточек и автомобиля измеряет контроллер до включения закрепления. */
+  .wb-layout:has(.wb-right--enhanced) .wb-right,
+  .wb-layout:has(.wb-right--enhanced) .wb-left { grid-area: 1 / 1; }
+  .wb-layout:has(.wb-right--enhanced) .wb-right { pointer-events: none; }
+  .wb-layout:has(.wb-right--enhanced) .wb-right > * { pointer-events: auto; }
+  .wb-layout:has(.wb-right--enhanced) .wb-left { padding-top: calc(var(--wb-right-flow-height) + 19px); }
 }
 @media (max-width: 520px) {
   body.wb-module .wb-sheet-screen:has(#sec-trips.active) .form-savebar { gap: 6px; padding: 9px; }
@@ -1039,8 +1058,6 @@ body.wb-module .wb-sheet-screen:has(#sec-trips.active) .form-savebar .d-md-inlin
 .wb-autopick-hint { margin-top: 8px; color: var(--wb-sec); font-size: .76rem; }
 .wb-autopick-selection { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 14px; font-size: .84rem; }
 .wb-autopick-selection a, .wb-autopick-selection button { color: var(--wb-primary); text-decoration: none; white-space: nowrap; }
-.wb-autopick-selected-list { margin-top: 4px; color: var(--wb-sec); font-size: .76rem; overflow-wrap: anywhere; }
-.wb-autopick-selected-list:empty { display: none; }
 .wb-autopick-result { margin-top: 8px; font-size: .8rem; color: var(--wb-sec); }
 .wb-autopick-fallback { margin-top: 14px; padding: 14px; border: 1px solid var(--wb-border); border-radius: 10px; }
 .wb-autopick-fallback-list { display: grid; gap: 6px; margin-top: 8px; max-height: 220px; overflow: auto; }

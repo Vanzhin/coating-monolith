@@ -1,18 +1,21 @@
 {% set normMissing = (input.consumptionRate ?? '') is same as('') %}
 {% set normReason = normMissing ? 'Не указана норма расхода автомобиля.' : 'Расчёт будет выполнен после загрузки страницы.' %}
-<section id="odometer-control" class="wb-readout" aria-label="Сводка">
+<section id="odometer-control" class="wb-readout" aria-label="Сводка" data-waybill-summary-target="card">
     <div class="wb-readout-head">
         <i class="bi bi-signpost-2" aria-hidden="true"></i>
         <h2>Сводка</h2>
+        <button type="button" class="wb-summary-toggle" data-summary-pin data-action="click->waybill-summary#togglePin" aria-label="Закрепить сводку" aria-pressed="false" hidden><i class="bi bi-pin-angle" aria-hidden="true"></i></button>
+        <button type="button" class="wb-summary-toggle" data-summary-toggle data-action="click->waybill-summary#toggle" aria-label="Свернуть сводку" aria-expanded="true" aria-controls="waybill-summary-details" hidden><i class="bi bi-chevron-down" aria-hidden="true"></i></button>
     </div>
     <div class="wb-readout-big">
         <span data-waybill-form-target="distance">{{ mileage.distance ?? '—' }}</span>
         <span class="of">из <b data-waybill-form-target="targetRange">{{ mileage.target ?? '—' }}</b></span>
     </div>
     <div class="wb-readout-labels">
-        <span><b data-waybill-form-target="timelineTripCount">{{ input.trips|length }}</b> поездок</span>
         <span><span data-waybill-form-target="remainingLabel">{{ mileage.remainingNegative ? 'Превышение' : 'Осталось' }}</span> <b data-waybill-form-target="remaining">{{ mileage.remainingSigned ?? '—' }}</b></span>
     </div>
+    <div id="waybill-summary-details" class="wb-summary-details" data-summary-details><div class="wb-summary-details-inner">
+    <div class="wb-readout-labels"><span><b data-waybill-form-target="timelineTripCount">{{ input.trips|length }}</b> поездок</span></div>
     <div class="wb-timeline" aria-label="Поездки по дням">
         <div class="wb-timeline-head">Поездки по дням</div>
         <div class="wb-timeline-track" data-waybill-form-target="timelineTrack" role="group" aria-label="Дни с поездками и заданные дни без поездок"></div>
@@ -35,11 +38,12 @@
     <div class="wb-readout-end">
         <label class="wb-readout-label" for="odometerEnd">{{ locked ? 'Конечный одометр, км' : 'Конечный одометр / цель для подбора, км' }}</label>
         <div class="wb-readout-end-controls">
-            <input id="odometerEnd" name="odometerEnd" value="{{ input.odometerEnd }}" class="wb-readout-input" type="number" min="0" step="1" data-waybill-form-target="end" data-action="input->waybill-form#recalculate">
+            <input id="odometerEnd" name="odometerEnd" value="{{ input.odometerEnd }}" class="wb-readout-input" type="number" min="0" step="1" data-waybill-form-target="end" data-action="input->waybill-form#recalculate" {% if locked %}disabled{% endif %}>
             <span class="wb-norm" data-waybill-form-target="odometerNormIndicator" tabindex="0" role="img" aria-label="По норме топлива: —. {{ normReason }}" title="По норме топлива: —. {{ normReason }}" data-bs-toggle="tooltip" data-bs-trigger="hover focus">
                 <i class="bi bi-fuel-pump" aria-hidden="true"></i>
                 <span class="wb-norm-value" data-waybill-form-target="odometerNormValue">—</span>
             </span>
         </div>
     </div>
+    </div></div>
 </section>
