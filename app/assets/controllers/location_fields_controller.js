@@ -4,10 +4,11 @@ import { updateLocationCard } from '../location_card.js';
 const addressFields = ['country', 'city', 'cityType', 'street', 'house', 'enterprise'];
 
 export default class extends Controller {
-    static targets = [...addressFields, 'locationId', 'linked', 'locationProof', 'searchInput', 'clearButton', 'selectedIndicator', 'manualDetails', 'manualIndicator'];
+    static targets = [...addressFields, 'locationId', 'linked', 'locationProof', 'searchInput', 'clearButton', 'selectedIndicator', 'manualDetails', 'manualIndicator', 'fallbackDetails'];
     static values = { card: Boolean };
 
     connect() {
+        if (this.cardValue && this.hasFallbackDetailsTarget) this.fallbackDetailsTarget.hidden = true;
         if (this.cardValue && this.hasManualDetailsTarget) this.manualDetailsTarget.open = false;
         this.refresh();
     }

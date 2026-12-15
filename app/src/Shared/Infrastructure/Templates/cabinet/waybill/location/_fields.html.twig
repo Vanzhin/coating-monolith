@@ -10,6 +10,8 @@
     {% if linkedFieldName is not empty %}<input type="hidden" name="{{ linkedFieldName }}" value="{{ linkedLocation ? '1' : '0' }}" data-location-fields-target="linked">{% endif %}
     {% if proofName is defined and proofName is not empty %}<input type="hidden" name="{{ proofName }}" value="{{ proofValue|default('') }}" data-location-fields-target="locationProof">{% endif %}
     {% if locationCard %}
+        <details data-location-fields-target="fallbackDetails" open>
+            <summary class="wb-trip-manual"><i class="bi bi-chevron-down" aria-hidden="true"></i> Поиск и ручной ввод</summary>
         <div>
             <div class="wb-field">
                 <div class="wb-field-body">
@@ -89,5 +91,5 @@
             <input class="{{ styledFields ? 'wb-field-control' : 'form-control' }}" id="location-enterprise-{{ key }}" name="{% if flatPrefix is defined %}{{ flatPrefix }}Enterprise{% else %}{{ name }}[enterprise]{% endif %}" value="{{ location.enterprise|default('') }}" data-location-fields-target="enterprise" {% if inputAction %}data-action="{{ inputAction }}"{% endif %}>
         </div></div></div>
     </div>
-    {% if locationCard %}</details>{% endif %}
+    {% if locationCard %}</details></details>{% endif %}
 </div>

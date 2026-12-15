@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Три карточки путевого листа — макет</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #e8edf4; color: #233044; font: 14px/1.45 system-ui, sans-serif; }
+    main { max-width: 1500px; margin: auto; padding: 28px 20px; }
+    h1 { margin: 0 0 8px; font-size: 22px; }
+    .intro { max-width: 900px; margin: 0 0 20px; color: #64748b; }
+    .previews { display: grid; grid-template-columns: minmax(0, 1fr) 375px; gap: 22px; align-items: start; }
+    .label { margin: 0 0 8px; color: #516278; font-size: 13px; font-weight: 700; }
+    .screen { height: min(720px, 80vh); min-height: 480px; overflow: auto; position: relative; border: 1px solid #d5deea; border-radius: 16px; background: #f2f4f7; box-shadow: 0 10px 24px #263e5a15; }
+    .header { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 10px; height: 62px; padding: 0 16px; background: white; box-shadow: 0 1px 5px #273a4d10; }
+    .header strong { font-size: 15px; }
+    .header span { color: #7b899a; font-size: 11px; }
+    .body { display: grid; grid-template-columns: minmax(0, 1fr) 275px; gap: 19px; padding: 16px; align-items: stretch; }
+    .trips h2 { margin: 3px 0 14px; font-size: 16px; }
+    .day { display: flex; justify-content: space-between; margin: 14px 0 8px; padding: 8px 11px; border-radius: 8px; background: #eaf1ff; color: #326bc6; font-size: 12px; font-weight: 650; }
+    .trip, .card { padding: 14px; border-radius: 10px; background: white; }
+    .trip { margin-bottom: 8px; }
+    .trip small { color: #7b899a; }
+    .trip strong { display: block; margin: 4px 0; }
+    .sidebar { min-width: 0; }
+    .sticky-panel { position: sticky; top: 76px; z-index: 3; display: grid; gap: 10px; }
+    .summary { overflow: hidden; border-radius: 13px; background: #1b2739; box-shadow: 0 6px 18px #17243824; color: white; }
+    .summary-toggle { display: flex; width: 100%; align-items: center; gap: 10px; padding: 13px 15px; border: 0; background: transparent; color: inherit; text-align: left; font: inherit; cursor: pointer; }
+    button:focus-visible, input:focus-visible { outline: 2px solid #6fa3f0; outline-offset: 2px; }
+    .toggle-main { flex: 1; min-width: 0; }
+    .caption { display: block; color: #adbdd0; font-size: 10px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+    .amount { display: block; font-size: 20px; font-weight: 700; line-height: 1.3; white-space: nowrap; }
+    .amount small { color: #b4c3d5; font-size: 12px; font-weight: 500; }
+    .remaining { text-align: right; white-space: nowrap; }
+    .remaining span { display: block; color: #adbdd0; font-size: 10px; }
+    .remaining b { font-size: 13px; }
+    .chevron { color: #b4c3d5; font-size: 18px; }
+    [data-collapsed="true"] .detail { max-height: 0; padding-top: 0; padding-bottom: 0; opacity: 0; overflow: hidden; }
+    [data-collapsed="true"] .chevron { transform: rotate(180deg); }
+    .chevron { transition: transform 250ms ease; }
+    .detail { max-height: 600px; overflow: hidden; padding: 0 15px 15px; opacity: 1; transition: max-height 300ms ease, padding 300ms ease, opacity 200ms ease; }
+    .detail-meta { display: flex; justify-content: space-between; margin: 0 0 14px; color: #d3dce8; font-size: 12px; }
+    .timeline { margin-top: 8px; color: #83b3ff; font-size: 16px; letter-spacing: 3px; white-space: nowrap; }
+    .legend { margin-top: 5px; color: #adbdd0; font-size: 10px; line-height: 1.8; }
+    .odometer { margin-top: 15px; color: #d3dce8; font-size: 12px; }
+    .odometer label { display: block; margin-top: 12px; color: #b4c3d5; font-size: 11px; }
+    .odometer input { width: 100%; margin-top: 6px; padding: 9px; border: 0; border-radius: 8px; background: #ffffff20; color: white; font: inherit; font-size: 14px; }
+    .norm { display: inline-block; margin-top: 7px; color: #ffe3a3; }
+    .card { padding: 14px 15px; box-shadow: 0 3px 12px #263e5a0a; }
+    .autopick { padding: 0; border: 1px solid #e1e7ef; }
+    .autopick-toggle { display: block; width: 100%; padding: 12px 15px; border: 0; background: transparent; color: inherit; text-align: left; font: inherit; cursor: pointer; }
+    .autopick-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .autopick-heading .chevron { color: #7b899a; }
+    .autopick .detail { padding-top: 0; }
+    .card-title { display: block; color: #7b899a; font-size: 13px; font-weight: 600; }
+    .autopick-status { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 10px; }
+    .card-big { font-size: 20px; line-height: 1.1; white-space: nowrap; }
+    .muted { color: #7b899a; font-size: 12px; }
+    .bar { display: block; height: 6px; margin: 9px 0 11px; border-radius: 5px; background: #2f6feb; }
+    .selection { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; }
+    .selection button { padding: 0; border: 0; background: none; color: #2f6feb; font: inherit; cursor: pointer; }
+    .result { margin: 8px 0 0; color: #7b899a; font-size: 11px; }
+    .primary { width: 100%; margin-top: 10px; padding: 9px; border: 0; border-radius: 9px; background: #2f6feb; color: white; font: inherit; font-size: 12px; font-weight: 650; }
+    .help { margin-top: 8px; color: #7b899a; font-size: 11px; }
+    .help summary { cursor: pointer; }
+    .help p { margin: 7px 0 0; }
+    .vehicle { margin-top: 19px; }
+    .vehicle-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+    .model { display: block; margin: 8px 0; font-size: 16px; }
+    .plate { display: inline-block; padding: 3px 7px; border: 1px solid #233044; border-radius: 4px; color: #233044; font-weight: 700; }
+    .driver { margin: 8px 0 0; color: #7b899a; font-size: 12px; }
+    .mobile .body { display: flex; flex-direction: column; }
+    .mobile .sidebar { display: contents; }
+    .mobile .sticky-panel { order: 0; }
+    .mobile .vehicle { order: 1; margin-top: 0; }
+    .mobile .trips { order: 2; }
+    .explanation { color: #64748b; font-size: 13px; }
+    @media (max-width: 1000px) { .previews { grid-template-columns: minmax(0, 1fr); } .mobile-wrap { max-width: 375px; } }
+    @media (max-width: 650px) { .desktop .body { display: flex; flex-direction: column; } .desktop .sidebar { display: contents; } .desktop .sticky-panel { order: 0; } .desktop .vehicle { order: 1; margin-top: 0; } .desktop .trips { order: 2; } }
+    @media (prefers-reduced-motion: reduce) { .detail, .chevron { transition: none; } }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Сводка и отдельные карточки</h1>
+  <p class="intro">Прокрутите страницу внутри рамки: сводка и автоподбор плавно сворачиваются и остаются под рукой. Ручное состояние сохраняется при прокрутке; в самом начале страницы карточки возвращаются к исходному виду. На телефоне и десктопе карточки одинаковые.</p>
+  <div class="previews">
+    <section><p class="label">Десктоп</p><div class="screen desktop" data-screen></div></section>
+    <section class="mobile-wrap"><p class="label">Телефон</p><div class="screen mobile" data-screen></div></section>
+  </div>
+  <p class="explanation">Демонстрационные данные. Кнопка выбора показывает варианты счётчика; действия автоподбора не отправляются.</p>
+</main>
+<template id="preview">
+  <header class="header"><strong>← Путевые листы</strong><span>Автомобили　 Мои листы　 Профиль</span></header>
+  <div class="body">
+    <div class="trips">
+      <h2>Поездки за период</h2>
+      <div class="trip"><small>Путевой лист № 128 · 6–30 ноября</small><strong>SKODA OCTAVIA</strong><small>За рулём: Ванжин Николай Сергеевич</small></div>
+      <div class="day"><span>11 ноября</span><span>395 км</span></div>
+      <div class="trip"><small>Екатеринбург, Ирбитская, 8</small><strong>Курган, Пичугина, 6 к 2</strong><small>395 км · Ручная</small></div>
+      <div class="day"><span>12 ноября</span><span>120 км</span></div>
+      <div class="trip"><small>Курган, Пичугина, 6 к 2</small><strong>Шадринск, Ленина, 10</strong><small>60 км · Автоматическая</small></div>
+      <div class="trip"><small>Шадринск, Ленина, 10</small><strong>Курган, Пичугина, 6 к 2</strong><small>60 км · Автоматическая</small></div>
+      <div class="day"><span>13 ноября</span><span>280 км</span></div>
+      <div class="trip"><small>Курган, Пичугина, 6 к 2</small><strong>Челябинск, Новороссийская, 46</strong><small>140 км · Ручная</small></div>
+      <div class="trip"><small>Челябинск, Новороссийская, 46</small><strong>Курган, Пичугина, 6 к 2</strong><small>140 км · Ручная</small></div>
+      <div class="day"><span>16 ноября</span><span>190 км</span></div>
+      <div class="trip"><small>Курган</small><strong>Шумиха, Ленина, 10</strong><small>95 км · Автоматическая</small></div>
+      <div class="trip"><small>Шумиха</small><strong>Курган, Пичугина, 6 к 2</strong><small>95 км · Автоматическая</small></div>
+      <div class="day"><span>20 ноября</span><span>212 км</span></div>
+      <div class="trip"><small>Курган</small><strong>Екатеринбург</strong><small>106 км · Автоматическая</small></div>
+      <div class="trip"><small>Екатеринбург</small><strong>Курган</strong><small>106 км · Автоматическая</small></div>
+      <div class="day"><span>23 ноября</span><span>180 км</span></div>
+      <div class="trip"><small>Курган</small><strong>Шадринск</strong><small>90 км · Ручная</small></div>
+      <div class="trip"><small>Шадринск</small><strong>Курган</strong><small>90 км · Ручная</small></div>
+      <div class="day"><span>30 ноября</span><span>150 км</span></div>
+      <div class="trip"><small>Курган</small><strong>Шумиха</strong><small>75 км · Ручная</small></div>
+    </div>
+    <aside class="sidebar" aria-label="Сводка, автоподбор и автомобиль">
+      <div class="sticky-panel">
+      <section class="summary" data-collapsible data-collapsed="false" aria-label="Сводка">
+        <button type="button" class="summary-toggle" data-toggle aria-expanded="true"><span class="toggle-main"><span class="caption">Сводка · пробег</span><span class="amount">2 142 <small>из 2 142 км</small></span></span><span class="remaining"><span>Осталось</span><b>0 км</b></span><span class="chevron" aria-hidden="true">⌃</span></button>
+        <div class="detail"><div class="detail-meta"><span>22 поездки</span><span>11 дней</span></div><span class="caption">Поездки по дням</span><div class="timeline">▫ ▫ ● ● ▫ ▫ ▫ ●</div><div class="legend">6 ноя　　　　　　　　　30 ноя<br>● Автоматическая　▫ Ручная<br>Без поездок: 18.11.2026–19.11.2026</div><div class="odometer">Одометр　<b>208 048 → 210 190 км</b><label>Конечный одометр / цель для подбора, км<input type="number" value="210190"></label><span class="norm">По норме топлива: ≈ 209 787 км</span></div></div>
+      </section>
+        <section class="card autopick" data-collapsible data-collapsed="false" aria-label="Автоподбор">
+          <button type="button" class="autopick-toggle" data-toggle aria-expanded="true"><span class="autopick-heading"><span class="card-title">✦ Автоподбор</span><span class="chevron" aria-hidden="true">⌃</span></span><span class="autopick-status"><span class="muted">Осталось распределить</span><b class="card-big">0 км</b></span><span class="bar"></span></button>
+          <div class="detail"><div class="selection"><b data-selection>Все 4 направления</b><button type="button" data-select>Выбрать</button></div><p class="result">Нет данных о последнем подборе</p><button class="primary" type="button">✦ Дополнить лист</button><details class="help"><summary>Как работает автоподбор</summary><p>Для подбора нужна цель. Используются только выбранные направления; выбор не меняет профиль. Подбор не сохраняет лист. При повторном подборе неизменённые автоматические пары заменяются; после правки пара становится ручной.</p></details></div>
+        </section>
+      </div>
+      <section class="card vehicle" aria-label="Мой автомобиль"><div class="vehicle-heading"><span class="card-title">Мой автомобиль</span><span class="muted">Легковой</span></div><b class="model">SKODA OCTAVIA</b><span class="plate">Х 960 ТА 777</span><p class="driver">За рулём: Ванжин Николай Сергеевич</p></section>
+    </aside>
+  </div>
+</template>
+<script>
+  document.querySelectorAll('[data-screen]').forEach(screen => {
+    screen.append(document.querySelector('#preview').content.cloneNode(true));
+    const cards = [...screen.querySelectorAll('[data-collapsible]')].map(card => ({
+      card,
+      toggle: card.querySelector('[data-toggle]'),
+      detail: card.querySelector('.detail'),
+      manuallySet: false
+    }));
+    let pastThreshold = false;
+    function setCollapsed({ card, toggle, detail }, value) {
+      card.dataset.collapsed = String(value);
+      toggle.setAttribute('aria-expanded', String(!value));
+      detail.inert = value;
+    }
+    cards.forEach(item => item.toggle.addEventListener('click', () => {
+      item.manuallySet = true;
+      setCollapsed(item, item.card.dataset.collapsed !== 'true');
+    }));
+    screen.addEventListener('scroll', () => {
+      if (screen.scrollTop <= 0) {
+        pastThreshold = false;
+        cards.forEach(item => {
+          item.manuallySet = false;
+          setCollapsed(item, false);
+        });
+        return;
+      }
+      const past = screen.scrollTop > 80;
+      if (past !== pastThreshold) {
+        pastThreshold = past;
+        cards.forEach(item => {
+          if (!item.manuallySet && (!past || !item.detail.contains(document.activeElement))) setCollapsed(item, past);
+        });
+      }
+    });
+    const states = ['Все 4 направления', 'Выбрано 2 из 4', 'Направления не выбраны'];
+    let selected = 0;
+    screen.querySelector('[data-select]').addEventListener('click', () => {
+      selected = (selected + 1) % states.length;
+      screen.querySelector('[data-selection]').textContent = states[selected];
+    });
+  });
+</script>
+</body>
+</html>

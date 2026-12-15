@@ -4,6 +4,9 @@
 {% set hasContent = trip.date or trip.distance or destinationText %}
 {% set locationId = trip.locationId|default('') %}
 {% set linked = trip.linked is defined ? trip.linked == '1' : locationId is not empty %}
+{% set destinationCardId = linked and (locationId matches '/^[0-9a-fA-F-]{36}$/') ? locationId : '' %}
+{% set departureCardId = departure.locationId is defined ? departure.locationId : departure.id|default('') %}
+{% if (departure.linked is defined and departure.linked != '1') or not (departureCardId matches '/^[0-9a-fA-F-]{36}$/') %}{% set departureCardId = '' %}{% endif %}
 {% set routeIndex = linked and routeIndexByLocationId is defined and routeIndexByLocationId[locationId] is defined ? routeIndexByLocationId[locationId] : null %}
 <div class="wb-trip-wrap{{ hasContent ? ' wb-trip--has-content' : '' }}{{ linked ? ' wb-trip--linked' : '' }}" data-waybill-form-target="tripRow" data-row-label="Поездка" data-trip-location-id="{{ locationId }}">
     <details name="waybill-trips" class="wb-trip" data-action="input->waybill-form#refreshTripSummary change->waybill-form#refreshTripSummary">
@@ -48,21 +51,22 @@
                 </div>
             </div>
             <p class="wb-hint wb-hint--error" id="trip-date-error-{{ index }}" data-role="trip-date-error" role="alert" hidden></p>
-            <div class="wb-trip-from" data-location-card="departure" data-location-card-id="{{ departure.locationId is defined ? departure.locationId : departure.id|default('') }}">
-                <div class="wb-meta-k">Откуда</div>
+            <div class="wb-trip-from" data-location-card="departure" data-location-card-id="{{ departureCardId }}">
+                <div class="wb-trip-to-head"><div class="wb-meta-k">Откуда</div>{% include 'cabinet/waybill/location/_card_actions.html.twig' with {location: departure, cardAction: 'route'} %}</div>
                 <div class="wb-meta-v" data-role="departure">{{ departureText }}</div>
-                {% include 'cabinet/waybill/location/_card_actions.html.twig' with {location: departure} %}
+                {% include 'cabinet/waybill/location/_card_actions.html.twig' with {location: departure, cardAction: 'edit', cardSide: 'departure'} %}
             </div>
             <div class="wb-trip-arrow" aria-hidden="true"><i class="bi bi-arrow-down"></i></div>
-            <div class="wb-trip-to" data-location-card="destination" data-location-card-id="{{ locationId }}">
+            <div class="wb-trip-to" data-location-card="destination" data-location-card-id="{{ destinationCardId }}">
                 <div class="wb-trip-to-head">
                     <div class="wb-meta-k">Куда</div>
+                    {% include 'cabinet/waybill/location/_card_actions.html.twig' with {location: trip, cardAction: 'route'} %}
                 </div>
                 <div class="wb-meta-v" data-role="destination">{{ destinationText ?: 'Новая поездка' }}</div>
-                {% include 'cabinet/waybill/location/_card_actions.html.twig' with {location: trip} %}
+                {% include 'cabinet/waybill/location/_card_actions.html.twig' with {location: trip, cardAction: 'edit', cardSide: 'destination'} %}
                 {% include 'cabinet/waybill/location/_fields.html.twig' with {name: 'trips[' ~ index ~ ']', location: trip, key: 'trip-' ~ index, idField: 'locationId', inputAction: 'input->waybill-form#refreshTripLocations', settlementTypes: settlementTypes, card: true, linked: linked, linkedField: 'trips[' ~ index ~ '][linked]'} %}
             </div>
-            {% if not locked %}<div class="wb-trip-footer"><button type="button" class="wb-trip-manual text-danger" data-action="click->waybill-form#remove" data-waybill-form-kind-param="trip" data-waybill-form-js-control hidden>Удалить поездку</button></div>{% endif %}
+            {% if not locked %}<div class="wb-trip-footer"><button type="button" class="btn btn-sm btn-outline-danger" data-bs-toggle="modal" data-bs-target="#deleteModal" data-bs-title="поездку" data-waybill-delete-trip data-waybill-form-js-control hidden><i class="bi bi-trash" aria-hidden="true"></i> Удалить поездку</button></div>{% endif %}
         </div>
     </details>
     {% if not locked %}<div class="dropdown wb-trip-menu" data-waybill-form-js-control hidden>

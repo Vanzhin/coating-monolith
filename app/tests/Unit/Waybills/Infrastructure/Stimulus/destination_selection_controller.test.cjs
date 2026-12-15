@@ -6,6 +6,7 @@ const vm = require('node:vm');
 
 const source = fs.readFileSync(path.resolve(__dirname, '../../../../../assets/controllers/destination_selection_controller.js'), 'utf8')
     .replace("import { Controller } from '@hotwired/stimulus';", 'class Controller {}')
+    .replace('export function formatDestinationSelection', 'function formatDestinationSelection')
     .replace('export default class extends Controller', 'class DestinationSelectionController extends Controller');
 
 function fixture(count = 4, mode = 'all', indexes = []) {
@@ -50,7 +51,7 @@ function fixture(count = 4, mode = 'all', indexes = []) {
     controller.searchTarget = { value: '', focus: () => calls.push('search-focus') };
     controller.hasSearchTarget = true;
     controller.filterTargets = filters;
-    for (const name of ['selectedCount', 'visibleCount', 'allCount', 'selectedFilterCount', 'unselectedCount', 'totalCount', 'cardState', 'cardList', 'empty']) {
+    for (const name of ['selectedCount', 'visibleCount', 'allCount', 'selectedFilterCount', 'unselectedCount', 'totalCount', 'cardState', 'empty']) {
         controller[`${name}Target`] = { textContent: '', hidden: false };
         controller[`has${name[0].toUpperCase()}${name.slice(1)}Target`] = true;
     }
@@ -120,6 +121,35 @@ test('успешная инициализация включает только 
     assert.equal(controller.openButtonTarget.hidden, false);
     controller.disconnect();
     assert.equal(listeners.size, 0);
+});
+
+for (const [count, expected] of [[0, 'Направления не выбраны'], [1, 'Все 1 направление'], [2, 'Все 2 направления'], [4, 'Все 4 направления'], [5, 'Все 5 направлений'], [11, 'Все 11 направлений'], [14, 'Все 14 направлений'], [21, 'Все 21 направление'], [22, 'Все 22 направления'], [25, 'Все 25 направлений'], [111, 'Все 111 направлений']]) {
+    test(`счётчик применённого выбора: все ${count}`, () => {
+        const { controller } = fixture(count);
+        controller.connect();
+        controller.refresh();
+        assert.equal(controller.cardStateTarget.textContent, expected);
+    });
+}
+
+test('счётчик не отражает черновик или отмену, но обновляется при применении', () => {
+    const { controller, listeners } = fixture(4, 'include', [1]);
+    controller.connect();
+    controller.refresh();
+    assert.equal(controller.cardStateTarget.textContent, 'Выбрано 1 из 4');
+    controller.open({ preventDefault() {}, currentTarget: {} });
+    controller.selectAll();
+    assert.equal(controller.cardStateTarget.textContent, 'Выбрано 1 из 4');
+    listeners.get('hide.bs.modal')();
+    assert.equal(controller.cardStateTarget.textContent, 'Выбрано 1 из 4');
+    controller.open({ preventDefault() {}, currentTarget: {} });
+    controller.clearAll();
+    controller.apply();
+    assert.equal(controller.cardStateTarget.textContent, 'Направления не выбраны');
+    controller.open({ preventDefault() {}, currentTarget: {} });
+    controller.selectAll();
+    controller.apply();
+    assert.equal(controller.cardStateTarget.textContent, 'Все 4 направления');
 });
 
 test('после конфликта компактная подпись остаётся пустой до явного применения', () => {

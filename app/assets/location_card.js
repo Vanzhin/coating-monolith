@@ -1,16 +1,37 @@
 const placeholder = '00000000-0000-0000-0000-000000000000';
 const fields = ['country', 'cityType', 'city', 'street', 'house', 'enterprise', 'latitude', 'longitude'];
 
+export function updateLocationRouteState(card, screen) {
+    const id = card.dataset.locationCardId ?? '';
+    const inRoutes = id !== '' && (screen?.dataset.routeLocationIds ?? '').split(',').includes(id);
+    const add = card.querySelector('[data-role="route-add"]');
+    const remove = card.querySelector('[data-role="route-remove"]');
+    const status = card.querySelector('[data-role="route-status"]');
+    if (add) add.hidden = !id || inRoutes;
+    if (remove) {
+        remove.hidden = !id || !inRoutes;
+        remove.dataset.bsSnapshot = screen?.dataset.destinationCurrentSignature ?? '';
+    }
+    if (status) {
+        status.hidden = !id;
+        status.setAttribute('aria-pressed', String(inRoutes));
+        const label = inRoutes ? 'В моих маршрутах' : 'Не в моих маршрутах';
+        status.setAttribute('aria-label', label);
+        status.title = label;
+        const icon = status.querySelector('i');
+        icon?.classList.toggle('bi-star', !inRoutes);
+        icon?.classList.toggle('bi-star-fill', inRoutes);
+    }
+}
+
 export function updateLocationCard(card, location, screen) {
     if (!card) return;
     const id = String(location?.locationId ?? location?.id ?? '');
     card.dataset.locationCardId = id;
-    const inRoutes = id !== '' && (screen?.dataset.routeLocationIds ?? '').split(',').includes(id);
-    const badge = card.querySelector('[data-role="route-badge"]');
     const edit = card.querySelector('[data-role="location-edit"]');
     const add = card.querySelector('[data-role="route-add"]');
     const remove = card.querySelector('[data-role="route-remove"]');
-    if (badge) badge.hidden = !inRoutes;
+    updateLocationRouteState(card, screen);
     if (edit) {
         let permissions = {};
         try { permissions = { ...JSON.parse(screen?.dataset.locationPermissions || '{}') }; } catch { /* Нет подтверждённых прав. */ }
@@ -28,14 +49,11 @@ export function updateLocationCard(card, location, screen) {
         }
     }
     if (add) {
-        add.hidden = !id || inRoutes;
         add.dataset.routeId = id;
         add.dataset.routeProof = location?.locationProof ?? location?.approvalProof ?? '';
     }
     if (remove) {
-        remove.hidden = !id || !inRoutes;
         remove.dataset.bsLocationId = id;
-        remove.dataset.bsSnapshot = screen?.dataset.destinationCurrentSignature ?? '';
         if (id) remove.dataset.bsUrl = remove.dataset.deleteUrlTemplate.replace(placeholder, encodeURIComponent(id));
     }
     for (const field of fields) {

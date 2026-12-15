@@ -7,6 +7,7 @@ const vm = require('node:vm');
 const source = fs.readFileSync(path.resolve(__dirname, '../../../../../assets/controllers/waybill_form_controller.js'), 'utf8')
     .replace("import { Controller } from '@hotwired/stimulus';", 'class Controller {}')
     .replace("import { updateLocationCard } from '../location_card.js';", 'function updateLocationCard() {}')
+    .replace("import { showToast } from '../flash_toast.js';", 'function showToast(message) { globalThis.toast = message; }')
     .replace('export default class WaybillFormController extends Controller', 'class WaybillFormController extends Controller');
 const browserGlobals = { window: {} };
 const WaybillFormController = vm.runInNewContext(`${source}\nWaybillFormController;`, browserGlobals);
@@ -19,6 +20,56 @@ test('JS показывает элементы управления добавл
     controller.showJsControls();
 
     assert.deepEqual(controls.map((control) => control.hidden), [false, false]);
+});
+
+test('смена отправления применяет выбранную точку к предыдущей строке и проверяет связь', () => {
+    const controller = new WaybillFormController();
+    const selected = [];
+    const picker = { addCreated: (location) => selected.push(location), createUrlValue: '/quick' };
+    const search = {};
+    const fields = { querySelector: () => search };
+    const first = { querySelector: () => fields };
+    const second = {};
+    let rows = [first, second];
+    let requester;
+    const modal = { openPicker: (value) => { requester = value; } };
+    const modalElement = {};
+    browserGlobals.document = { querySelector: () => modalElement, getElementById: () => null };
+    controller.tripRows = () => rows;
+    controller.application = { getControllerForElementAndIdentifier: (element, name) => name === 'typeahead' ? picker : modal };
+    const button = { dataset: { locationSide: 'departure' }, closest: () => second };
+
+    controller.chooseTripLocation({ currentTarget: button });
+    assert.equal(requester.createUrlValue, '/quick');
+    requester.addCreated({ id: 'one' });
+    assert.deepEqual(selected, [{ id: 'one' }]);
+
+    rows = [first, {}, second];
+    requester.addCreated({ id: 'two' });
+    assert.equal(selected.length, 1);
+    assert.match(browserGlobals.toast, /Порядок поездок изменился/);
+});
+
+test('первое отправление нельзя сменить, а удалённую поездку нельзя изменить через открытый выбор', () => {
+    const controller = new WaybillFormController();
+    const selected = [];
+    const search = {};
+    const row = { querySelector: () => ({ querySelector: () => search }) };
+    let rows = [row];
+    let requester;
+    browserGlobals.document = { querySelector: () => ({}), getElementById: () => null };
+    controller.tripRows = () => rows;
+    controller.application = { getControllerForElementAndIdentifier: (element, name) => name === 'typeahead'
+        ? { createUrlValue: '/quick', addCreated: (location) => selected.push(location) }
+        : { openPicker: (value) => { requester = value; } } };
+
+    controller.chooseTripLocation({ currentTarget: { dataset: { locationSide: 'departure' }, closest: () => row } });
+    assert.equal(requester, undefined);
+    controller.chooseTripLocation({ currentTarget: { dataset: { locationSide: 'destination' }, closest: () => row } });
+    rows = [];
+    requester.addCreated({ id: 'one' });
+    assert.equal(selected.length, 0);
+    assert.match(browserGlobals.toast, /Порядок поездок изменился/);
 });
 
 function tripControl(value) {
@@ -394,6 +445,32 @@ test('refresh links departures, updates summaries and hides insertion after the 
     assert.equal(added.inputs.seenAddress.value, 'Россия|База||||');
     assert.equal(added.typeahead.value, 'Россия, База');
     assert.deepEqual(JSON.parse(added.typeahead.attributes['data-typeahead-existing-value']), { id: 'base-id', title: 'Россия, База' });
+});
+
+test('доступность смены отправления следует фактическому порядку строк', () => {
+    const first = routeTrip('10', { city: 'Первая' });
+    const second = routeTrip('20', { city: 'Вторая' });
+    const buttons = new Map([[first, {}], [second, {}]]);
+    for (const row of [first, second]) {
+        const query = row.querySelector.bind(row);
+        row.querySelector = (selector) => selector === '[data-location-card="departure"] [data-role="location-replace"]' ? buttons.get(row) : query(selector);
+    }
+    const rows = [first, second];
+    const controller = new WaybillFormController();
+    controller.initialLocationValue = { country: 'Россия', city: 'База' };
+    controller.tripRows = () => rows;
+    controller.recalculate = () => {};
+    controller.refreshTrips();
+    assert.equal(buttons.get(first).disabled, true);
+    assert.equal(buttons.get(second).disabled, false);
+    rows.shift();
+    controller.refreshTrips();
+    assert.equal(buttons.get(second).disabled, true);
+    rows.unshift(first);
+    controller.refreshTrips();
+    assert.equal(buttons.get(second).disabled, false);
+    assert.equal(second.inputs.distance.value, '20');
+    assert.equal(second.inputs.date.value, '2026-11-01');
 });
 
 test('return trip copies manual departure address without catalog id', () => {

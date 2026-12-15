@@ -386,7 +386,10 @@
 .wb-trip-wrap { position: relative; }
 .wb-trip-wrap + .wb-trip-wrap { margin-top: 8px; }
 .wb-trip { border-radius: 10px; background: var(--wb-input); }
-.wb-trip[open] { background: var(--wb-card); box-shadow: inset 0 0 0 1px rgba(13, 110, 253, .4); }
+.wb-trip[open] { background: var(--wb-input); }
+.wb-trip[open] .wb-field,
+.wb-trip[open] .wb-trip-from,
+.wb-trip[open] .wb-trip-to { background: var(--wb-card); }
 .wb-trip-summary {
   display: flex;
   align-items: center;
@@ -412,9 +415,13 @@
 .wb-trip-body { min-width: 0; padding: 0 14px 14px; }
 .wb-trip-from,
 .wb-trip-to { padding: 10px 14px; background: var(--wb-input); border-radius: var(--wb-radius-sm); }
-.wb-trip-to { display: flex; flex-direction: column; gap: 6px; }
+.wb-trip-from,
+.wb-trip-to { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .wb-trip-to-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.wb-trip-location-actions { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 2px; }
+.wb-trip-star { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border: 0; background: transparent; color: var(--wb-primary); }
+.wb-trip-star[hidden] { display: none; }
+.wb-trip-star:focus-visible { outline: 2px solid var(--wb-primary); outline-offset: 2px; }
+.wb-trip-location-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
 .wb-trip-location-actions .wb-trip-manual { margin-top: 0; }
 .wb-trip-arrow { padding: 6px 0; text-align: center; color: var(--wb-faint); }
 .wb-trip-menu { position: absolute; z-index: 3; top: 8px; right: 8px; }
@@ -802,10 +809,24 @@ body.wb-module .wb-card {
 
 /* Экран листа — раскладка прототипа: контент слева, карточка автомобиля справа. */
 .wb-sheet-screen { max-width: 1180px; margin: 0 auto; padding: 6px 0 96px; }
-.wb-layout { display: grid; grid-template-columns: minmax(0, 2.3fr) minmax(265px, 1fr); gap: 19px; align-items: start; }
+.wb-layout { display: grid; grid-template-columns: minmax(0, 2.3fr) minmax(265px, 1fr); gap: 19px; align-items: start; overflow-anchor: none; }
 .wb-left { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 19px; }
-.wb-right { min-width: 0; display: grid; gap: 19px; }
-.wb-aside { position: sticky; top: 84px; }
+.wb-right { min-width: 0; align-self: stretch; display: grid; align-content: start; gap: 19px; }
+.wb-summary-card--sticky { position: sticky; top: var(--wb-summary-sticky-top); z-index: 5; }
+.wb-summary-toggle { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; margin-left: auto; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.wb-summary-toggle[hidden] { display: none; }
+.wb-summary-toggle + .wb-summary-toggle { margin-left: 0; }
+.wb-summary-toggle[data-summary-pin][aria-pressed="false"] { opacity: .5; }
+.wb-summary-toggle:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.wb-summary-details { display: grid; grid-template-rows: 1fr; transition: grid-template-rows 240ms ease; }
+.wb-summary-details--instant { transition: none; }
+.wb-summary-details[hidden] { display: none; }
+.wb-summary-details.is-collapsed { grid-template-rows: 0fr; }
+.wb-summary-details-inner { min-width: 0; min-height: 0; overflow: visible; transition: overflow 0s 240ms; }
+.wb-summary-details.is-collapsed .wb-summary-details-inner { overflow: hidden; transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .wb-summary-details, .wb-summary-details-inner { transition: none; }
+}
 .wb-heading-actions { display: flex; gap: 8px; flex: none; }
 .wb-btn--icon { width: 42px; padding: 0; }
 .wb-btn--icon .bi { font-size: 17px; }
@@ -847,8 +868,13 @@ body.wb-module .wb-sheet-screen:has(#sec-trips.active) .form-savebar .btn-outlin
 body.wb-module .wb-sheet-screen:has(#sec-trips.active) .form-savebar .d-md-inline { display: inline !important; margin-left: 0 !important; }
 @media (max-width: 991.98px) {
   .wb-layout { grid-template-columns: minmax(0, 1fr); }
-  .wb-aside { position: static; }
   .wb-right { order: -1; }
+  /* Высоту карточек и автомобиля измеряет контроллер до включения закрепления. */
+  .wb-layout:has(.wb-right--enhanced) .wb-right,
+  .wb-layout:has(.wb-right--enhanced) .wb-left { grid-area: 1 / 1; }
+  .wb-layout:has(.wb-right--enhanced) .wb-right { pointer-events: none; }
+  .wb-layout:has(.wb-right--enhanced) .wb-right > * { pointer-events: auto; }
+  .wb-layout:has(.wb-right--enhanced) .wb-left { padding-top: calc(var(--wb-right-flow-height) + 19px); }
 }
 @media (max-width: 520px) {
   body.wb-module .wb-sheet-screen:has(#sec-trips.active) .form-savebar { gap: 6px; padding: 9px; }
@@ -1010,7 +1036,8 @@ body.wb-module .wb-sheet-screen:has(#sec-trips.active) .form-savebar .d-md-inlin
 .wb-readout-hints .wb-hint { color: var(--wb-sec); }
 
 /* Поездки по дням: заголовок дня + строки точек */
-.wb-day-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 8px 0; padding: 8px 12px; border-radius: 9px; background: var(--wb-input); color: var(--wb-sec); font-size: .82rem; }
+.wb-day-head { position: sticky; top: 72px; z-index: 4; display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 8px 0; padding: 8px 12px; border-radius: 9px; background: var(--wb-primary-soft); box-shadow: 0 1px 2px var(--wb-border); color: var(--wb-primary); font-size: .82rem; }
+@media (max-width: 767.98px) { .wb-day-head { top: 90px; } }
 .wb-day-date { font-weight: 600; }
 .wb-day-sum { font-variant-numeric: tabular-nums; }
 .wb-trip-points { display: flex; flex: 1 1 auto; flex-direction: column; gap: 3px; min-width: 0; }
@@ -1019,7 +1046,7 @@ body.wb-module .wb-sheet-screen:has(#sec-trips.active) .form-savebar .d-md-inlin
 .wb-trip-point b { overflow: hidden; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
 .wb-trip[open] .wb-trip-point .from,
 .wb-trip[open] .wb-trip-point b { overflow: visible; white-space: normal; overflow-wrap: anywhere; }
-.wb-trip-from .wb-meta-v { overflow-wrap: anywhere; }
+.wb-trip-from .wb-meta-v, .wb-trip-to .wb-meta-v { overflow-wrap: anywhere; }
 .wb-trip-dot { flex: none; width: 8px; height: 8px; border: 2px solid var(--wb-sec); border-radius: 50%; }
 .wb-trip-dot--to { border-color: var(--wb-text); background: var(--wb-text); }
 
@@ -1039,8 +1066,6 @@ body.wb-module .wb-sheet-screen:has(#sec-trips.active) .form-savebar .d-md-inlin
 .wb-autopick-hint { margin-top: 8px; color: var(--wb-sec); font-size: .76rem; }
 .wb-autopick-selection { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 14px; font-size: .84rem; }
 .wb-autopick-selection a, .wb-autopick-selection button { color: var(--wb-primary); text-decoration: none; white-space: nowrap; }
-.wb-autopick-selected-list { margin-top: 4px; color: var(--wb-sec); font-size: .76rem; overflow-wrap: anywhere; }
-.wb-autopick-selected-list:empty { display: none; }
 .wb-autopick-result { margin-top: 8px; font-size: .8rem; color: var(--wb-sec); }
 .wb-autopick-fallback { margin-top: 14px; padding: 14px; border: 1px solid var(--wb-border); border-radius: 10px; }
 .wb-autopick-fallback-list { display: grid; gap: 6px; margin-top: 8px; max-height: 220px; overflow: auto; }
@@ -1103,4 +1128,4 @@ body.wb-module #destinationSelectionModal .modal-header { align-items: flex-star
 body.wb-module .wb-modal .modal-header { border-bottom: 0; }
 body.wb-module .wb-modal .modal-header { padding-bottom: .25rem; }
 
-.wb-trip-footer { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--wb-border); }
+.wb-trip-footer { margin-top: 10px; }

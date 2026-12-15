@@ -16,12 +16,6 @@
             {% set routeIndexByLocationId = routeIndexByLocationId|merge({(destination.location.id): loop.index0}) %}
         {% endif %}
     {% endfor %}
-    {% set selectedRouteNames = [] %}
-    {% for destination in routeDestinations %}
-        {% if selectedDestinationIndexes is null or loop.index0 in selectedDestinationIndexes %}
-            {% set selectedRouteNames = selectedRouteNames|merge([destination.enterprise ?: (destination.location.city ? destination.location.city.name : destination.location.street)]) %}
-        {% endif %}
-    {% endfor %}
     <div class="wb-sheet-screen" data-controller="route-destination-modal sheet-tabs location-edit{% if not locked %} destination-selection{% endif %}" data-action="shown.bs.tab->sheet-tabs#remember waybill:destinations-updated->destination-selection#refresh" data-destination-current-signature="{{ currentDestinationSnapshotSignature }}"{% if canEditRoutes and not locked %} data-destinations-url="{{ path('app_cabinet_waybills_profile_destination_list') }}"{% endif %} data-route-location-ids="{{ routeIndexByLocationId|keys|join(',')|e('html_attr') }}" data-location-permissions="{{ locationPermissions|default({})|json_encode|e('html_attr') }}">
         {# Вся шапка и раскладка — внутри формы: номер и период редактируются инлайн,
            как в прототипе, но остаются полями этой же формы. #}
@@ -112,7 +106,6 @@
                             <div id="sec-trips" class="tab-pane fade show active" data-form-scrollspy-target="section" role="tabpanel">
                                 <div class="wb-sec-head">
                                     <h2 class="wb-sec-title">Поездки за период</h2>
-                                    {% if not locked %}<button type="button" class="wb-add" data-action="click->waybill-form#add" data-waybill-form-kind-param="trip" data-waybill-form-js-control hidden><i class="bi bi-plus-lg"></i> Добавить поездку</button>{% endif %}
                                 </div>
                                 <div id="trip-journal">
                                     <div id="trip-rows" data-waybill-form-target="tripRows">
@@ -194,34 +187,29 @@
                     <input type="hidden" name="absencesSubmitted" value="1">
                 </div>
 
-                <aside class="wb-right" aria-label="Сводка, автоподбор и автомобиль">
-                    <fieldset class="wb-form-fields" {% if locked %}disabled{% endif %}>
+                <aside class="wb-right" aria-label="Сводка, автоподбор и автомобиль" data-controller="waybill-summary">
                     {% include 'cabinet/waybill/sheet/_odometer_fields.html.twig' %}
-                    <div class="wb-card wb-aside wb-autopick">
-                        <div class="wb-aside-kicker"><i class="bi bi-magic" aria-hidden="true"></i> Автоподбор</div>
+                    <div class="wb-card wb-aside wb-autopick" data-waybill-summary-target="card">
+                        <div class="wb-aside-kicker"><i class="bi bi-magic" aria-hidden="true"></i> Автоподбор <button type="button" class="wb-summary-toggle" data-summary-pin data-action="click->waybill-summary#togglePin" aria-label="Закрепить автоподбор" aria-pressed="false" hidden><i class="bi bi-pin-angle" aria-hidden="true"></i></button>{% if not locked %}<button type="button" class="wb-summary-toggle" data-summary-toggle data-action="click->waybill-summary#toggle" aria-label="Свернуть автоподбор" aria-expanded="true" aria-controls="waybill-autopick-details" hidden><i class="bi bi-chevron-down" aria-hidden="true"></i></button>{% endif %}</div>
                         <div class="wb-autopick-big"><span data-waybill-form-target="autopickRemaining">{{ mileage.remainingSigned ?? '—' }}</span></div>
                         <div class="wb-autopick-desc" data-waybill-form-target="autopickState">{% if mileage.remaining is null %}Нет данных для расчёта{% elseif mileage.remainingNegative %}Превышение пробега{% else %}Осталось распределить{% endif %}</div>
                         <div class="wb-autopick-bar" data-waybill-form-target="autopickBar" role="img" aria-label="{% if mileage.remaining is null %}Нет данных о пробеге поездок{% else %}Поездки: {{ mileage.distance }} из {{ mileage.target }}. {{ mileage.remainingNegative ? 'Превышение' : 'Осталось' }} {{ mileage.remaining }}{% endif %}"><span class="wb-autopick-bar-fill" data-waybill-form-target="autopickBarFill"></span></div>
+                        <div id="waybill-autopick-details" class="wb-summary-details" data-summary-details><div class="wb-summary-details-inner">
                         {% if not locked %}
                             <div class="wb-autopick-selection">
                                 <span data-destination-selection-target="cardState">
-                                    {% if totalRoutes == 0 %}Направления не выбраны{% elseif selectedRoutes == totalRoutes %}Все {{ totalRoutes }} направлений{% elseif selectedRoutes == 0 %}Направления не выбраны{% else %}Выбрано {{ selectedRoutes }} из {{ totalRoutes }}{% endif %}
+                                    {% if totalRoutes == 0 or selectedRoutes == 0 %}Направления не выбраны{% elseif selectedRoutes == totalRoutes %}Все {{ totalRoutes }} {{ totalRoutes|plural_ru('направление', 'направления', 'направлений') }}{% else %}Выбрано {{ selectedRoutes }} из {{ totalRoutes }}{% endif %}
                                 </span>
                                 <button type="button" class="btn btn-link btn-sm p-0" data-destination-selection-target="openButton" data-action="click->destination-selection#open" hidden>Выбрать</button>
                             </div>
-                            <div class="wb-autopick-selected-list" data-destination-selection-target="cardList">{{ selectedRouteNames[:3]|join(', ') }}{% if selectedRouteNames|length > 3 %} +{{ selectedRouteNames|length - 3 }}{% endif %}</div>
                             <div class="wb-autopick-result">
                                 {% if fillUsedDestinations is null %}
                                     <span class="wb-autopick-result-empty">Нет данных о последнем подборе</span>
                                 {% elseif fillUsedDestinations is empty %}
                                     <span class="wb-autopick-result-empty">Новые автоматические поездки не добавлены</span>
                                 {% else %}
-                                    {% set usedNames = [] %}
-                                    {% for used in fillUsedDestinations %}
-                                        {% set usedName = used.enterprise ?: (used.location.city ? used.location.city.name : used.location.street) %}
-                                        {% set usedNames = usedNames|merge([usedName]) %}
-                                    {% endfor %}
-                                    <span class="wb-autopick-result-used">Использовано: {{ usedNames[:3]|join(', ') }}{% if usedNames|length > 3 %} +{{ usedNames|length - 3 }}{% endif %}</span>
+                                    {% set usedCount = fillUsedDestinations|length %}
+                                    <span class="wb-autopick-result-used">Использовано: {{ usedCount }} {{ usedCount|plural_ru('направление', 'направления', 'направлений') }}</span>
                                 {% endif %}
                             </div>
                             <button type="submit" name="action" value="fill_route" class="wb-primary wb-readout-cta wb-autopick-cta"><i class="bi bi-magic"></i> Дополнить лист</button>
@@ -229,6 +217,7 @@
                             <div class="wb-autopick-hint">Автоподбор использует только отмеченные точки; выбор не сохраняется как изменение профиля.</div>
                             <div class="wb-autopick-hint">Автоподбор предлагает поездки, но не сохраняет лист. Повторный подбор заменит неизменённые автоматические пары; после правки пара станет ручной.</div>
                         {% endif %}
+                        </div></div>
                     </div>
                     <div class="wb-card wb-aside">
                         <div class="wb-aside-kicker"><i class="bi bi-car-front" aria-hidden="true"></i> Мой автомобиль</div>
@@ -236,7 +225,6 @@
                         {% include 'cabinet/waybill/_plate.html.twig' with {number: input.vehicleRegistrationNumber} only %}
                         <div class="wb-aside-driver"><i class="bi bi-person" aria-hidden="true"></i> За рулём: {{ input.driverName }}</div>
                     </div>
-                    </fieldset>
                 </aside>
             </div>
 

@@ -33,7 +33,6 @@ function tripBrowserForm() {
             <input name="from" value="2026-11-01"><input name="to" value="2026-11-30">
             <input data-waybill-form-target="end" value="150"><span data-waybill-form-target="startOdometer"></span><span data-waybill-form-target="distance"></span><span data-waybill-form-target="calculated"></span>
             <div data-waybill-form-target="difference"><span data-waybill-form-target="differenceText"></span></div>
-            <button id="add-top" type="button" data-action="click->waybill-form#add" data-waybill-form-kind-param="trip">Добавить поездку</button>
             <div id="trip-rows" data-waybill-form-target="tripRows">${Array.from({ length: 20 }, (_, index) => tripBrowserRow(index, index === 19)).join('')}</div>
             <button id="add-bottom" type="button" data-action="click->waybill-form#add" data-waybill-form-kind-param="trip">Добавить поездку</button>
             <template data-waybill-form-target="tripTemplate">${tripBrowserRow('__i__', false, true)}</template>
@@ -252,7 +251,7 @@ test('waybill layout and dynamic trips work at mobile, tablet and desktop widths
                     dateMax: added.querySelector('[name$="[date]"]').max,
                     pickerMin: added.querySelector('[data-controller~="date-picker"]').getAttribute('data-date-picker-min-date-value'),
                     pickerMax: added.querySelector('[data-controller~="date-picker"]').getAttribute('data-date-picker-max-date-value'),
-                    buttons: document.querySelectorAll('#add-top, #add-bottom').length,
+                    buttons: document.querySelectorAll('#add-bottom').length,
                     visible: summaryRect.top >= appbarBottom - 2 && summaryRect.bottom <= Math.min(window.innerHeight, savebarTop) + 2,
                 };
             })()` });
@@ -325,7 +324,7 @@ test('waybill layout and dynamic trips work at mobile, tablet and desktop widths
             assert.deepEqual([result.addition.pickerMin, result.addition.pickerMax], ['2026-11-03', '2026-11-30'], `${width}px: picker date bounds`);
             assert.deepEqual(result.addition.contradiction, { min: '2026-11-04', max: '2026-11-03', value: '2026-11-03', invalid: true, ariaInvalid: 'true' }, `${width}px: contradictory input is preserved and marked`);
             assert.deepEqual(result.addition.dateLimits, { nativeMin: '2026-11-02', nativeMax: '2026-11-30', calendarMin: '2026-11-02', calendarMax: '2026-11-30', value: '2026-11-03', invalid: false }, `${width}px: open calendar follows its neighbour`);
-            assert.equal(result.addition.buttons, 2, `${width}px: both append buttons`);
+            assert.equal(result.addition.buttons, 1, `${width}px: one append button`);
             assert.equal(result.addition.visible, true, `${width}px: appended summary is visible`);
             assert.equal(result.insertion.count, 22, `${width}px: inserted row`);
             assert.equal(result.insertion.open, true, `${width}px: inserted card opens`);
@@ -454,6 +453,37 @@ test('waybill layout and dynamic trips work at mobile, tablet and desktop widths
         })`, returnByValue: true });
         assert.deepEqual(JSON.parse(lockedSavebar.result.value).labels, ['Назад']);
         assert.ok(parseFloat(JSON.parse(lockedSavebar.result.value).radius) > 0);
+        const lockedFocus = await send('Runtime.evaluate', { expression: `JSON.stringify((() => {
+            const indicator = document.querySelector('[data-waybill-form-target="odometerNormIndicator"]');
+            indicator.focus();
+            window.sessionStorage.removeItem('waybill-sheet-tab');
+            return { active: document.activeElement === indicator, endDisabled: document.querySelector('#odometerEnd').disabled };
+        })())`, returnByValue: true });
+        assert.deepEqual(JSON.parse(lockedFocus.result.value), { active: true, endDisabled: true }, 'Locked odometer is disabled while the fuel norm remains focusable');
+
+        await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 900, deviceScaleFactor: 1, mobile: true });
+        await openRealMarkup('creating', '#trips');
+        const pinnedFocus = await send('Runtime.evaluate', { expression: `(async () => {
+            const pause = () => new Promise((resolve) => setTimeout(resolve, 150));
+            const card = document.querySelector('#odometer-control');
+            card.querySelector('[data-summary-pin]').click();
+            const target = document.querySelector('.wb-entry-tab.active');
+            target.scrollIntoView({ block: 'center' });
+            await pause();
+            target.focus({ preventScroll: true });
+            await pause();
+            const a = target.getBoundingClientRect();
+            const b = card.getBoundingClientRect();
+            return JSON.stringify({
+                focused: document.activeElement === target,
+                pinned: card.querySelector('[data-summary-pin]').getAttribute('aria-pressed'),
+                overlaps: a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top,
+                visible: a.top >= 0 && a.bottom <= window.innerHeight,
+                errors: window.realMarkupErrors,
+            });
+        })()`, awaitPromise: true, returnByValue: true });
+        assert.deepEqual(JSON.parse(pinnedFocus.result.value), { focused: true, pinned: 'true', overlaps: false, visible: true, errors: [] }, 'Pinned summary does not cover focused trip navigation on mobile');
+        await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
 
         await openRealMarkup('creating');
         const dynamicLocationActions = await send('Runtime.evaluate', { expression: `(async () => {
@@ -483,7 +513,13 @@ test('waybill layout and dynamic trips work at mobile, tablet and desktop widths
             const second = rows[1];
             const departure = second.querySelector('[data-location-card="departure"] [data-role="location-edit"]');
             const before = { hidden: departure.hidden, id: departure.dataset.locationId, proof: departure.dataset.locationProof };
-            rows[0].querySelector('[data-action="click->waybill-form#remove"]').click();
+            const deleteModal = document.querySelector('#deleteModal');
+            const shown = new Promise((resolve) => deleteModal.addEventListener('shown.bs.modal', resolve, { once: true }));
+            rows[0].querySelector('[data-waybill-delete-trip]').click();
+            await shown;
+            const hidden = new Promise((resolve) => deleteModal.addEventListener('hidden.bs.modal', resolve, { once: true }));
+            deleteModal.querySelector('form[data-role="confirm-form"]').requestSubmit();
+            await hidden;
             const after = { hidden: departure.hidden, id: departure.dataset.locationId, canEdit: departure.dataset.locationCanEdit };
             return JSON.stringify({ selected, before, after, errors: window.realMarkupErrors });
         })()`, awaitPromise: true, returnByValue: true });
@@ -513,6 +549,7 @@ test('waybill layout and dynamic trips work at mobile, tablet and desktop widths
         })()`, awaitPromise: true });
         for (const width of [320, 390, 768, 991, 992, 1200, 1440]) {
             await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 500 });
+            await delay(150);
             for (const theme of ['light', 'dark']) {
                 const measurement = await send('Runtime.evaluate', { expression: `JSON.stringify((() => {
                     document.documentElement.dataset.bsTheme = ${JSON.stringify(theme)};
@@ -525,6 +562,8 @@ test('waybill layout and dynamic trips work at mobile, tablet and desktop widths
                     };
                     const left = rect(document.querySelector('.wb-left'));
                     const right = rect(document.querySelector('.wb-right'));
+                    const rightContent = rect(document.querySelector('.wb-right > :last-child'));
+                    const leftContent = rect(document.querySelector('.wb-left > :first-child'));
                     const summary = rect(row.querySelector('summary'));
                     const distance = rect(row.querySelector('.wb-trip-dist'));
                     const badge = rect(row.querySelector('.wb-badge'));
@@ -539,7 +578,7 @@ test('waybill layout and dynamic trips work at mobile, tablet and desktop widths
                     const texts = Array.from(row.querySelectorAll('summary [data-role="departure"], summary [data-role="destination"]'));
                     return {
                         clientWidth: document.documentElement.clientWidth, scrollWidth: document.documentElement.scrollWidth,
-                        left, right, summary, distance, badge, truncated, menuVisible,
+                        left, right, rightContent, leftContent, summary, distance, badge, truncated, menuVisible,
                         open: trip.open,
                         addresses: texts.map((text) => ({
                             full: text.textContent.includes(window.longAddress),
@@ -561,7 +600,7 @@ test('waybill layout and dynamic trips work at mobile, tablet and desktop widths
                 assert.ok(layout.scrollWidth <= layout.clientWidth + 1, label);
                 assert.ok(layout.summary.left >= layout.left.left - 1 && layout.summary.right <= layout.left.right + 1, label);
                 if (width >= 992) assert.ok(layout.summary.right <= layout.right.left + 1, label);
-                else assert.ok(layout.right.bottom <= layout.left.top + 1, label);
+                else assert.ok(layout.rightContent.bottom <= layout.leftContent.top + 1, label);
                 for (const element of [layout.distance, layout.badge]) {
                     assert.ok(element.width > 0 && element.left >= layout.summary.left - 1 && element.right <= layout.summary.right + 1, label);
                 }
@@ -726,19 +765,6 @@ test('waybill layout and dynamic trips work at mobile, tablet and desktop widths
             }
         }
 
-        const lockedFocus = await send('Runtime.evaluate', { expression: `JSON.stringify((() => {
-            const indicator = document.querySelector('[data-waybill-form-target="odometerNormIndicator"]');
-            const fieldset = indicator.closest('fieldset');
-            fieldset.disabled = true;
-            indicator.blur();
-            indicator.focus();
-            const active = document.activeElement === indicator;
-            fieldset.disabled = false;
-            window.sessionStorage.removeItem('waybill-sheet-tab');
-            return { active };
-        })())`, returnByValue: true });
-        assert.deepEqual(JSON.parse(lockedFocus.result.value), { active: true }, 'The fuel norm indicator stays focusable inside a disabled fieldset');
-
         const fuelEvents = await send('Runtime.evaluate', { expression: `(async () => {
             const pause = () => new Promise((resolve) => setTimeout(resolve, 50));
             const values = () => [
@@ -879,14 +905,15 @@ test('waybill layout and dynamic trips work at mobile, tablet and desktop widths
             mode: document.querySelector('input[name="destinationSelectionMode"]').value,
             indexes: document.querySelector('input[name="destinationSelection"]').value,
             card: document.querySelector('[data-destination-selection-target="cardState"]').textContent,
-            names: document.querySelector('[data-destination-selection-target="cardList"]').textContent,
+            cardText: document.querySelector('.wb-autopick-selection').textContent,
             focus: document.activeElement === document.querySelector('[data-action="click->destination-selection#open"]'),
             focusElement: document.activeElement?.outerHTML?.slice(0, 400),
         })`, returnByValue: true });
-        const { focusElement, ...selectionState } = JSON.parse(evaluation.result.value);
+        const { focusElement, cardText, ...selectionState } = JSON.parse(evaluation.result.value);
+        assert.doesNotMatch(cardText, /Первая|Вторая/, 'The card does not list destination names');
         assert.deepEqual(selectionState, {
             errors: [], cancelled: 'all', reopened: true, empty: true,
-            mode: 'include', indexes: '[1]', card: 'Выбрано 1 из 2', names: 'Вторая', focus: true,
+            mode: 'include', indexes: '[1]', card: 'Выбрано 1 из 2', focus: true,
         }, `Real destination modal keeps draft semantics, search, compact selection and focus; active: ${focusElement}`);
 
         for (const operation of ['add', 'update', 'delete']) {
@@ -952,7 +979,7 @@ test('waybill layout and dynamic trips work at mobile, tablet and desktop widths
             const count = operation === 'add' ? 3 : operation === 'delete' ? 1 : 2;
             assert.deepEqual(state.before, {
                 checks: operation === 'add' ? [false, true, false] : operation === 'delete' ? [true] : [false, true],
-                mode: 'all', card: `Все ${count} направлений`, notice: true, disabled: false, focus: true, odometer: '456',
+                mode: 'all', card: `Все ${count} ${count === 1 ? 'направление' : 'направления'}`, notice: true, disabled: false, focus: true, odometer: '456',
             }, `${operation}: draft survives without changing the applied selection`);
             assert.equal(state.after.signature, 'new-signature', operation);
             if (operation === 'delete') assert.deepEqual(state.after, { mode: 'all', indexes: '[]', signature: 'new-signature' });
@@ -1076,7 +1103,7 @@ test('waybill layout and dynamic trips work at mobile, tablet and desktop widths
         assert.equal(ambiguous.signature, 'new-signature');
         assert.deepEqual(ambiguous.errors, []);
 
-        await openRealMarkup('creating');
+        await openRealMarkup('creating', '#trips');
         await send('Runtime.evaluate', { expression: `document.querySelector('#sec-trips button.wb-add[data-waybill-form-kind-param="trip"]').click()` });
         await delay(600);
         await send('Runtime.evaluate', { expression: `(async () => {
@@ -1112,10 +1139,11 @@ test('waybill layout and dynamic trips work at mobile, tablet and desktop widths
             const secondDate = rows[1].querySelector('[name$="[date]"]');
             const visibleDate = secondDate.closest('[data-controller~="date-picker"]').querySelector('[data-date-picker-target="display"]');
             visibleDate.focus();
+            window.realTimelineFocusBeforeInput = document.activeElement === visibleDate;
             input(rows[1], 'date', '2026-01-11');
             await pause();
             window.realTimelineFocusElement = visibleDate;
-            window.realTimelineActiveAfterInput = document.activeElement?.outerHTML;
+            window.realTimelineActiveAfterInput = { tag: document.activeElement?.tagName, id: document.activeElement?.id };
             window.realTimelineFocusPreserved = document.activeElement === visibleDate;
             document.querySelectorAll('.wb-timeline-stack')[1].focus();
         })()`, awaitPromise: true });
@@ -1147,9 +1175,15 @@ test('waybill layout and dynamic trips work at mobile, tablet and desktop widths
         if (!realState.focus) {
             const active = await send('Runtime.evaluate', { expression: `JSON.stringify({
                 active: window.realTimelineActiveAfterInput,
+                focusedBeforeInput: window.realTimelineFocusBeforeInput,
                 expected: window.realTimelineFocusElement?.outerHTML,
                 connected: window.realTimelineFocusElement?.isConnected,
                 display: getComputedStyle(window.realTimelineFocusElement).display,
+                visibility: getComputedStyle(window.realTimelineFocusElement).visibility,
+                bounds: window.realTimelineFocusElement?.getBoundingClientRect().toJSON(),
+                tab: window.realTimelineFocusElement?.closest('.tab-pane')?.className,
+                hiddenAncestor: window.realTimelineFocusElement?.closest('[hidden], [inert]')?.outerHTML.slice(0, 300),
+                detailsOpen: window.realTimelineFocusElement?.closest('details')?.open,
             })`, returnByValue: true });
             assert.fail(`Focus was not preserved: ${active.result.value}`);
         }
@@ -1362,9 +1396,14 @@ test('waybill layout and dynamic trips work at mobile, tablet and desktop widths
             const target = document.querySelector('#odometerEnd');
             target.value = '110';
             target.dispatchEvent(new Event('input', { bubbles: true }));
-            while (document.querySelector('#trip-rows [data-action="click->waybill-form#remove"]')) {
-                document.querySelector('#trip-rows [data-action="click->waybill-form#remove"]').click();
-                await pause();
+            const modal = document.querySelector('#deleteModal');
+            while (document.querySelector('#trip-rows [data-waybill-delete-trip]')) {
+                const shown = new Promise((resolve) => modal.addEventListener('shown.bs.modal', resolve, { once: true }));
+                document.querySelector('#trip-rows [data-waybill-delete-trip]').click();
+                await shown;
+                const hidden = new Promise((resolve) => modal.addEventListener('hidden.bs.modal', resolve, { once: true }));
+                modal.querySelector('form[data-role="confirm-form"]').requestSubmit();
+                await hidden;
             }
         })()`, awaitPromise: true });
         await send('Runtime.evaluate', { expression: `(async () => {

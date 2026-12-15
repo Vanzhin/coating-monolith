@@ -241,8 +241,11 @@ test('card collapses native manual details on connect, closes after selection an
     const controller = locationFields({ locationId: 'selected-id', country: 'Россия', city: 'Москва' });
     controller.manualDetailsTarget = { open: true };
     controller.hasManualDetailsTarget = true;
+    controller.fallbackDetailsTarget = { open: true, hidden: false };
+    controller.hasFallbackDetailsTarget = true;
 
     controller.connect();
+    assert.equal(controller.fallbackDetailsTarget.hidden, true);
     assert.equal(controller.manualDetailsTarget.open, false);
     assert.equal(LocationFieldsController.targets.includes('manualDetails'), true);
     assert.equal(LocationFieldsController.targets.includes('manualButton'), false);

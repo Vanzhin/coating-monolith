@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Точки поездки — варианты оформления</title>
+  <style>
+    * { box-sizing: border-box; }
+    :root { color-scheme: light; font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #233044; background: #f3f5f8; }
+    body { margin: 0; }
+    main { max-width: 1540px; margin: auto; padding: 38px 26px 70px; }
+    .eyebrow { color: #6b7890; font-size: 11px; font-weight: 750; letter-spacing: .11em; text-transform: uppercase; }
+    h1 { margin: 8px 0; font-size: 27px; letter-spacing: -.035em; }
+    .intro { max-width: 790px; margin: 0 0 28px; color: #68758a; font-size: 14px; line-height: 1.6; }
+    .grid { display: grid; grid-template-columns: minmax(0, 620px) minmax(0, 375px); gap: 24px; align-items: start; }
+    article { min-width: 0; }
+    .variant-heading { display: flex; align-items: baseline; gap: 10px; }
+    .variant-number { color: #9aa8ba; font-size: 12px; font-weight: 700; }
+    h2 { margin: 0; font-size: 16px; letter-spacing: -.02em; }
+    .description { min-height: 43px; margin: 7px 0 15px; color: #7a8798; font-size: 12px; line-height: 1.55; }
+    .sheet { overflow: hidden; border: 1px solid #e1e7ef; border-radius: 15px; background: white; box-shadow: 0 7px 25px #283d5b0a; }
+    .summary { display: flex; gap: 10px; align-items: center; padding: 16px; border-bottom: 1px solid #e9edf3; font-size: 12px; }
+    .chevron { color: #96a2b3; font-size: 18px; }
+    .summary-route { flex: 1; min-width: 0; line-height: 1.6; }
+    .summary-route span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .summary-route .muted { color: #7d8999; }
+    .distance { color: #48566b; font-weight: 700; white-space: nowrap; }
+    .body { padding: 15px; }
+    .fields { display: flex; gap: 9px; margin-bottom: 16px; }
+    .field { flex: 1; padding: 8px 11px; border: 1px solid #e5eaf0; border-radius: 9px; }
+    .field small { display: block; margin-bottom: 2px; color: #8995a5; font-size: 10px; }
+    .field strong { font-size: 13px; font-weight: 600; }
+    .point { min-width: 0; padding: 15px; border: 1px solid #e8edf3; border-radius: 12px; background: #f7f9fc; }
+    .point-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+    .point-status { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+    .point-label { color: #7e8b9b; font-size: 11px; font-weight: 700; letter-spacing: .045em; text-transform: uppercase; }
+    .address { overflow-wrap: anywhere; color: #26364b; font-size: 13px; font-weight: 650; line-height: 1.5; }
+    .badge { display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; border: 1px solid #cde9da; border-radius: 99px; background: #eaf8f0; color: #20734a; font-size: 10px; font-weight: 700; white-space: nowrap; }
+    .badge[hidden] { display: none; }
+    .actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 12px; }
+    button { font: inherit; cursor: pointer; }
+    .action { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 31px; padding: 6px 9px; border: 1px solid #dfe6ef; border-radius: 7px; background: #fff; color: #485c78; font-size: 11px; font-weight: 650; }
+    .action:hover, .action:focus-visible { border-color: #9fb6d6; color: #24599b; }
+    .action.route { color: #3066a9; }
+    .icon { width: 14px; height: 14px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    .connector { height: 28px; display: grid; place-items: center; color: #a4b1c1; font-size: 15px; }
+    .compact .action.route { width: 31px; padding: 6px; border-color: transparent; background: transparent; }
+    .compact .action.route:hover { color: #24599b; }
+    .compact .action.route[data-saved="true"] .icon { fill: currentColor; }
+    .side .action { width: 100%; }
+    .timeline .point-header { align-items: flex-start; }
+    .timeline .action.replace { background: #e8f1fc; color: #285d9c; }
+    .footer { margin-top: 15px; }
+    .action.delete { border-color: #f0d7d9; background: #fff; color: #b94b53; }
+    .action.delete:hover, .action.delete:focus-visible { border-color: #d79197; background: #fff6f6; }
+    .side .point { background: #f8fafc; }
+    .side .point-main { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+    .side .point-content { min-width: 0; }
+    .side .actions { flex-shrink: 0; flex-direction: column; align-items: stretch; margin-top: 0; }
+    .side .badge { margin-top: 9px; }
+    .timeline .route-line { position: relative; padding-left: 20px; }
+    .timeline .route-line::before { content: ""; position: absolute; top: 21px; bottom: 21px; left: 5px; border-left: 2px solid #d5e0ed; }
+    .timeline .point { position: relative; background: #f8fafc; }
+    .timeline .point::before { content: ""; position: absolute; top: 18px; left: -20px; width: 10px; height: 10px; border: 2px solid #a7bbd3; border-radius: 50%; background: #fff; }
+    .timeline .point.destination::before { border-color: #5489c9; background: #5489c9; }
+    .timeline .connector { height: 14px; font-size: 0; }
+    .timeline .action { border-color: transparent; background: #edf2f8; }
+    .note { margin-top: 22px; color: #8290a1; font-size: 12px; line-height: 1.6; }
+    dialog { width: min(440px, calc(100% - 32px)); padding: 22px; border: 0; border-radius: 14px; box-shadow: 0 15px 60px #17263d38; color: #26364b; }
+    dialog::backdrop { background: #16243870; }
+    dialog h3 { margin: 0 0 8px; font-size: 17px; }
+    dialog p { color: #7a8798; font-size: 12px; line-height: 1.5; }
+    dialog label { display: block; margin: 16px 0 6px; color: #7a8798; font-size: 12px; }
+    dialog input { width: 100%; padding: 10px; border: 1px solid #dce5ef; border-radius: 8px; font: inherit; }
+    .dialog-search-results { margin-top: 12px; border: 1px solid #e5ebf2; border-radius: 9px; overflow: hidden; }
+    .dialog-search-results button { display: block; width: 100%; padding: 12px; border: 0; background: #fff; color: #354a66; text-align: left; font-size: 12px; line-height: 1.4; }
+    .dialog-search-results button[hidden] { display: none; }
+    .dialog-search-results button + button { border-top: 1px solid #edf1f5; }
+    .dialog-search-results button:hover { background: #f2f7fd; }
+    .dialog-search-results .create { color: #2d67ad; font-weight: 700; }
+    .dialog-search-results small { display: block; margin-top: 3px; color: #8997aa; }
+    .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+    .primary { border-color: #326eaf; background: #326eaf; color: white; }
+    @media (max-width: 1100px) { .grid { grid-template-columns: minmax(0, 1fr) minmax(0, 375px); } }
+    @media (max-width: 680px) { main { padding: 24px 14px 40px; } h1 { font-size: 22px; } .grid { grid-template-columns: 1fr; gap: 28px; } .description { min-height: 0; } }
+    @media (max-width: 360px) { .side .point-main { flex-direction: column; } .side .actions { flex-direction: row; } }
+  </style>
+</head>
+<body>
+<main>
+  <div class="eyebrow">Путевой лист · поездки</div>
+  <h1>Откуда и куда: варианты оформления</h1>
+  <p class="intro">Первый вариант на десктопе и мобильном экране. Звезда показывает, добавлен ли адрес в маршруты, и переключает это состояние. «Сменить» открывает поиск или создание новой точки, «Изменить» редактирует текущую. Данные демонстрационные и никуда не сохраняются.</p>
+  <div class="grid" id="variants"></div>
+  <p class="note">Мобильный вариант показан в узкой колонке. Прототип показывает действия одинаково для обеих плашек. Доступность смены точки «Откуда» и влияние изменения общей точки на другие поездки нужно отдельно проверить при внедрении.</p>
+</main>
+<dialog id="editor">
+  <form method="dialog" id="editor-form">
+    <h3 id="editor-title">Изменить точку</h3>
+    <p>Демонстрационное окно: изменения действуют только на этой странице.</p>
+    <label for="address-input">Адрес точки</label>
+    <input id="address-input" required autocomplete="off">
+    <div class="dialog-actions"><button class="action" type="button" id="cancel">Отмена</button><button class="action primary" type="submit">Сохранить</button></div>
+  </form>
+</dialog>
+<dialog id="replace-dialog">
+  <h3>Сменить точку</h3>
+  <p>Найдите существующий адрес или создайте новую точку — она заменит текущую в поездке.</p>
+  <label for="replace-search">Поиск адреса</label>
+  <input id="replace-search" type="search" placeholder="Город, улица или предприятие" autocomplete="off">
+  <div class="dialog-search-results">
+    <button type="button" class="result">Россия, г. Челябинск, Ленина, 10<small>Выбрать существующую точку</small></button>
+    <button type="button" class="create">+ Создать новую точку<small>Добавить адрес и использовать в поездке</small></button>
+  </div>
+  <div class="dialog-actions"><button class="action" type="button" id="replace-cancel">Отмена</button></div>
+</dialog>
+<script>
+  const icons = {
+    edit: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l4-.8L19 8.2 15.8 5 4.8 16zM14.8 6l3.2 3.2"/></svg>',
+    replace: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h15m-4-4 4 4-4 4M20 16H5m4-4-4 4 4 4"/></svg>',
+    star: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.8 5.7 6.3.9-4.55 4.43 1.07 6.27L12 17.34l-5.62 2.96 1.07-6.27L2.9 9.6l6.3-.9z"/></svg>',
+    trash: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/></svg>',
+    plus: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+    check: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5L19 7"/></svg>'
+  };
+  const variants = [
+    ['compact', 'Десктоп', 'Широкая карточка: звезда в заголовке, действия под адресом.'],
+    ['compact', 'Мобильный', 'Та же карточка в ширине мобильного экрана.']
+  ];
+  function point(destination, variant) {
+    const side = variant === 'side';
+    const title = destination ? 'Куда' : 'Откуда';
+    const address = destination ? 'Россия, г. Челябинск, Новороссийская, 46, АО «ЧЗМК»' : 'Россия, г. Екатеринбург, Ирбитская, 8';
+    const badge = `<span class="badge" ${destination ? '' : 'hidden'}>${icons.check} В моих маршрутах</span>`;
+    const routeLabel = destination ? 'Убрать из моих маршрутов' : 'Добавить в мои маршруты';
+    const routeContent = variant === 'compact' ? icons.star : (destination ? icons.check + ' Убрать из маршрутов' : icons.plus + ' В мои маршруты');
+    const routeButton = `<button class="action route" type="button" data-saved="${destination}" aria-pressed="${destination}" aria-label="${routeLabel}" title="${routeLabel}">${routeContent}</button>`;
+    const actions = `<div class="actions">${variant === 'compact' ? '' : routeButton}<button class="action replace" type="button">${icons.replace} Сменить</button><button class="action edit" type="button">${icons.edit} Изменить</button></div>`;
+    const status = variant === 'compact' ? `<div class="point-status">${routeButton}</div>` : (side ? '' : badge);
+    const content = `<div class="point-content"><div class="point-header"><span class="point-label">${title}</span>${status}</div><div class="address"></div>${side ? badge : ''}</div>`;
+    return `<section class="point ${destination ? 'destination' : ''}" data-address="${address}">${side ? `<div class="point-main">${content}${actions}</div>` : `${content}${actions}`}</section>`;
+  }
+  document.querySelector('#variants').innerHTML = variants.map(([variant, name, description], index) => `
+    <article class="${variant}"><div class="variant-heading"><span class="variant-number">0${index + 1}</span><h2>${name}</h2></div><p class="description">${description}</p>
+      <div class="sheet"><div class="summary"><span class="chevron">⌄</span><div class="summary-route"><span class="muted">Екатеринбург, Ирбитская, 8</span><span><b>Челябинск, Новороссийская, 46</b></span></div><span class="distance">250 км</span></div>
+        <div class="body"><div class="fields"><div class="field"><small>Дата</small><strong>23.11.2026</strong></div><div class="field"><small>Расстояние, км</small><strong>250</strong></div></div>
+          <div class="route-line">${point(false, variant)}<div class="connector" aria-hidden="true">↓</div>${point(true, variant)}</div>
+          <div class="footer"><button class="action delete" type="button">${icons.trash} Удалить поездку</button></div></div></div></article>`).join('');
+  document.querySelectorAll('.point').forEach(point => { point.querySelector('.address').textContent = point.dataset.address; });
+  const dialog = document.querySelector('#editor');
+  const replaceDialog = document.querySelector('#replace-dialog');
+  const replaceSearch = document.querySelector('#replace-search');
+  const addressInput = document.querySelector('#address-input');
+  let editingPoint = null;
+  function updateRouteButton(button, saved) {
+    button.dataset.saved = String(saved);
+    button.setAttribute('aria-pressed', String(saved));
+    const label = saved ? 'Убрать из моих маршрутов' : 'Добавить в мои маршруты';
+    button.setAttribute('aria-label', label);
+    button.title = label;
+    button.innerHTML = button.closest('.compact') ? icons.star : (saved ? icons.check + ' Убрать из маршрутов' : icons.plus + ' В мои маршруты');
+  }
+  function setNewPoint(point, address) {
+    point.querySelector('.address').textContent = address;
+    const badge = point.querySelector('.badge');
+    if (badge) badge.hidden = true;
+    updateRouteButton(point.querySelector('.route'), false);
+  }
+  document.addEventListener('click', event => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    const point = button.closest('.point');
+    if (button.classList.contains('route')) {
+      const saved = button.dataset.saved !== 'true';
+      updateRouteButton(button, saved);
+      const badge = point.querySelector('.badge');
+      if (badge) badge.hidden = !saved;
+    }
+    if (button.classList.contains('replace')) {
+      editingPoint = point;
+      replaceSearch.value = '';
+      replaceDialog.querySelector('.result').hidden = false;
+      replaceDialog.showModal();
+    }
+    if (button.classList.contains('edit')) {
+      editingPoint = point;
+      document.querySelector('#editor-title').textContent = 'Изменить точку';
+      addressInput.value = point.querySelector('.address').textContent;
+      dialog.showModal();
+    }
+    if (button.classList.contains('create')) {
+      replaceDialog.close();
+      document.querySelector('#editor-title').textContent = 'Создать точку';
+      addressInput.value = replaceSearch.value;
+      dialog.showModal();
+    }
+    if (button.classList.contains('result')) {
+      setNewPoint(editingPoint, button.firstChild.textContent.trim());
+      replaceDialog.close();
+    }
+  });
+  replaceSearch.addEventListener('input', () => {
+    const result = replaceDialog.querySelector('.result');
+    result.hidden = !result.firstChild.textContent.toLowerCase().includes(replaceSearch.value.trim().toLowerCase());
+  });
+  document.querySelector('#replace-cancel').addEventListener('click', () => replaceDialog.close());
+  document.querySelector('#cancel').addEventListener('click', () => dialog.close());
+  document.querySelector('#editor-form').addEventListener('submit', event => {
+    event.preventDefault();
+    if (document.querySelector('#editor-title').textContent === 'Создать точку') {
+      setNewPoint(editingPoint, addressInput.value);
+    } else {
+      editingPoint.querySelector('.address').textContent = addressInput.value;
+    }
+    dialog.close();
+  });
+</script>
+</body>
+</html>

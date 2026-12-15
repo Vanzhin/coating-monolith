@@ -7,6 +7,8 @@ const vm = require('node:vm');
 const source = fs.readFileSync(path.resolve(__dirname, '../../../../../assets/controllers/route_destination_modal_controller.js'), 'utf8')
     .replace("import { Controller } from '@hotwired/stimulus';", 'class Controller {}')
     .replace("import { showToast } from '../flash_toast.js';", 'function showToast(message, type) { toasts.push({ message, type }); }')
+    .replace("import { updateLocationRouteState } from '../location_card.js';", fs.readFileSync(path.resolve(__dirname, '../../../../../assets/location_card.js'), 'utf8').replaceAll('export function ', 'function '))
+    .replace("import { formatDestinationSelection } from './destination_selection_controller.js';", fs.readFileSync(path.resolve(__dirname, '../../../../../assets/controllers/destination_selection_controller.js'), 'utf8').match(/export function formatDestinationSelection\([\s\S]*?\n\}/)[0].replace('export function', 'function'))
     .replace('export default class extends Controller', 'class RouteDestinationModalController extends Controller');
 
 const shown = [];
@@ -21,6 +23,45 @@ const context = {
 const RouteDestinationModalController = vm.runInNewContext(`${source}\nRouteDestinationModalController;`, context);
 
 const fields = ['country', 'cityType', 'city', 'street', 'house', 'enterprise', 'latitude', 'longitude', 'distance', 'index'];
+
+test('общая модалка подтверждает удаление поездки из формы, не вызывая удаление маршрута', async () => {
+    const controller = new RouteDestinationModalController();
+    const listeners = {};
+    const hint = { textContent: 'Действие необратимо.' };
+    const deleteForm = { addEventListener(name, callback) { listeners.submit = callback; } };
+    const deleteModal = { querySelector: () => hint, addEventListener(name, callback) { listeners.open = callback; } };
+    controller.element = { querySelector: (selector) => selector.includes('form') ? deleteForm : deleteModal };
+    const form = {};
+    const trigger = { dataset: {}, isConnected: true, hasAttribute: () => true, closest: () => form };
+    let removed;
+    controller.application = { getControllerForElementAndIdentifier: () => ({ remove: (event) => { removed = event; } }) };
+    controller.send = () => { throw new Error('нельзя отправлять удаление маршрута'); };
+    controller.connect();
+    listeners.open({ relatedTarget: trigger });
+    assert.match(hint.textContent, /сохранении черновика/);
+    assert.equal(removed, undefined);
+    let prevented = false;
+    await controller.remove({ preventDefault() { prevented = true; }, currentTarget: deleteForm });
+    assert.equal(prevented, true);
+    assert.equal(removed.currentTarget, trigger);
+    assert.equal(removed.params.kind, 'trip');
+    assert.equal(hidden.at(-1), deleteModal);
+
+    listeners.open({ relatedTarget: { dataset: { bsLocationId: 'location' }, hasAttribute: () => false } });
+    assert.equal(hint.textContent, 'Действие необратимо.');
+    assert.equal(controller.deleteTripTrigger, null);
+    assert.equal(controller.deleteLocationId, 'location');
+});
+
+test('удалённая до подтверждения строка не меняет форму', async () => {
+    const controller = new RouteDestinationModalController();
+    controller.deleteTripTrigger = { isConnected: false };
+    controller.deleteModal = {};
+    controller.application = { getControllerForElementAndIdentifier: () => { throw new Error('строка уже удалена'); } };
+    controller.send = () => { throw new Error('нельзя отправлять удаление маршрута'); };
+    await controller.remove({ preventDefault() {} });
+    assert.equal(controller.deleteTripTrigger, null);
+});
 
 function modal(values = {}) {
     shown.length = 0;
@@ -157,18 +198,19 @@ test('после изменения точки явный выбор подпи�
 test('серверный список синхронизирует избранное и подпись обеих карточек без изменения ввода листа', () => {
     const { controller, inputs } = setupSend();
     function card(id) {
-        const elements = { 'route-badge': {}, 'route-add': {}, 'route-remove': { dataset: {} } };
+        const elements = { 'route-add': {}, 'route-remove': { dataset: {} } };
         return { dataset: { locationCardId: id }, elements, querySelector: (selector) => elements[selector.match(/"(.+)"/)[1]] };
     }
     const departure = card('base');
     const destination = card('new');
+    const duplicate = card('new');
     controller.listTarget.querySelectorAll = (selector) => selector === '.wb-route-row' ? [{ dataset: { routeId: 'new' } }] : [];
-    controller.element.querySelectorAll = () => [departure, destination];
+    controller.element.querySelectorAll = () => [departure, destination, duplicate];
     controller.applyResult(result());
     assert.equal(controller.element.dataset.routeLocationIds, 'new');
     assert.equal(departure.elements['route-add'].hidden, false);
-    assert.equal(departure.elements['route-badge'].hidden, true);
     assert.equal(destination.elements['route-remove'].hidden, false);
+    assert.equal(duplicate.elements['route-remove'].hidden, false);
     assert.equal(destination.elements['route-remove'].dataset.bsSnapshot, 'fresh');
     assert.equal(inputs['input[name="odometer"]'].value, '12345');
 });
@@ -234,6 +276,30 @@ function setupSend() {
     toasts.length = 0;
     return { controller, inputs, selectionList };
 }
+
+for (const [count, selectedCount, expected] of [[0, 0, 'Направления не выбраны'], [4, 0, 'Направления не выбраны'], [4, 2, 'Выбрано 2 из 4'], [1, 1, 'Все 1 направление'], [2, 2, 'Все 2 направления'], [5, 5, 'Все 5 направлений'], [11, 11, 'Все 11 направлений'], [21, 21, 'Все 21 направление'], [22, 22, 'Все 22 направления']]) {
+    test(`асинхронный счётчик: ${selectedCount} из ${count}`, () => {
+        const { controller } = setupSend();
+        const card = { textContent: '' };
+        const query = controller.element.querySelector;
+        controller.element.querySelector = (selector) => selector === '[data-destination-selection-target="cardState"]' ? card : query(selector);
+        controller.applyResult(result({ count, selectedCount }));
+        assert.equal(card.textContent, expected);
+    });
+}
+
+test('при конфликте счётчик не выдаёт ответ сервера за применённый выбор', () => {
+    const { controller, inputs } = setupSend();
+    const card = { textContent: '' };
+    const query = controller.element.querySelector;
+    controller.element.querySelector = (selector) => selector === '[data-destination-selection-target="cardState"]' ? card : query(selector);
+    controller.applyResult(result({ count: 2, selectedCount: 2 }), true);
+    assert.equal(card.textContent, 'Направления не выбраны');
+    assert.equal(inputs['input[name="destinationSnapshotSignature"]'].value, 'old');
+    controller.applyResult(result({ signature: 'old', count: 2, selectedCount: 2 }), true);
+    assert.equal(card.textContent, 'Выбрано 1 из 2');
+    assert.equal(inputs['input[name="destinationSelection"]'].value, '[1]');
+});
 
 for (const operation of ['create', 'update', 'delete']) {
     test(`${operation}: реальная JSON-обёртка обновляет только блок направлений`, async () => {

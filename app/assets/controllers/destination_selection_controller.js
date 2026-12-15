@@ -1,12 +1,24 @@
 import { Controller } from '@hotwired/stimulus';
 
+export function formatDestinationSelection(selected, total) {
+    if (selected === 0) return 'Направления не выбраны';
+    if (selected !== total) return `Выбрано ${selected} из ${total}`;
+
+    const lastTwo = total % 100;
+    const last = total % 10;
+    const word = lastTwo >= 11 && lastTwo <= 14 ? 'направлений'
+        : last === 1 ? 'направление'
+            : last >= 2 && last <= 4 ? 'направления' : 'направлений';
+    return `Все ${total} ${word}`;
+}
+
 /**
  * Модалка выбора направлений для автоподбора. Checkbox модалки — черновик:
  * только «Применить» переносит его в скрытые поля формы (компактный JSON + режим);
  * отмена/закрытие не меняют применённый выбор.
  */
 export default class extends Controller {
-    static targets = ['modal', 'list', 'search', 'filter', 'selectVisible', 'selectedCount', 'visibleCount', 'allCount', 'selectedFilterCount', 'unselectedCount', 'totalCount', 'cardState', 'cardList', 'empty', 'format', 'compact', 'fallback', 'openButton', 'updateNotice', 'noticeMessage', 'previousContainer', 'previousSelection', 'refreshButton', 'applyButton'];
+    static targets = ['modal', 'list', 'search', 'filter', 'selectVisible', 'selectedCount', 'visibleCount', 'allCount', 'selectedFilterCount', 'unselectedCount', 'totalCount', 'cardState', 'empty', 'format', 'compact', 'fallback', 'openButton', 'updateNotice', 'noticeMessage', 'previousContainer', 'previousSelection', 'refreshButton', 'applyButton'];
 
     connect() {
         this.applied = this.readApplied();
@@ -307,20 +319,6 @@ export default class extends Controller {
     updateCard() {
         if (!this.hasCardStateTarget) return;
         const checked = this.applied ?? this.readApplied();
-        const total = this.checkboxCount();
-        if (checked.size === 0) {
-            this.cardStateTarget.textContent = 'Направления не выбраны';
-        } else if (checked.size === total) {
-            this.cardStateTarget.textContent = `Все ${total} направлений`;
-        } else {
-            this.cardStateTarget.textContent = `Выбрано ${checked.size} из ${total}`;
-        }
-        if (this.hasCardListTarget) {
-            const names = [];
-            this.eachCheckbox((box, row) => {
-                if (checked.has(Number(row.dataset.destinationIndex))) names.push(row.querySelector('strong')?.textContent ?? '');
-            });
-            this.cardListTarget.textContent = `${names.slice(0, 3).filter(Boolean).join(', ')}${names.length > 3 ? ` +${names.length - 3}` : ''}`;
-        }
+        this.cardStateTarget.textContent = formatDestinationSelection(checked.size, this.checkboxCount());
     }
 }
