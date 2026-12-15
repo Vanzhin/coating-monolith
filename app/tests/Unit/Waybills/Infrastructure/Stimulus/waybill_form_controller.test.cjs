@@ -8,7 +8,8 @@ const source = fs.readFileSync(path.resolve(__dirname, '../../../../../assets/co
     .replace("import { Controller } from '@hotwired/stimulus';", 'class Controller {}')
     .replace("import { updateLocationCard } from '../location_card.js';", 'function updateLocationCard() {}')
     .replace('export default class WaybillFormController extends Controller', 'class WaybillFormController extends Controller');
-const WaybillFormController = vm.runInNewContext(`${source}\nWaybillFormController;`);
+const browserGlobals = { window: {} };
+const WaybillFormController = vm.runInNewContext(`${source}\nWaybillFormController;`, browserGlobals);
 
 test('JS показывает элементы управления добавленными строками', () => {
     const controller = new WaybillFormController();
@@ -104,6 +105,89 @@ function odometerPreview(rows, start = '100', end = '') {
     controller.hasDifferenceTextTarget = false;
     controller.tripRows = () => rows;
     return controller;
+}
+
+function fuelNormElement(value = '—') {
+    const classes = new Set();
+    return {
+        value,
+        textContent: '',
+        attributes: {},
+        classList: {
+            add(...names) { names.forEach((name) => classes.add(name)); },
+            remove(...names) { names.forEach((name) => classes.delete(name)); },
+            contains: (name) => classes.has(name),
+        },
+        setAttribute(name, value) { this.attributes[name] = value; },
+        getAttribute(name) { return this.attributes[name] ?? null; },
+    };
+}
+
+function fuelNormRow(quantity) {
+    const inputs = {
+        date: { value: '2026-01-10T12:00' },
+        fuelType: { value: 'АИ-95' },
+        quantity: { value: quantity },
+    };
+    const summary = {
+        'refueling-date': { textContent: '' },
+        'refueling-fuel-type': { textContent: '' },
+        'refueling-quantity': { textContent: '' },
+    };
+    return {
+        inputs,
+        summary,
+        removed: false,
+        remove() { this.removed = true; },
+        querySelector(selector) {
+            const field = selector.match(/^\[name\$="\[(.+)\]"\]$/)?.[1];
+            if (field) return this.inputs[field] ?? null;
+            const role = selector.match(/^\[data-role="(.+)"\]$/)?.[1];
+            return summary[role] ?? null;
+        },
+        querySelectorAll() { return []; },
+    };
+}
+
+function refuelingEvent(row) {
+    return { currentTarget: { closest(selector) {
+        assert.ok(selector.includes('refuelingRow'));
+        return row;
+    } } };
+}
+
+function fuelNormController(options = {}) {
+    const controller = new WaybillFormController();
+    controller.startValue = options.start ?? '208048';
+    controller.consumptionRateValue = options.rate ?? '10';
+    controller.initialFuelValue = options.initial ?? '30';
+    controller.legacyRefuelingTotalValue = options.legacy ?? '';
+    controller.initialLocationValue = {};
+    controller.fuelNormValueTarget = fuelNormElement();
+    controller.hasFuelNormValueTarget = true;
+    controller.odometerNormValueTarget = fuelNormElement();
+    controller.hasOdometerNormValueTarget = true;
+    controller.odometerNormIndicatorTarget = fuelNormElement();
+    controller.hasOdometerNormIndicatorTarget = true;
+    controller.fuelRemainingTarget = { value: options.final ?? '20' };
+    controller.hasFuelRemainingTarget = true;
+    controller.endTarget = { value: options.end ?? '' };
+    controller.hasEndTarget = true;
+    controller.refuelingRows = () => options.rows ?? [];
+    controller.startOdometerTarget = { textContent: '' };
+    controller.distanceTarget = { textContent: '' };
+    controller.calculatedTarget = { textContent: '' };
+    controller.hasDifferenceTarget = false;
+    controller.hasDifferenceTextTarget = false;
+    controller.hasTargetRangeTarget = false;
+    controller.tripRows = () => options.trips ?? [];
+
+    return {
+        controller,
+        fuelValue: controller.fuelNormValueTarget,
+        odometerValue: controller.odometerNormValueTarget,
+        indicator: controller.odometerNormIndicatorTarget,
+    };
 }
 
 function assertOdometerPreview(controller, start, distance, calculated, difference) {
@@ -443,6 +527,277 @@ test('refueling summaries and total follow entered dates, fuel types and quantit
     assert.equal(second.summary['refueling-date'].textContent, 'Новая заправка');
     assert.equal(second.summary['refueling-fuel-type'].textContent, 'Вид топлива не выбран');
     assert.equal(total.textContent, '+0,3 л');
+});
+
+test('fuel norm odometer repeats the same approximate value in both places', () => {
+    const { controller, fuelValue, odometerValue, indicator } = fuelNormController({
+        start: '208048', initial: '30', final: '20', rate: '10', rows: [fuelNormRow('180')],
+    });
+
+    controller.refreshFuelNorm();
+
+    assert.equal(fuelValue.textContent, '≈ 209 948 км');
+    assert.equal(odometerValue.textContent, '≈ 209 948 км');
+    assert.equal(indicator.textContent, '');
+    assert.equal(fuelValue.classList.contains('wb-norm--ok'), false);
+    assert.equal(indicator.classList.contains('wb-norm--ok'), false);
+    assert.ok(fuelValue.getAttribute('aria-label').includes('Расчётный одометр по норме: ≈ 209 948 км'));
+    assert.ok(indicator.getAttribute('aria-label').includes('По норме топлива: ≈ 209 948 км'));
+    assert.ok(fuelValue.getAttribute('aria-label').includes('Расход 190 л: 30 + 180 − 20; норма 10 л/100 км'));
+    assert.ok(fuelValue.getAttribute('aria-label').includes('Конечный одометр не задан'));
+    assert.ok(fuelValue.getAttribute('title').includes('≈ 209 948 км'));
+    assert.ok(indicator.getAttribute('title').includes('≈ 209 948 км'));
+});
+
+test('fuel norm odometer keeps fractional fuel and rate until rounding to the nearest kilometre', () => {
+    let scenario = fuelNormController({ start: '1000', initial: '9.5', final: '0', rate: '7' });
+    scenario.controller.refreshFuelNorm();
+    assert.equal(scenario.odometerValue.textContent, '≈ 1 136 км');
+
+    scenario = fuelNormController({ start: '1000', initial: '10', final: '0', rate: '3.5' });
+    scenario.controller.refreshFuelNorm();
+    assert.equal(scenario.odometerValue.textContent, '≈ 1 286 км');
+
+    scenario = fuelNormController({ start: '1000', initial: '0.1', final: '0.2', rate: '0.3', rows: [fuelNormRow('0.2')] });
+    scenario.controller.refreshFuelNorm();
+    assert.equal(scenario.odometerValue.textContent, '≈ 1 033 км');
+});
+
+test('fuel norm odometer rounds half up and compares the same rounded value', () => {
+    const { controller, odometerValue, indicator } = fuelNormController({
+        start: '1000', initial: '1', final: '0', rate: '200',
+    });
+
+    controller.refreshFuelNorm();
+    assert.equal(odometerValue.textContent, '≈ 1 001 км');
+
+    controller.endTarget.value = '1001';
+    controller.refreshFuelNorm();
+    assert.equal(indicator.classList.contains('wb-norm--ok'), true);
+    assert.equal(indicator.classList.contains('wb-norm--over'), false);
+    assert.ok(indicator.getAttribute('aria-label').includes('совпадает с расчётным'));
+
+    controller.endTarget.value = '1002';
+    controller.refreshFuelNorm();
+    assert.equal(indicator.classList.contains('wb-norm--over'), true);
+    assert.ok(indicator.getAttribute('aria-label').includes('выше расчётного на 1 км'));
+});
+
+test('fuel norm target comparison highlights the readout and explains the state in text', () => {
+    const { controller, fuelValue, odometerValue, indicator } = fuelNormController({
+        start: '1000', initial: '10', final: '0', rate: '10', end: '1101',
+    });
+
+    controller.refreshFuelNorm();
+    assert.equal(odometerValue.textContent, '≈ 1 100 км');
+    assert.equal(indicator.classList.contains('wb-norm--over'), true);
+    assert.ok(indicator.getAttribute('aria-label').includes('выше расчётного на 1 км'));
+    assert.equal(fuelValue.classList.contains('wb-norm--over'), true);
+
+    controller.endTarget.value = '1100';
+    controller.refreshFuelNorm();
+    assert.equal(indicator.classList.contains('wb-norm--ok'), true);
+    assert.ok(indicator.getAttribute('aria-label').includes('совпадает с расчётным'));
+
+    controller.endTarget.value = '1099';
+    controller.refreshFuelNorm();
+    assert.equal(indicator.classList.contains('wb-norm--ok'), true);
+    assert.ok(indicator.getAttribute('aria-label').includes('ниже расчётного на 1 км'));
+
+    controller.endTarget.value = '';
+    controller.refreshFuelNorm();
+    assert.equal(odometerValue.textContent, '≈ 1 100 км');
+    assert.equal(indicator.classList.contains('wb-norm--ok'), false);
+    assert.equal(indicator.classList.contains('wb-norm--over'), false);
+    assert.ok(indicator.getAttribute('aria-label').includes('Конечный одометр не задан'));
+
+    controller.endTarget.value = 'not-a-number';
+    controller.refreshFuelNorm();
+    assert.equal(indicator.classList.contains('wb-norm--ok'), false);
+    assert.equal(indicator.classList.contains('wb-norm--over'), false);
+    assert.ok(indicator.getAttribute('aria-label').includes('Конечный одометр указан некорректно'));
+});
+
+test('fuel norm odometer stays neutral for missing, zero, invalid and negative inputs', () => {
+    const cases = [
+        [{ rate: '' }, 'Не указана норма расхода автомобиля'],
+        [{ rate: '0' }, 'должна быть положительной'],
+        [{ rate: 'abc' }, 'Некорректная норма'],
+        [{ rate: '1e1000' }, 'Некорректная норма'],
+        [{ start: 'abc' }, 'Некорректный начальный одометр'],
+        [{ initial: '' }, 'Укажите начальный остаток'],
+        [{ initial: 'abc' }, 'Некорректный начальный остаток'],
+        [{ final: '' }, 'Укажите конечный остаток'],
+        [{ final: 'abc' }, 'Некорректный конечный остаток'],
+        [{ rows: [fuelNormRow('abc')] }, 'Количество заправки должно быть положительным'],
+        [{ rows: [fuelNormRow('0')] }, 'Количество заправки должно быть положительным'],
+        [{ rows: [fuelNormRow('0.000')] }, 'Количество заправки должно быть положительным'],
+        [{ rows: [fuelNormRow('')] }, 'Заполните количество'],
+        [{ initial: '5', final: '10', rows: [] }, 'отрицательным'],
+        [{ start: '9007199254740993', initial: '1', final: '0', rate: '1' }, 'допустимый диапазон'],
+    ];
+
+    for (const [options, reason] of cases) {
+        const { controller, fuelValue, odometerValue, indicator } = fuelNormController(options);
+        controller.refreshFuelNorm();
+        const label = JSON.stringify(options);
+        assert.equal(fuelValue.textContent, '—', label);
+        assert.equal(odometerValue.textContent, '—', label);
+        assert.equal(indicator.classList.contains('wb-norm--ok'), false, label);
+        assert.equal(indicator.classList.contains('wb-norm--over'), false, label);
+        assert.ok(indicator.getAttribute('aria-label').includes(reason), `${label}: ${indicator.getAttribute('aria-label')}`);
+        assert.ok(fuelValue.getAttribute('aria-label').includes(reason), label);
+    }
+});
+
+test('fuel norm handles scientific notation and leading fractional decimal values exactly', () => {
+    let scenario = fuelNormController({ start: '1000', initial: '.5', final: '1e-1', rate: '1.0E-1', rows: [fuelNormRow('1e-1')] });
+    scenario.controller.refreshFuelNorm();
+    assert.equal(scenario.odometerValue.textContent, '≈ 1 500 км');
+
+    scenario = fuelNormController({ start: '1000', initial: '0.00001', final: '0', rate: '1.0E-5' });
+    scenario.controller.refreshFuelNorm();
+    assert.equal(scenario.odometerValue.textContent, '≈ 1 100 км');
+    assert.equal(scenario.controller.decimalTotal(['1e1', '.5']), '10,5');
+});
+
+test('fuel norm uses the trusted start independently of the submitted start', () => {
+    const { controller, odometerValue } = fuelNormController({ start: '9999', initial: '30', final: '20', rate: '10' });
+    controller.hasNormStartValue = true;
+    controller.normStartValue = '1000';
+
+    controller.refreshFuelNorm();
+
+    assert.equal(odometerValue.textContent, '≈ 1 100 км');
+    assert.equal(controller.startValue, '9999');
+});
+
+test('fuel norm odometer treats missing refuelings as zero and prefers operations over the historical total', () => {
+    let scenario = fuelNormController({ start: '1000', initial: '30', final: '20', rate: '10', rows: [], legacy: '' });
+    scenario.controller.refreshFuelNorm();
+    assert.equal(scenario.odometerValue.textContent, '≈ 1 100 км');
+
+    scenario = fuelNormController({ start: '1000', initial: '30', final: '20', rate: '10', rows: [], legacy: '180' });
+    scenario.controller.refreshFuelNorm();
+    assert.equal(scenario.odometerValue.textContent, '≈ 2 900 км');
+
+    scenario = fuelNormController({ start: '1000', initial: '30', final: '20', rate: '10', legacy: '180', rows: [fuelNormRow('12')] });
+    scenario.controller.refreshFuelNorm();
+    assert.equal(scenario.odometerValue.textContent, '≈ 1 220 км');
+
+    scenario = fuelNormController({ start: '1000', initial: '30', final: '30', rate: '10', rows: [], legacy: '' });
+    scenario.controller.refreshFuelNorm();
+    assert.equal(scenario.odometerValue.textContent, '≈ 1 000 км');
+
+    scenario = fuelNormController({ start: '1000', initial: '30', final: '20', rate: '10', legacy: '180', rows: [fuelNormRow('')] });
+    scenario.controller.refreshFuelNorm();
+    assert.equal(scenario.odometerValue.textContent, '—');
+    assert.ok(scenario.indicator.getAttribute('aria-label').includes('Заполните количество'));
+});
+
+test('adding, editing and removing a refueling row recalculates the fuel norm odometer', () => {
+    const rows = [];
+    const { controller, odometerValue } = fuelNormController({
+        start: '1000', initial: '30', final: '20', rate: '10', legacy: '180', rows,
+    });
+    const empty = { hidden: false };
+    const count = { textContent: '' };
+    const total = { textContent: '' };
+    const container = {
+        appendChild() { rows.push(fuelNormRow('')); },
+        querySelector() { return rows.length ? rows[0] : null; },
+        querySelectorAll() { return rows; },
+    };
+    controller.element = {
+        querySelector(selector) {
+            if (selector === '[data-waybill-form-target="refuelingRows"]') return container;
+            if (selector === '[data-waybill-form-target="refuelingEmpty"]') return empty;
+            if (selector === '[data-waybill-form-target="refuelingCount"]') return count;
+            if (selector === '[data-waybill-form-target="refueledTotal"]') return total;
+            if (selector === 'template[data-waybill-form-target="refuelingTemplate"]') return { content: { cloneNode() { return {}; } } };
+            return null;
+        },
+        querySelectorAll() { return []; },
+    };
+
+    controller.refreshFuelNorm();
+    assert.equal(odometerValue.textContent, '≈ 2 900 км');
+
+    controller.add({ params: { kind: 'refueling' } });
+    assert.equal(odometerValue.textContent, '—');
+
+    rows[0].inputs.quantity.value = '10';
+    controller.refreshRefuelingSummary(refuelingEvent(rows[0]));
+    assert.equal(odometerValue.textContent, '≈ 1 200 км');
+
+    rows[0].inputs.quantity.value = '20';
+    controller.refreshRefuelingSummary(refuelingEvent(rows[0]));
+    assert.equal(odometerValue.textContent, '≈ 1 300 км');
+
+    rows[0].remove = () => rows.splice(rows.indexOf(rows[0]), 1);
+    controller.remove({ params: { kind: 'refueling' }, currentTarget: { closest: () => rows[0] } });
+    assert.equal(odometerValue.textContent, '≈ 2 900 км');
+});
+
+test('fuel norm odometer recalculates before invalid trips return early and follows target changes', () => {
+    const { controller, odometerValue, indicator } = fuelNormController({
+        start: '1000', initial: '30', final: '20', rate: '10', trips: [routeTrip('not-a-number')],
+    });
+
+    controller.recalculate();
+    assert.equal(odometerValue.textContent, '≈ 1 100 км');
+    assert.equal(controller.distanceTarget.textContent, '—');
+    assert.equal(indicator.classList.contains('wb-norm--ok'), false);
+
+    controller.fuelRemainingTarget.value = '10';
+    controller.endTarget.value = '1200';
+    controller.recalculate();
+    assert.equal(odometerValue.textContent, '≈ 1 200 км');
+    assert.equal(indicator.classList.contains('wb-norm--ok'), true);
+});
+
+test('connect fills the fuel norm odometer from the initial readings', () => {
+    const { controller, odometerValue } = fuelNormController({ start: '1000', initial: '30', final: '20', rate: '10' });
+
+    controller.connect();
+
+    assert.equal(odometerValue.textContent, '≈ 1 100 км');
+});
+
+test('fuel norm tooltips reuse the shared instance and update content through setContent', () => {
+    const { controller, indicator } = fuelNormController({
+        start: '208048', initial: '30', final: '20', rate: '10', rows: [fuelNormRow('180')],
+    });
+    const updates = [];
+    const requested = [];
+    const instance = { setContent(content) { updates.push(content); } };
+    const previousWindow = browserGlobals.window;
+    browserGlobals.window = {
+        bootstrap: {
+            Tooltip: {
+                getInstance(element) {
+                    requested.push(element);
+                    return element === indicator ? instance : null;
+                },
+            },
+        },
+    };
+    try {
+        controller.refreshFuelNorm();
+        assert.ok(requested.includes(indicator));
+        assert.equal(updates.length, 1);
+        assert.ok(updates[0]['.tooltip-inner'].includes('По норме топлива: ≈ 209 948 км'));
+        assert.ok(indicator.getAttribute('aria-label').includes('По норме топлива: ≈ 209 948 км'));
+        assert.ok(indicator.getAttribute('data-bs-title').includes('≈ 209 948 км'));
+
+        controller.endTarget.value = '210000';
+        controller.refreshFuelNorm();
+        assert.equal(updates.length, 2);
+        assert.ok(updates[1]['.tooltip-inner'].includes('выше расчётного на 52 км'));
+        assert.ok(indicator.getAttribute('aria-label').includes('выше расчётного на 52 км'));
+    } finally {
+        browserGlobals.window = previousWindow;
+    }
 });
 
 test('difference badge has ok, bad and neutral presentation', () => {

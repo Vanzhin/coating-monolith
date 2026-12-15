@@ -3,6 +3,8 @@
     <h2 class="wb-sec-title">Заправки</h2>
     {% if not locked %}<button type="button" class="wb-add" data-action="click->waybill-form#add" data-waybill-form-kind-param="refueling" data-waybill-form-js-control hidden><i class="bi bi-plus-lg"></i> Добавить заправку</button>{% endif %}
 </div>
+    {% set normMissing = (input.consumptionRate ?? '') is same as('') %}
+    {% set normReason = normMissing ? 'Не указана норма расхода автомобиля.' : 'Расчёт будет выполнен после загрузки страницы.' %}
     <div class="wb-summary mb-2">
         <div class="wb-summary-item">
             <span class="wb-summary-k">Начальный остаток</span>
@@ -14,7 +16,13 @@
         </div>
         <div class="wb-summary-item">
             <label class="wb-summary-k" for="fuelRemaining">Конечный остаток, л</label>
-            <input id="fuelRemaining" name="fuelRemaining" value="{{ input.fuelRemaining }}" class="wb-summary-input" type="number" min="0" step="any" required>
+            <input id="fuelRemaining" name="fuelRemaining" value="{{ input.fuelRemaining }}" class="wb-summary-input" type="number" min="0" step="any" required data-waybill-form-target="fuelRemaining" data-action="input->waybill-form#recalculate change->waybill-form#recalculate">
+        </div>
+    </div>
+    <div class="wb-summary wb-summary--norm mb-2">
+        <div class="wb-summary-item">
+            <span class="wb-summary-k">Расчётный одометр по норме</span>
+            <span class="wb-summary-v wb-norm-value" data-waybill-form-target="fuelNormValue" tabindex="0" role="img" aria-label="Расчётный одометр по норме: —. {{ normReason }}" title="Расчётный одометр по норме: —. {{ normReason }}" data-bs-toggle="tooltip" data-bs-trigger="hover focus">—</span>
         </div>
     </div>
     <div class="wb-hint mb-2">Конечный остаток обязателен. Если бак пуст — укажите 0.</div>

@@ -10,6 +10,7 @@ const timelineMonths = ['янв', 'фев', 'мар', 'апр', 'мая', 'ию�
 const journalMonths = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
 const timelineMaxDots = 3;
 const timelineMinAbsenceWidth = 3;
+const maxSafeOdometer = BigInt(Number.MAX_SAFE_INTEGER);
 
 function calendarDate(value) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(value || '')) return null;
@@ -28,8 +29,8 @@ function addCalendarDays(value, delta) {
 }
 
 export default class WaybillFormController extends Controller {
-    static targets = ['end', 'startOdometer', 'distance', 'calculated', 'difference', 'differenceText', 'targetRange', 'remaining', 'autopickRemaining', 'remainingLabel', 'autopickState', 'autopickBar', 'autopickBarFill', 'timelineTrack', 'timelineTemplate', 'timelineAbsenceTemplate', 'timelineAbsences', 'timelineDayInfo', 'timelineFrom', 'timelineTo', 'timelineTripCount'];
-    static values = { start: String, initialLocation: Object, predecessorDate: String };
+    static targets = ['end', 'startOdometer', 'distance', 'calculated', 'difference', 'differenceText', 'targetRange', 'remaining', 'autopickRemaining', 'remainingLabel', 'autopickState', 'autopickBar', 'autopickBarFill', 'timelineTrack', 'timelineTemplate', 'timelineAbsenceTemplate', 'timelineAbsences', 'timelineDayInfo', 'timelineFrom', 'timelineTo', 'timelineTripCount', 'fuelRemaining', 'fuelNormValue', 'odometerNormValue', 'odometerNormIndicator'];
+    static values = { start: String, initialLocation: Object, predecessorDate: String, consumptionRate: String, normStart: String, initialFuel: String, legacyRefuelingTotal: String };
 
     connect() {
         this.tripStates = new WeakMap();
@@ -368,6 +369,7 @@ export default class WaybillFormController extends Controller {
         for (const row of this.refuelingRows()) this.updateRefuelingSummary(row);
         this.refreshCollectionState('refueling');
         this.refreshRefueledTotal();
+        this.refreshFuelNorm();
     }
 
     refreshCollectionState(kind) {
@@ -393,6 +395,7 @@ export default class WaybillFormController extends Controller {
         if (!row) return;
         this.updateRefuelingSummary(row);
         this.refreshRefueledTotal();
+        this.refreshFuelNorm();
     }
 
     updateRefuelingSummary(row) {
@@ -436,23 +439,167 @@ export default class WaybillFormController extends Controller {
         const parts = [];
         let scale = 0;
         for (const raw of values) {
-            const value = raw.replace(',', '.');
-            if (!/^\d+(?:\.\d+)?$/.test(value)) return null;
-            const [whole, fraction = ''] = value.split('.');
-            parts.push({ whole, fraction });
-            scale = Math.max(scale, fraction.length);
+            const value = WaybillFormController.parseDecimal(raw);
+            if (null === value) return null;
+            parts.push(value);
+            scale = Math.max(scale, value.scale);
         }
 
         let total = 0n;
         for (const part of parts) {
-            const units = BigInt(`${part.whole}${part.fraction}`);
-            total += units * BigInt(`1${'0'.repeat(scale - part.fraction.length)}`);
+            total += part.units * WaybillFormController.powerOfTen(scale - part.scale);
         }
-        const digits = total.toString().padStart(scale + 1, '0');
+
+        return WaybillFormController.formatDecimal({ units: total, scale });
+    }
+
+    refreshFuelNorm() {
+        const state = this.fuelNormState();
+        const fuelValue = this.controllerTarget('fuelNormValue');
+        if (fuelValue) {
+            fuelValue.textContent = state.valueText;
+            this.applyFuelNormState(fuelValue, state.tone, `Расчётный одометр по норме: ${state.valueText}. ${state.detail}`);
+        }
+        const odometerValue = this.controllerTarget('odometerNormValue');
+        if (odometerValue) odometerValue.textContent = state.valueText;
+        const indicator = this.controllerTarget('odometerNormIndicator');
+        if (indicator) this.applyFuelNormState(indicator, state.tone, `По норме топлива: ${state.valueText}. ${state.detail}`);
+    }
+
+    fuelNormState() {
+        const rateRaw = String(this.consumptionRateValue ?? '').trim();
+        if ('' === rateRaw) return this.unavailableFuelNorm('Не указана норма расхода автомобиля.');
+        const rate = WaybillFormController.parseDecimal(rateRaw);
+        if (null === rate) return this.unavailableFuelNorm('Некорректная норма расхода автомобиля.');
+        if (rate.units <= 0n) return this.unavailableFuelNorm('Норма расхода автомобиля должна быть положительной.');
+
+        const startRaw = String(this.hasNormStartValue ? this.normStartValue : this.startValue ?? '').trim();
+        if (!/^\d+$/.test(startRaw)) return this.unavailableFuelNorm('Некорректный начальный одометр.');
+        const start = BigInt(startRaw);
+
+        const initialRaw = String(this.initialFuelValue ?? '').trim();
+        if ('' === initialRaw) return this.unavailableFuelNorm('Укажите начальный остаток топлива.');
+        const initial = WaybillFormController.parseDecimal(initialRaw);
+        if (null === initial) return this.unavailableFuelNorm('Некорректный начальный остаток топлива.');
+
+        const refueledInput = this.fuelNormRefueled();
+        if (null !== refueledInput.reason) return this.unavailableFuelNorm(refueledInput.reason);
+        const refueled = WaybillFormController.parseDecimal(refueledInput.value);
+        if (null === refueled) return this.unavailableFuelNorm('Некорректное количество заправки.');
+
+        const remainingRaw = String(this.controllerTarget('fuelRemaining')?.value ?? '').trim();
+        if ('' === remainingRaw) return this.unavailableFuelNorm('Укажите конечный остаток топлива.');
+        const remaining = WaybillFormController.parseDecimal(remainingRaw);
+        if (null === remaining) return this.unavailableFuelNorm('Некорректный конечный остаток топлива.');
+
+        const scale = Math.max(initial.scale, refueled.scale, remaining.scale);
+        const consumedUnits = initial.units * WaybillFormController.powerOfTen(scale - initial.scale)
+            + refueled.units * WaybillFormController.powerOfTen(scale - refueled.scale)
+            - remaining.units * WaybillFormController.powerOfTen(scale - remaining.scale);
+        if (consumedUnits < 0n) return this.unavailableFuelNorm('Расход топлива получился отрицательным.');
+
+        const distance = WaybillFormController.roundHalfUp(
+            consumedUnits * WaybillFormController.powerOfTen(rate.scale) * 100n,
+            rate.units * WaybillFormController.powerOfTen(scale),
+        );
+        if (null === distance) return this.unavailableFuelNorm('Некорректный расчёт пробега по норме.');
+        const odometer = start + distance;
+        if (odometer > maxSafeOdometer) return this.unavailableFuelNorm('Расчёт вышел за допустимый диапазон.');
+
+        const valueText = `≈ ${this.formatKilometers(odometer)}`;
+        const comparison = this.fuelNormComparison(odometer);
+        const consumption = WaybillFormController.formatDecimal({ units: consumedUnits, scale });
+        const detail = `Расход ${consumption} л: ${WaybillFormController.formatDecimal(initial)} + ${WaybillFormController.formatDecimal(refueled)} − ${WaybillFormController.formatDecimal(remaining)}; норма ${WaybillFormController.formatDecimal(rate)} л/100 км. ${comparison.text}`;
+
+        return { valueText, tone: comparison.tone, detail };
+    }
+
+    unavailableFuelNorm(reason) {
+        return { valueText: '—', tone: 'neutral', detail: reason };
+    }
+
+    fuelNormRefueled() {
+        const rows = this.refuelingRows();
+        if (rows.length === 0) {
+            const legacy = String(this.legacyRefuelingTotalValue ?? '').trim();
+            return { value: '' === legacy ? '0' : legacy, reason: null };
+        }
+        const quantities = rows.map((row) => String(this.input(row, 'quantity')?.value ?? '').trim());
+        if (quantities.some((quantity) => '' === quantity)) {
+            return { value: null, reason: 'Заполните количество во всех заправках.' };
+        }
+        if (quantities.some((quantity) => {
+            const parsed = WaybillFormController.parseDecimal(quantity);
+            return null === parsed || parsed.units <= 0n;
+        })) {
+            return { value: null, reason: 'Количество заправки должно быть положительным числом.' };
+        }
+
+        return { value: this.decimalTotal(quantities), reason: null };
+    }
+
+    fuelNormComparison(odometer) {
+        const endRaw = String(this.controllerTarget('end')?.value ?? '').trim();
+        if ('' === endRaw) return { tone: 'neutral', text: 'Конечный одометр не задан.' };
+        if (!/^\d+$/.test(endRaw)) return { tone: 'neutral', text: 'Конечный одометр указан некорректно.' };
+        const difference = BigInt(endRaw) - odometer;
+        if (difference > 0n) return { tone: 'over', text: `Введённый конечный одометр выше расчётного на ${this.formatKilometers(difference)}.` };
+        if (difference === 0n) return { tone: 'ok', text: 'Введённый конечный одометр совпадает с расчётным.' };
+
+        return { tone: 'ok', text: `Введённый конечный одометр ниже расчётного на ${this.formatKilometers(-difference)}.` };
+    }
+
+    applyFuelNormState(element, tone, text) {
+        element.classList?.remove('wb-norm--ok', 'wb-norm--over');
+        if ('ok' === tone) element.classList?.add('wb-norm--ok');
+        if ('over' === tone) element.classList?.add('wb-norm--over');
+        element.setAttribute?.('aria-label', text);
+        element.setAttribute?.('data-bs-title', text);
+        element.setAttribute?.('data-bs-original-title', text);
+        const tooltip = globalThis.window?.bootstrap?.Tooltip?.getInstance?.(element);
+        if (tooltip && typeof tooltip.setContent === 'function') {
+            tooltip.setContent({ '.tooltip-inner': text });
+        } else {
+            element.setAttribute?.('title', text);
+        }
+    }
+
+    static parseDecimal(value) {
+        const normalized = String(value ?? '').trim().replace(',', '.');
+        if (normalized.length > 100) return null;
+        const match = /^(\d+(?:\.\d*)?|\.\d+)(?:[eE]([+-]?\d+))?$/.exec(normalized);
+        if (!match) return null;
+        const exponent = Number(match[2] ?? '0');
+        if (!Number.isSafeInteger(exponent) || Math.abs(exponent) > 100) return null;
+        const [whole, fraction = ''] = match[1].split('.');
+        let digits = `${whole || '0'}${fraction}`;
+        let scale = fraction.length - exponent;
+        if (scale < 0) {
+            digits += '0'.repeat(-scale);
+            scale = 0;
+        }
+
+        return { units: BigInt(digits), scale };
+    }
+
+    static roundHalfUp(numerator, denominator) {
+        if (numerator < 0n || denominator <= 0n) return null;
+        const quotient = numerator / denominator;
+
+        return numerator % denominator * 2n >= denominator ? quotient + 1n : quotient;
+    }
+
+    static powerOfTen(scale) {
+        return BigInt(`1${'0'.repeat(scale)}`);
+    }
+
+    static formatDecimal({ units, scale }) {
+        const negative = units < 0n;
+        const digits = (negative ? -units : units).toString().padStart(scale + 1, '0');
         const whole = scale ? digits.slice(0, -scale) : digits;
         const fraction = scale ? digits.slice(-scale).replace(/0+$/, '') : '';
 
-        return fraction ? `${whole},${fraction}` : whole;
+        return `${negative ? '−' : ''}${whole}${fraction ? `,${fraction}` : ''}`;
     }
 
     refreshTripSummary(event) {
@@ -547,6 +694,7 @@ export default class WaybillFormController extends Controller {
     }
 
     recalculate() {
+        this.refreshFuelNorm();
         const start = BigInt(this.startValue);
         this.startOdometerTarget.textContent = this.formatKilometers(start);
         this.syncTargetRange();
@@ -1094,6 +1242,13 @@ export default class WaybillFormController extends Controller {
 
     formatKilometers(value) {
         return `${value.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} км`;
+    }
+
+    controllerTarget(name) {
+        const capitalized = name.charAt(0).toUpperCase() + name.slice(1);
+        if (this[`has${capitalized}Target`] === false) return null;
+
+        return this[`${name}Target`] ?? this.element?.querySelector?.(`[data-waybill-form-target~="${name}"]`) ?? null;
     }
 
     rows(kind) {

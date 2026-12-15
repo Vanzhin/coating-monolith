@@ -60,6 +60,38 @@ final class WaybillFormMapperTest extends TestCase
         self::assertFalse($unknown['numberSequenceExhausted']);
     }
 
+    public function test_create_input_passes_the_vehicle_consumption_rate_without_inventing_zero(): void
+    {
+        $location = new Location('Россия', 'База');
+        $withRate = new VehicleDTO(
+            id: (string) Uuid::v7(), model: 'Модель', registrationNumber: 'A123BC77', fuelTypes: ['АИ-95'],
+            consumptionRate: 9.5, odometer: 42150, fuelRemaining: '30', initialLocation: $location,
+        );
+        $withoutRate = new VehicleDTO(
+            id: (string) Uuid::v7(), model: 'Модель', registrationNumber: 'A123BC77', fuelTypes: ['АИ-95'],
+            consumptionRate: null, odometer: 42150, fuelRemaining: '30', initialLocation: $location,
+        );
+        $mapper = new WaybillFormMapper(new LocationFormMapper());
+
+        self::assertSame('9.5', $mapper->createInput($withRate)['consumptionRate']);
+        self::assertSame('', $mapper->createInput($withoutRate)['consumptionRate']);
+    }
+
+    public function test_edit_input_passes_the_current_vehicle_consumption_rate(): void
+    {
+        $waybill = $this->draft();
+        $mapper = new WaybillFormMapper(new LocationFormMapper());
+
+        self::assertSame('', $mapper->input($waybill, 1)['consumptionRate']);
+
+        $waybill->vehicle()->setConsumptionRate(new PositiveNumber(11.25));
+        $input = $mapper->input($waybill, 1);
+
+        self::assertSame('11.25', $input['consumptionRate']);
+        self::assertSame('100', $input['initialOdometer']);
+        self::assertSame('30.00000000000000000001', $input['initialFuel']);
+    }
+
     public function test_create_input_starts_from_the_last_confirmed_vehicle_location(): void
     {
         $vehicle = new VehicleDTO(

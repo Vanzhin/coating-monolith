@@ -25,7 +25,7 @@
     <div class="wb-sheet-screen" data-controller="route-destination-modal sheet-tabs location-edit{% if not locked %} destination-selection{% endif %}" data-action="shown.bs.tab->sheet-tabs#remember waybill:destinations-updated->destination-selection#refresh" data-destination-current-signature="{{ currentDestinationSnapshotSignature }}"{% if canEditRoutes and not locked %} data-destinations-url="{{ path('app_cabinet_waybills_profile_destination_list') }}"{% endif %} data-route-location-ids="{{ routeIndexByLocationId|keys|join(',')|e('html_attr') }}" data-location-permissions="{{ locationPermissions|default({})|json_encode|e('html_attr') }}">
         {# Вся шапка и раскладка — внутри формы: номер и период редактируются инлайн,
            как в прототипе, но остаются полями этой же формы. #}
-        <form id="waybill-form" method="post" {% if not creating %}action="{{ path('app_cabinet_waybill_sheet_edit', {id: waybill.getId()}) }}"{% endif %} class="wb-sheet-form" novalidate data-controller="waybill-form" data-action="input->waybill-form#refreshDateBounds change->waybill-form#refreshDateBounds waybill:absences-changed->waybill-form#renderTimeline" data-waybill-form-start-value="{{ input.initialOdometer }}" data-waybill-form-initial-location-value="{{ input.initialLocation|merge({locationProof: locationProofs[input.initialLocation.id|default('')]|default('')})|json_encode|e('html_attr') }}" data-waybill-form-predecessor-date-value="{{ input.predecessorDate }}">
+        <form id="waybill-form" method="post" {% if not creating %}action="{{ path('app_cabinet_waybill_sheet_edit', {id: waybill.getId()}) }}"{% endif %} class="wb-sheet-form" novalidate data-controller="waybill-form" data-action="input->waybill-form#refreshDateBounds change->waybill-form#refreshDateBounds waybill:absences-changed->waybill-form#renderTimeline" data-waybill-form-start-value="{{ input.initialOdometer }}" data-waybill-form-norm-start-value="{{ creating ? input.currentVehicleOdometer : input.initialOdometer }}" data-waybill-form-initial-fuel-value="{{ creating ? input.currentVehicleFuel : input.initialFuel }}" data-waybill-form-consumption-rate-value="{{ input.consumptionRate ?? '' }}" data-waybill-form-legacy-refueling-total-value="{{ input.legacyRefuelingTotal ?? '' }}" data-waybill-form-initial-location-value="{{ input.initialLocation|merge({locationProof: locationProofs[input.initialLocation.id|default('')]|default('')})|json_encode|e('html_attr') }}" data-waybill-form-predecessor-date-value="{{ input.predecessorDate }}">
         <fieldset class="wb-form-fields" {% if locked %}disabled{% endif %}>
             <input type="hidden" name="_token" value="{{ csrf_token(tokenId) }}">
             {% if creating %}
@@ -194,7 +194,7 @@
                     <input type="hidden" name="absencesSubmitted" value="1">
                 </div>
 
-                <aside class="wb-right" aria-label="Сверка пробега, автоподбор и автомобиль">
+                <aside class="wb-right" aria-label="Сводка, автоподбор и автомобиль">
                     <fieldset class="wb-form-fields" {% if locked %}disabled{% endif %}>
                     {% include 'cabinet/waybill/sheet/_odometer_fields.html.twig' %}
                     <div class="wb-card wb-aside wb-autopick">
