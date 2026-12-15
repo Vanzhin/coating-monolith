@@ -6,6 +6,7 @@ const vm = require('node:vm');
 
 const source = fs.readFileSync(path.resolve(__dirname, '../../../../../assets/controllers/location_fields_controller.js'), 'utf8')
     .replace("import { Controller } from '@hotwired/stimulus';", 'class Controller {}')
+    .replace("import { updateLocationCard } from '../location_card.js';", 'function updateLocationCard() {}')
     .replace('export default class extends Controller', 'class LocationFieldsController extends Controller');
 const LocationFieldsController = vm.runInNewContext(`${source}\nLocationFieldsController;`, { Event });
 const fields = ['country', 'city', 'cityType', 'street', 'house', 'enterprise'];
@@ -160,6 +161,48 @@ test('manual address editing clears the stale catalog selection', () => {
     controller.locationIdTarget.value = 'reselected-id';
     controller.refresh({ type: 'change', target: controller.cityTypeTarget });
     assert.equal(controller.locationIdTarget.value, '');
+});
+
+test('typing into search preserves the query while the previous selection is cleared', () => {
+    const controller = locationFields({ country: 'Россия', city: 'Старая' });
+    controller.searchInputTarget.value = 'Новая';
+    controller.refresh({ type: 'change', target: controller.locationIdTarget });
+    controller.refresh({ type: 'input', target: controller.searchInputTarget });
+    assert.equal(controller.searchInputTarget.value, 'Новая');
+});
+
+test('typeahead clearing the hidden id unlinks and clears the old card', () => {
+    const controller = locationFields({ locationId: 'old', country: 'Россия', city: 'Старая' });
+    controller.linkedTarget = input('1');
+    controller.hasLinkedTarget = true;
+    let cleared = 0;
+    controller.clearCard = () => { cleared++; };
+    controller.locationIdTarget.value = '';
+    controller.refresh({ type: 'change', target: controller.locationIdTarget });
+    assert.equal(controller.linkedTarget.value, '0');
+    assert.equal(cleared, 1);
+});
+
+test('выбор точки сохраняет её подпись, а ручное изменение удаляет её', () => {
+    const controller = locationFields();
+    const proof = input();
+    const seen = input();
+    const row = {
+        dataset: {},
+        querySelector(selector) {
+            if (selector === 'input[name$="[locationProof]"]') return proof;
+            if (selector === 'input[name$="[seenAddress]"]') return seen;
+            return null;
+        },
+        closest: () => null,
+    };
+    controller.element = { closest: () => row };
+    controller.addCreated({ id: 'selected-id', country: 'Россия', city: 'Москва', approvalProof: 'signed-point' });
+    assert.equal(proof.value, 'signed-point');
+
+    controller.cityTarget.value = 'Другой город';
+    controller.refresh({ type: 'input', target: controller.cityTarget });
+    assert.equal(proof.value, '');
 });
 
 test('manual address without catalog id is visible in the search field', () => {

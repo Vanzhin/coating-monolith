@@ -1,17 +1,39 @@
 import { Controller } from '@hotwired/stimulus';
+import { updateLocationCard } from '../location_card.js';
 
 const locationFields = ['locationId', 'country', 'city', 'cityType', 'street', 'house', 'enterprise'];
 const settlementAbbreviations = { city: 'г.', village: 'д.', selo: 'с.', settlement: 'п.', khutor: 'х.', urban_settlement: 'пгт' };
 const tripAnimationDuration = 200;
 const earliestCalendarDate = '0001-01-01';
 const latestCalendarDate = '9999-12-31';
+const timelineMonths = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
+const journalMonths = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+const timelineMaxDots = 3;
+const timelineMinAbsenceWidth = 3;
 
-export default class extends Controller {
-    static targets = ['end', 'startOdometer', 'distance', 'calculated', 'difference', 'differenceText'];
+function calendarDate(value) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value || '')) return null;
+    const [year, month, day] = value.split('-').map(Number);
+    const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+    const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+    return year >= 1 && month >= 1 && month <= 12 && day >= 1 && day <= days[month - 1] ? value : null;
+}
+
+function addCalendarDays(value, delta) {
+    const [year, month, day] = value.split('-').map(Number);
+    const shifted = new Date(Date.UTC(year, month - 1, day + delta));
+
+    return `${shifted.getUTCFullYear()}-${String(shifted.getUTCMonth() + 1).padStart(2, '0')}-${String(shifted.getUTCDate()).padStart(2, '0')}`;
+}
+
+export default class WaybillFormController extends Controller {
+    static targets = ['end', 'startOdometer', 'distance', 'calculated', 'difference', 'differenceText', 'targetRange', 'remaining', 'autopickRemaining', 'remainingLabel', 'autopickState', 'autopickBar', 'autopickBarFill', 'timelineTrack', 'timelineTemplate', 'timelineAbsenceTemplate', 'timelineAbsences', 'timelineDayInfo', 'timelineFrom', 'timelineTo', 'timelineTripCount'];
     static values = { start: String, initialLocation: Object, predecessorDate: String };
 
     connect() {
         this.tripStates = new WeakMap();
+        this.showJsControls();
         this.tripDetails().forEach((details) => this.prepareTrip(details));
         this.refreshTrips();
         this.refreshRefuelings();
@@ -42,9 +64,13 @@ export default class extends Controller {
         if (added) this.prepareTrip(added.querySelector('details'));
 
         this.renumber(kind);
+        this.showJsControls();
         if (kind === 'trip') this.refreshTrips();
         if (kind === 'refueling') this.refreshRefuelings();
-        if (kind === 'absence') this.refreshCollectionState('absence');
+        if (kind === 'absence') {
+            this.refreshCollectionState('absence');
+            this.element?.dispatchEvent?.(new Event('waybill:absences-changed', { bubbles: true }));
+        }
         if (added) return this.revealTrip(added);
     }
 
@@ -59,7 +85,10 @@ export default class extends Controller {
         this.renumber(kind);
         if (kind === 'trip') this.refreshTrips();
         if (kind === 'refueling') this.refreshRefuelings();
-        if (kind === 'absence') this.refreshCollectionState('absence');
+        if (kind === 'absence') {
+            this.refreshCollectionState('absence');
+            this.element?.dispatchEvent?.(new Event('waybill:absences-changed', { bubbles: true }));
+        }
     }
 
     insert(event) {
@@ -73,6 +102,7 @@ export default class extends Controller {
         this.prepareTrip(inserted.querySelector('details'));
         this.input(inserted, 'date').value = this.input(row, 'date').value;
         this.renumber('trip');
+        this.showJsControls();
         this.refreshTrips();
 
         return this.revealTrip(inserted);
@@ -92,6 +122,10 @@ export default class extends Controller {
 
             return true;
         });
+    }
+
+    showJsControls() {
+        this.element?.querySelectorAll?.('[data-waybill-form-js-control]').forEach((control) => { control.hidden = false; });
     }
 
     toggleTrip(event) {
@@ -213,12 +247,14 @@ export default class extends Controller {
     refreshTrips(recalculate = true) {
         let departure = { ...this.initialLocationValue, locationId: this.initialLocationValue.id || '', enterprise: this.initialLocationValue.enterprise || '' };
         this.departures = new Map();
+        this.refreshTripDayGroups();
         const rows = this.tripRows();
         for (const [index, row] of rows.entries()) {
             this.departures.set(row, departure);
             row.querySelectorAll('[data-role="departure"]').forEach((label) => {
                 label.textContent = this.locationText(departure);
             });
+            updateLocationCard(row.querySelector('[data-location-card="departure"]'), departure, row.closest?.('.wb-sheet-screen'));
             const insertion = row.querySelector('[data-role="trip-insertion"]');
             if (insertion) insertion.hidden = index === rows.length - 1;
             departure = this.destination(row);
@@ -227,12 +263,21 @@ export default class extends Controller {
         this.refreshTripCollectionState();
         this.refreshTripDateBounds();
         if (recalculate) this.recalculate();
+        this.renderTimeline();
+        this.element?.dispatchEvent?.(new Event('waybill:trips-changed', { bubbles: true }));
     }
 
     refreshDateBounds(event) {
-        const periodChanged = ['from', 'to'].includes(event.target.name);
-        const tripDateChanged = event.target.matches('[name$="[date]"]') && event.target.closest('[data-waybill-form-target~="tripRow"]');
+        const target = event?.target;
+        if (!target?.matches) return;
+        const periodChanged = ['from', 'to'].includes(target.name);
+        const tripDateChanged = target.matches('[name$="[date]"]') && target.closest('[data-waybill-form-target~="tripRow"]');
+        const absenceChanged = target.matches('[name$="[from]"], [name$="[to]"]') && target.closest('[data-waybill-form-target~="absenceRow"]');
+        if (!periodChanged && !tripDateChanged && !absenceChanged) return;
+        if (tripDateChanged) this.refreshTripDayGroups();
         if (periodChanged || tripDateChanged) this.refreshTripDateBounds();
+        // Отсутствия влияют только на фон шкалы; границы дат поездок и значения формы не меняются.
+        this.renderTimeline();
     }
 
     refreshTripDateBounds() {
@@ -311,7 +356,7 @@ export default class extends Controller {
     }
 
     validCalendarDate(value) {
-        return /^\d{4}-\d{2}-\d{2}$/.test(value || '') ? value : null;
+        return calendarDate(value);
     }
 
     refreshTripLocations() {
@@ -330,13 +375,17 @@ export default class extends Controller {
         const rows = this.rows(kind);
         const empty = this.element.querySelector(`[data-waybill-form-target="${kind}Empty"]`);
         if (rows && empty) empty.hidden = Boolean(rows.querySelector(`[data-waybill-form-target~="${kind}Row"]`));
+        const count = this.element.querySelector(`[data-waybill-form-target="${kind}Count"]`);
+        if (count) count.textContent = String(rows?.querySelectorAll?.(`[data-waybill-form-target~="${kind}Row"]`).length ?? 0);
     }
 
     refreshTripCollectionState() {
         this.refreshCollectionState('trip');
         if (!this.element) return;
-        const count = this.element.querySelector('[data-waybill-form-target="tripCount"]');
-        if (count) count.textContent = String(this.tripRows().length);
+        const count = this.tripRows().length;
+        const tabCount = this.element.querySelector('[data-waybill-form-target="tripCount"]');
+        if (tabCount) tabCount.textContent = String(count);
+        if (this.hasTimelineTripCountTarget) this.timelineTripCountTarget.textContent = String(count);
     }
 
     refreshRefuelingSummary(event) {
@@ -425,6 +474,8 @@ export default class extends Controller {
         date.textContent = dateValue ? dateValue.split('-').reverse().join('.') : '';
         distance.textContent = distanceValue ? `${distanceValue} км` : '';
         location.textContent = hasContent ? destinationText : 'Новая поездка';
+        const cardLocation = row.querySelector('[data-location-card="destination"] [data-role="destination"]');
+        if (cardLocation) cardLocation.textContent = location.textContent;
     }
 
     copyReturnTrip(source, added) {
@@ -434,6 +485,16 @@ export default class extends Controller {
         for (const field of locationFields) {
             this.input(added, field).value = destination[field] || '';
         }
+        const linked = this.input(added, 'linked');
+        if (linked) linked.value = destination.locationId ? '1' : '0';
+        const proof = this.input(added, 'locationProof');
+        if (proof) proof.value = destination.locationProof || '';
+        const seen = this.input(added, 'seenAddress');
+        if (seen) seen.value = destination.locationId
+            ? ['country', 'city', 'cityType', 'street', 'house', 'enterprise'].map((field) => destination[field] ?? '').join('|')
+            : '';
+        added.dataset.tripLocationId = destination.locationId || '';
+        updateLocationCard(added.querySelector('[data-location-card="destination"]'), destination, added.closest?.('.wb-sheet-screen'));
         this.input(added, 'distance').value = this.input(source, 'distance').value;
         this.input(added, 'date').value = this.input(source, 'date').value;
 
@@ -462,6 +523,14 @@ export default class extends Controller {
         for (const field of locationFields) {
             destination[field] = this.input(row, field).value;
         }
+        const linked = this.input(row, 'linked');
+        if (linked && linked.value !== '1') destination.locationId = '';
+        destination.locationProof = this.input(row, 'locationProof')?.value ?? '';
+        const edit = row.querySelector('[data-location-card="destination"] [data-role="location-edit"]');
+        if (edit?.dataset.locationId === destination.locationId) {
+            destination.latitude = edit.dataset.locationLatitude;
+            destination.longitude = edit.dataset.locationLongitude;
+        }
 
         return destination;
     }
@@ -480,10 +549,13 @@ export default class extends Controller {
     recalculate() {
         const start = BigInt(this.startValue);
         this.startOdometerTarget.textContent = this.formatKilometers(start);
+        this.syncTargetRange();
         const distance = this.tripDistance();
+        this.refreshTripDayTotals();
         if (distance === null) {
             this.distanceTarget.textContent = '—';
             this.calculatedTarget.textContent = '—';
+            this.updateAutopick(null, null);
             this.updateDifferenceBadge('Расхождение: —');
             return;
         }
@@ -491,7 +563,7 @@ export default class extends Controller {
         const calculated = start + distance;
         this.distanceTarget.textContent = this.formatKilometers(distance);
         this.calculatedTarget.textContent = this.formatKilometers(calculated);
-        this.updateDifference(calculated);
+        this.updateDifference(calculated, distance);
     }
 
     tripDistance() {
@@ -507,34 +579,510 @@ export default class extends Controller {
         return distance;
     }
 
-    updateDifference(calculated) {
+    syncTargetRange() {
+        if (!this.hasTargetRangeTarget) return;
         const target = this.endTarget.value.trim();
         if (!/^[0-9]+$/.test(target)) {
+            this.targetRangeTarget.textContent = '—';
+            return;
+        }
+        const range = BigInt(target) - BigInt(this.startValue);
+        this.targetRangeTarget.textContent = range > 0n ? this.formatKilometers(range) : '—';
+    }
+
+    updateDifference(calculated, distance) {
+        const target = this.endTarget.value.trim();
+        if (!/^[0-9]+$/.test(target)) {
+            this.updateAutopick(distance, null);
             this.updateDifferenceBadge('Расхождение: —');
             return;
         }
 
-        const difference = BigInt(target) - calculated;
+        const range = BigInt(target) - BigInt(this.startValue);
+        const difference = range - distance;
+        this.updateAutopick(distance, range);
         const sign = difference > 0n ? '+' : '';
         const tone = difference === 0n ? 'ok' : 'bad';
         this.updateDifferenceBadge(`Расхождение: ${sign}${this.formatKilometers(difference)}`, tone);
     }
 
+    /** @param {bigint|null} distance @param {bigint|null} range */
+    updateAutopick(distance, range) {
+        const progress = WaybillFormController.autopickProgress(distance, range);
+        const valid = null !== progress;
+        const remainder = valid ? (progress.difference >= 0n ? this.formatKilometers(progress.difference) : `+${this.formatKilometers(-progress.difference)}`) : '—';
+        let state = 'Осталось распределить';
+        if (null === distance) state = 'Проверьте расстояния поездок';
+        else if (null === range) state = 'Укажите конечную цель';
+        else if (range <= 0n) state = 'Проверьте диапазон пробега';
+        else if (valid && progress.difference < 0n) state = 'Превышение пробега';
+        if (this.hasRemainingTarget) this.remainingTarget.textContent = remainder;
+        if (this.hasAutopickRemainingTarget) this.autopickRemainingTarget.textContent = remainder;
+        if (this.hasRemainingLabelTarget) this.remainingLabelTarget.textContent = valid && progress.difference < 0n ? 'Превышение' : 'Осталось';
+        if (this.hasAutopickStateTarget) this.autopickStateTarget.textContent = state;
+        if (this.hasAutopickBarFillTarget) this.autopickBarFillTarget.style.width = valid ? `${progress.percent}%` : '0%';
+        if (this.hasAutopickBarTarget) {
+            this.autopickBarTarget.setAttribute('aria-label', valid
+                ? `Поездки: ${this.formatKilometers(distance)} из ${this.formatKilometers(range)}. ${progress.difference < 0n ? 'Превышение' : 'Осталось'} ${this.formatKilometers(progress.difference < 0n ? -progress.difference : progress.difference)}`
+                : state);
+        }
+    }
+
+    /** @param {bigint|null} distance @param {bigint|null} range */
+    static autopickProgress(distance, range) {
+        if (null === distance || null === range || range <= 0n) {
+            return null;
+        }
+        const percent = distance * 100n / range;
+
+        return { percent: percent > 100n ? 100n : percent, difference: range - distance };
+    }
+
     updateDifferenceBadge(text, tone = 'neutral') {
+        // difference/differenceText — опциональные цели: в актуальной разметке их нет,
+        // поэтому доступ только через has…Target, иначе connect() упадёт на getter Stimulus.
+        if (!this.hasDifferenceTarget && !this.hasDifferenceTextTarget) {
+            return;
+        }
         const icons = {
             neutral: 'bi bi-dash-circle',
             ok: 'bi bi-check-circle-fill',
             bad: 'bi bi-exclamation-circle-fill',
         };
-        if (this.differenceTextTarget) {
+        if (this.hasDifferenceTextTarget) {
             this.differenceTextTarget.textContent = text;
-        } else {
+        } else if (this.hasDifferenceTarget) {
             this.differenceTarget.textContent = text;
         }
-        this.differenceTarget.classList?.remove('wb-diff--neutral', 'wb-diff--ok', 'wb-diff--bad');
-        this.differenceTarget.classList?.add(`wb-diff--${tone}`);
-        const icon = this.differenceTarget.querySelector?.('[data-role="difference-icon"]');
-        if (icon) icon.className = icons[tone];
+        if (this.hasDifferenceTarget) {
+            this.differenceTarget.classList?.remove('wb-diff--neutral', 'wb-diff--ok', 'wb-diff--bad');
+            this.differenceTarget.classList?.add(`wb-diff--${tone}`);
+            const icon = this.differenceTarget.querySelector?.('[data-role="difference-icon"]');
+            if (icon) icon.className = icons[tone];
+        }
+    }
+
+    refreshTripDayGroups() {
+        if (!this.element) return;
+        const container = this.rows('trip');
+        const template = this.template('tripDay');
+        if (!container || !template) return;
+        const expected = [];
+        let previousKey;
+        for (const row of this.tripRows()) {
+            const key = this.input(row, 'date').value;
+            if (0 === expected.length || key !== previousKey) expected.push({ key });
+            expected.push({ row });
+            previousKey = key;
+        }
+        const actual = Array.from(container.children);
+        const unchanged = actual.length === expected.length && expected.every((item, index) => item.row
+            ? actual[index] === item.row
+            : actual[index].classList.contains('wb-day-head') && actual[index].dataset.day === item.key);
+        if (!unchanged) {
+            container.querySelectorAll(':scope > .wb-day-head').forEach((header) => header.remove());
+            previousKey = null;
+            let first = true;
+            for (const row of this.tripRows()) {
+                const key = this.input(row, 'date').value;
+                if (first || key !== previousKey) {
+                    const header = template.content.firstElementChild.cloneNode(true);
+                    header.dataset.day = key;
+                    header.querySelector('.wb-day-date').textContent = this.journalDayLabel(key);
+                    container.insertBefore(header, row);
+                }
+                first = false;
+                previousKey = key;
+            }
+        }
+        this.refreshTripDayTotals();
+    }
+
+    refreshTripDayTotals() {
+        if (!this.element) return;
+        const container = this.rows('trip');
+        if (!container) return;
+        for (const header of container.querySelectorAll(':scope > .wb-day-head')) {
+            let total = 0n;
+            let count = 0;
+            let valid = true;
+            let row = header.nextElementSibling;
+            while (row?.matches('[data-waybill-form-target~="tripRow"]')) {
+                const value = this.input(row, 'distance').value;
+                if (!/^[0-9]+$/.test(value) || BigInt(value) === 0n) valid = false;
+                else total += BigInt(value);
+                count += 1;
+                row = row.nextElementSibling;
+            }
+            header.dataset.tripCount = String(count);
+            header.querySelector('.wb-day-sum').textContent = valid ? this.formatKilometers(total) : '—';
+        }
+    }
+
+    journalDayLabel(value) {
+        if ('' === value) return 'Без даты';
+        if (!calendarDate(value)) return `Некорректная дата: ${value || '—'}`;
+        const [, month, day] = value.split('-').map(Number);
+
+        return `${day} ${journalMonths[month - 1]}`;
+    }
+
+    /** Позиция даты на шкале всего периода: дробь 0..1 или null, если дата вне периода/невалидна. */
+    static timelineFraction(date, from, to) {
+        if (!calendarDate(date) || !calendarDate(from) || !calendarDate(to)) return null;
+        const fromTime = Date.parse(from);
+        const toTime = Date.parse(to);
+        const dateTime = Date.parse(date);
+        if (Number.isNaN(fromTime) || Number.isNaN(toTime) || Number.isNaN(dateTime)) return null;
+        if (dateTime < fromTime || dateTime > toTime) return null;
+        if (toTime === fromTime) return dateTime === fromTime ? 0 : null;
+
+        return (dateTime - fromTime) / (toTime - fromTime);
+    }
+
+    formatTimelineDate(value) {
+        if (!calendarDate(value)) return value || '—';
+        const [, month, day] = value.split('-').map(Number);
+
+        return `${day} ${timelineMonths[month - 1] ?? ''}`.trim();
+    }
+
+    renderTimeline() {
+        if (!this.hasTimelineTrackTarget || !this.hasTimelineTemplateTarget) return;
+        const from = this.element?.querySelector('[name="from"]')?.value ?? '';
+        const to = this.element?.querySelector('[name="to"]')?.value ?? '';
+        if (this.hasTimelineFromTarget) this.timelineFromTarget.textContent = this.formatTimelineDate(from);
+        if (this.hasTimelineToTarget) this.timelineToTarget.textContent = this.formatTimelineDate(to);
+
+        const days = new Map();
+        let outOfScale = 0;
+        for (const row of this.tripRows()) {
+            const date = this.validCalendarDate(this.input(row, 'date').value);
+            if (!date) { outOfScale += 1; continue; }
+            const fraction = WaybillFormController.timelineFraction(date, from, to);
+            if (null === fraction) { outOfScale += 1; continue; }
+            const automatic = this.input(row, 'origin').value === 'automatic';
+            const entry = days.get(date) ?? { fraction, auto: 0, manual: 0 };
+            if (automatic) entry.auto += 1; else entry.manual += 1;
+            days.set(date, entry);
+        }
+
+        const sorted = [...days.entries()].sort((left, right) => (left[0] < right[0] ? -1 : 1));
+        const absences = this.timelineAbsenceState(from, to, days);
+        const bands = this.timelineAbsenceBands(absences, days);
+        const conflictDays = new Set(bands.flatMap((entry) => entry.conflictDays));
+        const rendered = bands.map((entry) => this.buildTimelineAbsence(entry)).filter(Boolean);
+        const stacks = sorted.map(([date, entry]) => this.buildTimelineStack(date, entry, conflictDays.has(date)));
+        const focused = this.timelineFocusKey();
+        this.timelineTrackTarget.replaceChildren(...rendered, ...stacks);
+        this.updateTimelineDayInfo(sorted, outOfScale);
+        this.updateTimelineAbsences(absences);
+        this.restoreTimelineFocus(focused);
+    }
+
+    /** Включительные даты отсутствий из полей формы (в том числе несохранённый ввод). */
+    absenceRows() {
+        const rows = this.element?.querySelector('[data-waybill-form-target="absenceRows"]');
+
+        return rows ? Array.from(rows.querySelectorAll('[data-waybill-form-target~="absenceRow"]')) : [];
+    }
+
+    /**
+     * Периоды без поездок, спроецированные на шкалу листа.
+     * visible — то, что можно показать полосой; invalid/outside — данные, которые не представлены.
+     */
+    timelineAbsenceState(from, to, days) {
+        const state = {
+            period: Boolean(calendarDate(from) && calendarDate(to) && from <= to),
+            total: 0,
+            invalid: 0,
+            outside: 0,
+            visible: [],
+        };
+        for (const row of this.absenceRows()) {
+            state.total += 1;
+            const start = calendarDate(this.input(row, 'from')?.value);
+            const end = calendarDate(this.input(row, 'to')?.value);
+            if (!start || !end || start > end) {
+                state.invalid += 1;
+                continue;
+            }
+            if (!state.period) continue;
+            const span = WaybillFormController.timelineSpan(start, end, from, to);
+            if (!span) {
+                state.outside += 1;
+                continue;
+            }
+            state.visible.push({
+                ...span,
+                conflictDays: [...days.keys()].filter((date) => date >= span.first && date <= span.last).sort(),
+            });
+        }
+
+        return state;
+    }
+
+    /**
+     * Полосы фона: соседние и пересекающиеся интервалы объединяются, чтобы штриховка
+     * не становилась плотнее там, где пользователь задал два периода на одни дни.
+     */
+    timelineAbsenceBands(state, days) {
+        const sorted = [...state.visible].sort((left, right) => (left.first < right.first ? -1 : 1));
+        const bands = [];
+        for (const entry of sorted) {
+            const band = bands[bands.length - 1];
+            if (band && entry.first <= addCalendarDays(band.last, 1)) {
+                if (entry.last > band.last) band.last = entry.last;
+                band.left = Math.min(band.left, entry.left);
+                band.right = Math.max(band.right, entry.right);
+                band.clippedStart = band.clippedStart || entry.clippedStart;
+                band.clippedEnd = band.clippedEnd || entry.clippedEnd;
+                band.members.push(entry);
+                continue;
+            }
+            bands.push({
+                first: entry.first,
+                last: entry.last,
+                left: entry.left,
+                right: entry.right,
+                clippedStart: entry.clippedStart,
+                clippedEnd: entry.clippedEnd,
+                members: [entry],
+            });
+        }
+
+        return bands.map((band) => ({
+            ...band,
+            conflictDays: [...days.keys()].filter((date) => date >= band.first && date <= band.last).sort(),
+        }));
+    }
+
+    /** Точная календарная дата для подписи и скринридера. */
+    static formatCalendarDate(value) {
+        if (!calendarDate(value)) return value || '—';
+
+        return value.split('-').reverse().join('.');
+    }
+
+    static formatCalendarRange(from, to) {
+        return from === to
+            ? WaybillFormController.formatCalendarDate(from)
+            : `${WaybillFormController.formatCalendarDate(from)}–${WaybillFormController.formatCalendarDate(to)}`;
+    }
+
+    static timelineDays(from, to) {
+        if (!calendarDate(from) || !calendarDate(to) || from > to) return 0;
+
+        return Math.round((Date.parse(to) - Date.parse(from)) / 86400000) + 1;
+    }
+
+    /**
+     * Границы включительного интервала на шкале: от середины предыдущего дня
+     * до середины следующего, с обрезкой по краям листа. Дроби 0..1 или null.
+     */
+    static timelineSpan(start, end, from, to) {
+        if (!calendarDate(start) || !calendarDate(end) || !calendarDate(from) || !calendarDate(to)) return null;
+        if (start > end || from > to) return null;
+        const clippedStart = start < from;
+        const clippedEnd = end > to;
+        const first = clippedStart ? from : start;
+        const last = clippedEnd ? to : end;
+        if (first > to || last < from || first > last) return null;
+        const firstFraction = WaybillFormController.timelineFraction(first, from, to);
+        const lastFraction = WaybillFormController.timelineFraction(last, from, to);
+        if (null === firstFraction || null === lastFraction) return null;
+        if (from === to) {
+            return { start, end, first, last, left: 0, right: 1, clippedStart, clippedEnd };
+        }
+        const days = WaybillFormController.timelineDays(from, to);
+        const half = 0.5 / (days - 1);
+
+        return {
+            start,
+            end,
+            first,
+            last,
+            left: Math.max(0, firstFraction - half),
+            right: Math.min(1, lastFraction + half),
+            clippedStart,
+            clippedEnd,
+        };
+    }
+
+    /** Очень короткий интервал остаётся заметным, но не выходит за шкалу и не «съедает» соседние дни. */
+    timelineBandGeometry(entry) {
+        const left = entry.left * 100;
+        const right = entry.right * 100;
+        const width = right - left;
+        const trackWidth = this.timelineTrackTarget?.getBoundingClientRect?.()?.width ?? 0;
+        const minimum = trackWidth > 0 ? Math.min(100, (timelineMinAbsenceWidth / trackWidth) * 100) : 0;
+        if (minimum <= 0 || width >= minimum) return { left, width };
+
+        return { left: Math.min(Math.max(0, (left + right) / 2 - minimum / 2), 100 - minimum), width: minimum };
+    }
+
+    timelineAbsenceLabel(entry) {
+        const members = entry.members ?? [entry];
+        const ranges = members.map((member) => WaybillFormController.formatCalendarRange(member.start, member.end));
+        const parts = [`${1 === members.length ? 'Период без поездок' : 'Периоды без поездок'}: ${ranges.join(', ')}`];
+        if (entry.clippedStart || entry.clippedEnd) {
+            parts.push(`в границах листа: ${WaybillFormController.formatCalendarRange(entry.first, entry.last)}`);
+        }
+        if (entry.conflictDays.length) {
+            parts.push(`пересечение с поездкой: ${entry.conflictDays.map((date) => WaybillFormController.formatCalendarDate(date)).join(', ')}`);
+        }
+
+        return parts.join(' · ');
+    }
+
+    buildTimelineAbsence(entry) {
+        const template = this.hasTimelineAbsenceTemplateTarget ? this.timelineAbsenceTemplateTarget : null;
+        const element = template?.content?.firstElementChild?.cloneNode(true) ?? this.element?.ownerDocument?.createElement?.('span');
+        if (!element) return null;
+        element.classList.add('wb-timeline-absence');
+        const geometry = this.timelineBandGeometry(entry);
+        element.style.left = `${geometry.left}%`;
+        element.style.width = `${geometry.width}%`;
+        element.dataset.from = entry.first;
+        element.dataset.to = entry.last;
+        element.tabIndex = 0;
+        element.setAttribute('role', 'img');
+        const label = this.timelineAbsenceLabel(entry);
+        element.setAttribute('aria-label', label);
+        element.title = label;
+        element.classList.toggle('wb-timeline-absence--clipped', entry.clippedStart || entry.clippedEnd);
+        element.classList.toggle('wb-timeline-absence--conflict', entry.conflictDays.length > 0);
+        element.addEventListener('click', (event) => this.selectTimelineDay(event));
+        element.addEventListener('focus', (event) => this.selectTimelineDay(event));
+
+        return element;
+    }
+
+    timelineFocusKey() {
+        const active = this.element?.ownerDocument?.activeElement;
+        if (!active || !this.timelineTrackTarget?.contains?.(active)) return null;
+        if (active.classList?.contains('wb-timeline-stack')) return `day:${active.dataset.day}`;
+        if (active.classList?.contains('wb-timeline-absence')) return `absence:${active.dataset.from}..${active.dataset.to}`;
+
+        return null;
+    }
+
+    restoreTimelineFocus(key) {
+        if (!key) return;
+        const separator = key.indexOf(':');
+        const kind = key.slice(0, separator);
+        const value = key.slice(separator + 1);
+        let element = null;
+        if ('day' === kind) {
+            element = this.timelineTrackTarget.querySelector(`.wb-timeline-stack[data-day="${value}"]`);
+        } else if ('absence' === kind) {
+            const [from, to] = value.split('..');
+            element = this.timelineTrackTarget.querySelector(`.wb-timeline-absence[data-from="${from}"][data-to="${to}"]`);
+        }
+        if (!element) return;
+        element.focus({ preventScroll: true });
+        this.selectTimelineDay({ currentTarget: element });
+    }
+
+    updateTimelineAbsences(state) {
+        if (!this.hasTimelineAbsencesTarget) return;
+        const parts = [];
+        const items = state.visible.map((entry) => {
+            const range = WaybillFormController.formatCalendarRange(entry.start, entry.end);
+            const clipped = entry.clippedStart || entry.clippedEnd
+                ? ` (в границах листа ${WaybillFormController.formatCalendarRange(entry.first, entry.last)})`
+                : '';
+            const conflict = entry.conflictDays.length ? ' — пересечение с поездкой' : '';
+
+            return `${range}${clipped}${conflict}`;
+        });
+        if (items.length) parts.push(`Без поездок: ${items.join(', ')}.`);
+        const notes = [];
+        if (state.invalid) {
+            notes.push(`${state.invalid} ${this.plural(state.invalid, 'период', 'периода', 'периодов')} с неполными или обратными датами`);
+        }
+        if (state.outside) {
+            notes.push(`${state.outside} ${this.plural(state.outside, 'период', 'периода', 'периодов')} вне границ листа`);
+        }
+        if (!state.period && state.total) {
+            this.timelineAbsencesTarget.textContent = 'Периоды без поездок не показаны: проверьте период путевого листа.';
+            return;
+        }
+        if (notes.length) parts.push(`Не показаны: ${notes.join(', ')}.`);
+        this.timelineAbsencesTarget.textContent = parts.join(' ');
+    }
+
+    buildTimelineStack(date, entry, conflict = false) {
+        const stack = document.createElement('div');
+        stack.className = 'wb-timeline-stack';
+        stack.style.left = `${entry.fraction * 100}%`;
+        if (0 === entry.fraction) stack.classList.add('wb-timeline-stack--first');
+        if (1 === entry.fraction) stack.classList.add('wb-timeline-stack--last');
+        if (conflict) stack.classList.add('wb-timeline-stack--conflict');
+        stack.dataset.day = date;
+        stack.tabIndex = 0;
+        stack.setAttribute('role', 'button');
+        const label = this.timelineDayLabel(date, entry, conflict);
+        stack.setAttribute('aria-label', label);
+        stack.title = label;
+        stack.addEventListener('click', (event) => this.selectTimelineDay(event));
+        stack.addEventListener('focus', (event) => this.selectTimelineDay(event));
+        stack.addEventListener('keydown', (event) => {
+            if ('Enter' === event.key || ' ' === event.key) {
+                event.preventDefault();
+                this.selectTimelineDay(event);
+            }
+        });
+
+        const kinds = [...Array(entry.auto).fill('auto'), ...Array(entry.manual).fill('manual')];
+        for (const kind of kinds.slice(0, timelineMaxDots)) {
+            const dot = this.timelineTemplateTarget.content.firstElementChild.cloneNode(true);
+            dot.classList.add(`wb-timeline-dot--${kind}`);
+            stack.appendChild(dot);
+        }
+        if (kinds.length > timelineMaxDots) {
+            const more = document.createElement('span');
+            more.className = 'wb-timeline-more';
+            more.textContent = `+${kinds.length - timelineMaxDots}`;
+            stack.appendChild(more);
+        }
+
+        return stack;
+    }
+
+    timelineDayLabel(date, entry, conflict = false) {
+        const counts = [];
+        if (entry.auto) counts.push(`автоматических: ${entry.auto}`);
+        if (entry.manual) counts.push(`ручных: ${entry.manual}`);
+        const conflictNote = conflict ? ' · день отмечен как без поездок' : '';
+
+        return `${this.formatTimelineDate(date)} · ${counts.join(', ')}${conflictNote}`;
+    }
+
+    selectTimelineDay(event) {
+        const target = event?.currentTarget ?? null;
+        const element = target?.closest?.('.wb-timeline-stack, .wb-timeline-absence') ?? target;
+        const label = element?.getAttribute?.('aria-label');
+        if (label && this.hasTimelineDayInfoTarget) {
+            this.timelineDayInfoTarget.textContent = label;
+        }
+    }
+
+    updateTimelineDayInfo(sorted, outOfScale) {
+        if (!this.hasTimelineDayInfoTarget) return;
+        const trips = sorted.reduce((sum, [, entry]) => sum + entry.auto + entry.manual, 0);
+        const parts = [`${trips} поездок · ${sorted.length} ${this.plural(sorted.length, 'день', 'дня', 'дней')}`];
+        if (outOfScale > 0) parts.push(`${outOfScale} вне шкалы`);
+        this.timelineDayInfoTarget.textContent = parts.join(' · ');
+    }
+
+    plural(count, one, few, many) {
+        const mod10 = count % 10;
+        const mod100 = count % 100;
+        if (mod10 === 1 && mod100 !== 11) return one;
+        if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return few;
+
+        return many;
     }
 
     formatKilometers(value) {

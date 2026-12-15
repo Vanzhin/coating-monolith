@@ -1,5 +1,5 @@
-{% extends '/cabinet/index.html.twig' %}
-{% block title %}{{ parent() }} | Путевые листы{% endblock %}
+{% extends '/cabinet/waybill/base.html.twig' %}
+{% block title %}{{ parent() }} | Мои листы{% endblock %}
 {% block content %}
     {% set filterQuery = {vehicleId: vehicleId, status: status, from: from, to: to} %}
     {% set hasFilters = vehicleId or status or from or to %}
@@ -13,13 +13,25 @@
         {% endif %}
     {% endset %}
 
-    <div class="p-2 p-md-3 wb-page">
-        <div class="d-flex align-items-center gap-2 mb-3 p-3 rounded-3 bg-body-tertiary">
-            <h1 class="fs-5 fw-bold mb-0">Путевые листы</h1>
-            <a href="{{ path('app_cabinet_waybill_sheet_new') }}" class="btn btn-primary ms-auto d-inline-flex align-items-center gap-2"><i class="bi bi-plus-lg"></i> Новый лист</a>
+    <div class="wb-list">
+        {# Заголовок экрана — по прототипу (sheetsPage): h1 + счётчик + строка контекста,
+           справа CTA. #}
+        <div class="wb-heading">
+            <div>
+                <div class="wb-headingline">
+                    <h1 class="wb-h1">Мои листы</h1>
+                    <span class="wb-tag">{{ total }}</span>
+                </div>
+                {% if selectedVehicle %}
+                    <p class="wb-minor"><i class="bi bi-car-front" aria-hidden="true"></i>{{ selectedVehicle.title }}</p>
+                {% endif %}
+            </div>
+            <a href="{{ path('app_cabinet_waybill_sheet_new') }}" class="wb-btn wb-btn--primary">
+                <i class="bi bi-plus-lg" aria-hidden="true"></i> Создать лист
+            </a>
         </div>
 
-        <div class="mb-3 p-3 rounded-3 bg-body-tertiary">
+        <div class="wb-filters-card">
         <form class="wb-filters" method="get" action="{{ path('app_cabinet_waybill_sheet_list') }}">
             <input type="hidden" name="status" value="{{ status }}">
             <div class="wb-field wb-filter-field">
@@ -64,45 +76,33 @@
         </form>
         </div>
 
-        <div>
         {% if items is empty %}
             <div class="wb-empty wb-empty--lg">
                 <i class="bi bi-file-earmark-plus wb-empty-ic" aria-hidden="true"></i>
                 <div class="wb-empty-title">{{ hasFilters ? 'Путевые листы не найдены' : 'Пока нет путевых листов' }}</div>
                 <div class="wb-empty-text">{{ hasFilters ? 'Измените условия или сбросьте фильтры.' : 'Создайте первый — укажите период, заправки и поездки' }}</div>
                 {% if hasFilters %}
-                    <a href="{{ path('app_cabinet_waybill_sheet_list') }}" class="wb-add mt-2">Сбросить фильтры</a>
+                    <a href="{{ path('app_cabinet_waybill_sheet_list') }}" class="wb-btn mt-3">Сбросить фильтры</a>
                 {% else %}
-                    <a href="{{ path('app_cabinet_waybill_sheet_new') }}" class="wb-add mt-2"><i class="bi bi-plus-lg"></i> Новый лист</a>
+                    <a href="{{ path('app_cabinet_waybill_sheet_new') }}" class="wb-btn wb-btn--primary mt-3"><i class="bi bi-plus-lg"></i> Создать лист</a>
                 {% endif %}
             </div>
         {% else %}
-            <div class="mb-3">
+            {# Строки списка — порт .sheet-card из прототипа: номер, период, короткая строка, статус. #}
+            <div class="wb-sheets-groups">
                 {% for item in items %}
-                    <a href="{{ path('app_cabinet_waybill_sheet_show', {id: item.getId()}) }}" class="wb-sheet">
-                        <span class="wb-sheet-tile"><i class="bi bi-file-earmark-spreadsheet"></i></span>
-                        <span class="wb-sheet-info">
-                            <span class="wb-sheet-name d-block">Путевой лист №{{ item.getNumber() }}</span>
-                            <span class="wb-sheet-meta d-flex align-items-center gap-2 flex-wrap">
-                                <span>{{ item.vehicleModel() }}</span>
-                                {% include 'cabinet/waybill/_plate.html.twig' with {number: item.vehicleRegistrationNumber().value()} only %}
-                            </span>
+                    <a href="{{ path('app_cabinet_waybill_sheet_show', {id: item.getId()}) }}" class="wb-sheet-card">
+                        <span class="wb-sheet-num">№ {{ item.getNumber() }}</span>
+                        <span class="wb-sheet-main">
+                            <b>{{ item.period().from().format('d.m.Y') }} — {{ item.period().to().format('d.m.Y') }}</b>
+                            <small>{{ item.trips()|length }} поездок · {{ item.tripDistance()|number_format(0, '.', ' ') }} км · {{ item.vehicleModel() }} · {{ item.vehicleRegistrationNumber().value()|upper }}</small>
                         </span>
-                        <span class="wb-sheet-stat">
-                            <span class="wb-sheet-k d-block">ПЕРИОД</span>
-                            <span class="wb-sheet-v">{{ item.period().from().format('d.m.Y') }} — {{ item.period().to().format('d.m.Y') }}</span>
-                        </span>
-                        <span class="wb-sheet-stat">
-                            <span class="wb-sheet-k d-block">ПОЕЗДКИ</span>
-                            <span class="wb-sheet-v">{{ item.trips()|length }} на {{ item.tripDistance()|number_format(0, '.', ' ') }} км</span>
-                        </span>
-                        <span class="wb-badge {{ item.isLocked() ? 'wb-badge--done' : 'wb-badge--draft' }}"><span class="wb-badge-dot"></span>{{ item.isLocked() ? 'Готов' : 'Черновик' }}</span>
-                        <i class="bi bi-chevron-right wb-sheet-chev" aria-hidden="true"></i>
+                        <span class="wb-tag {{ item.isLocked() ? 'wb-tag--done' : 'wb-tag--draft' }}">{{ item.isLocked() ? 'Готов' : 'Черновик' }}</span>
+                        <i class="bi bi-chevron-right" aria-hidden="true"></i>
                     </a>
                 {% endfor %}
             </div>
         {% endif %}
         {{ pagination }}
-        </div>
     </div>
 {% endblock %}

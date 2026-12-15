@@ -1,9 +1,10 @@
 import { Controller } from '@hotwired/stimulus';
+import { updateLocationCard } from '../location_card.js';
 
 const addressFields = ['country', 'city', 'cityType', 'street', 'house', 'enterprise'];
 
 export default class extends Controller {
-    static targets = [...addressFields, 'locationId', 'searchInput', 'clearButton', 'selectedIndicator', 'manualDetails', 'manualIndicator'];
+    static targets = [...addressFields, 'locationId', 'linked', 'locationProof', 'searchInput', 'clearButton', 'selectedIndicator', 'manualDetails', 'manualIndicator'];
     static values = { card: Boolean };
 
     connect() {
@@ -25,8 +26,40 @@ export default class extends Controller {
         } finally {
             this._restoringSelection = false;
         }
+        if (this.hasLinkedTarget) this.linkedTarget.value = '1';
+        const proof = this.locationProofInput();
+        if (proof) proof.value = location.approvalProof ?? location.locationProof ?? '';
+        this.clearSeenAddress();
         if (this.cardValue && this.hasManualDetailsTarget) this.manualDetailsTarget.open = false;
         this.refresh();
+        this.afterSelect(location);
+        if (this.hasLocationIdTarget && this.element?.closest?.('[data-trip-location-id]')) this.locationIdTarget.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    /** Обновление карточки поездки после выбора точки: адрес, идентификатор и состояние «В моих маршрутах». */
+    afterSelect(location) {
+        const row = this.element?.closest?.('[data-trip-location-id]');
+        if (!row || !location?.id) return;
+        row.dataset.tripLocationId = location.id;
+        const destination = row.querySelector('[data-role="destination"]');
+        if (destination) destination.textContent = location.title ?? this.manualAddressText();
+        updateLocationCard(row.querySelector('[data-location-card="destination"]'), {
+            ...location,
+            locationProof: location.approvalProof ?? location.locationProof ?? this.locationProofInput()?.value ?? '',
+        }, row.closest('.wb-sheet-screen'));
+    }
+
+    /** Обновление связанной точки после её явного сохранения в справочнике. */
+    applyLocation(location) {
+        if (this.hasLocationIdTarget) {
+            this.locationIdTarget.value = location.id ?? '';
+            this.locationIdTarget.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        this.select({ detail: location });
+        this.setSeenAddress(location);
+        const proof = this.locationProofInput();
+        if (proof) proof.value = location.approvalProof ?? location.locationProof ?? '';
+        if (this.hasSearchInputTarget) this.searchInputTarget.value = location.title ?? this.manualAddressText();
     }
 
     addCreated(location) {
@@ -44,8 +77,12 @@ export default class extends Controller {
             if (field === 'locationId') input.dispatchEvent(new Event('change', { bubbles: true }));
         }
         if (this.hasSearchInputTarget) this.searchInputTarget.value = '';
+        if (this.hasLinkedTarget) this.linkedTarget.value = '0';
+        this.clearLocationProof();
         if (this.hasManualDetailsTarget) this.manualDetailsTarget.open = true;
         this.refresh();
+        this.clearCard();
+        if (this.hasLocationIdTarget && this.element?.closest?.('[data-trip-location-id]')) this.locationIdTarget.dispatchEvent(new Event('change', { bubbles: true }));
     }
 
     refresh(event) {
@@ -54,9 +91,16 @@ export default class extends Controller {
                 this.locationIdTarget.value = '';
                 this.locationIdTarget.dispatchEvent(new Event('change', { bubbles: true }));
             }
+            if (this.hasLinkedTarget) this.linkedTarget.value = '0';
+            this.clearLocationProof();
+            this.clearCard();
+        } else if (event && !this._restoringSelection && event.target === this.locationIdTarget && !this.locationIdTarget.value) {
+            if (this.hasLinkedTarget) this.linkedTarget.value = '0';
+            this.clearLocationProof();
+            this.clearCard();
         }
         const hasCatalogSelection = this.hasLocationIdTarget && this.locationIdTarget.value !== '';
-        if (this.hasSearchInputTarget && !hasCatalogSelection) {
+        if (this.hasSearchInputTarget && !hasCatalogSelection && (!event || this.isAddressField(event.target))) {
             this.searchInputTarget.value = this.manualAddressText();
         }
         this.toggleManualFlag(hasCatalogSelection);
@@ -68,6 +112,44 @@ export default class extends Controller {
         }
         if (!this.cardValue || !this.hasClearButtonTarget) return;
         this.clearButtonTarget.hidden = !this.hasLocation();
+    }
+
+    clearCard() {
+        const row = this.element?.closest?.('[data-trip-location-id]');
+        if (!row) return;
+        const proof = this.locationProofInput();
+        if (proof) proof.value = '';
+        row.dataset.tripLocationId = '';
+        updateLocationCard(row.querySelector('[data-location-card="destination"]'), {}, row.closest('.wb-sheet-screen'));
+    }
+
+    clearSeenAddress() {
+        const seen = this.seenAddressInput();
+        if (seen) seen.value = '';
+    }
+
+    setSeenAddress(location) {
+        const seen = this.seenAddressInput();
+        if (!seen) return;
+        seen.value = [location.country ?? '', location.city ?? '', location.cityType ?? '', location.street ?? '', location.house ?? '', location.enterprise ?? ''].join('|');
+    }
+
+    seenAddressInput() {
+        const row = this.element?.closest?.('[data-trip-location-id]');
+
+        return row?.querySelector?.('input[name$="[seenAddress]"]') ?? null;
+    }
+
+    locationProofInput() {
+        if (this.hasLocationProofTarget) return this.locationProofTarget;
+        const row = this.element?.closest?.('[data-trip-location-id]');
+
+        return row?.querySelector?.('input[name$="[locationProof]"]') ?? null;
+    }
+
+    clearLocationProof() {
+        const proof = this.locationProofInput();
+        if (proof) proof.value = '';
     }
 
     toggleManualFlag(hasCatalogSelection) {

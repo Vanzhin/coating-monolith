@@ -10,7 +10,8 @@ const document = { getElementById: () => ({}) };
 const source = fs.readFileSync(path.resolve(__dirname, '../../../../../assets/controllers/location_create_modal_controller.js'), 'utf8')
     .replace("import { Controller } from '@hotwired/stimulus';", 'class Controller {}')
     .replace('export default class extends Controller', 'class LocationCreateModalController extends Controller');
-const LocationCreateModalController = vm.runInNewContext(`${source}\nLocationCreateModalController;`, { Event, window, document, setTimeout });
+const context = { Event, window, document, setTimeout, fetch: null };
+const LocationCreateModalController = vm.runInNewContext(`${source}\nLocationCreateModalController;`, context);
 
 function input() {
     return { value: '', events: [], focused: false, dispatchEvent(event) { this.events.push(event.type); }, focus() { this.focused = true; } };
@@ -95,4 +96,29 @@ test('the existing create-only entry point remains available to other location f
     assert.equal(controller.formPanelTarget.hidden, false);
     assert.equal(controller.backButtonTarget.hidden, true);
     assert.equal(controller.submitButtonTarget.hidden, false);
+});
+
+test('создание точки отправляет JSON с CSRF-токеном', async () => {
+    const controller = modalController();
+    controller.element = { dataset: { quickToken: 'csrf-token' } };
+    controller.countryTarget.value = 'Россия';
+    controller.cityTarget.value = 'Город';
+    controller.cityTypeTarget.value = 'city';
+    let received = null;
+    context.fetch = async (url, options) => {
+        received = { url, options };
+        return { status: 201, json: async () => ({ data: { id: 'location-id', title: 'Россия, г. Город' } }) };
+    };
+    let created = null;
+    controller._requester = { createUrlValue: '/quick', addCreated(value) { created = value; } };
+
+    await controller.submit();
+
+    assert.equal(received.url, '/quick');
+    assert.equal(received.options.headers['Content-Type'], 'application/json');
+    const body = JSON.parse(received.options.body);
+    assert.equal(body._token, 'csrf-token');
+    assert.equal(body.city, 'Город');
+    assert.equal(body.cityType, 'city');
+    assert.equal(created.id, 'location-id');
 });

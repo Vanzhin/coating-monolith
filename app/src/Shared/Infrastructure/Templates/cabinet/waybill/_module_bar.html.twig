@@ -1,0 +1,41 @@
+{# Верхний бар модуля «Путевые листы» — порт шапки прототипа
+   waybill/waybill-prototype.html (header.top): марка, разделы, «Создать лист», профиль.
+   Стили — .wb-top* в components/waybill.css, значения перенесены из прототипа.
+   Активный раздел определяется по префиксу маршрута. #}
+{% set current_route = app.request.attributes.get('_route') %}
+{% set moduleTabs = [
+    { label: 'Листы', route: 'app_cabinet_waybill_sheet_list', prefix: 'app_cabinet_waybill_sheet_' },
+    { label: 'Автомобили', route: 'app_cabinet_waybill_vehicle_list', prefix: 'app_cabinet_waybill_vehicle' },
+    { label: 'Водители', route: 'app_cabinet_waybills_profile', prefix: 'app_cabinet_waybills_profile' },
+] %}
+<header class="wb-top">
+    <div class="wb-topin">
+        <a href="{{ path('app_cabinet') }}" class="wb-back" title="В кабинет" aria-label="В кабинет">
+            <i class="bi bi-arrow-left" aria-hidden="true"></i>
+        </a>
+        <a href="{{ path('app_cabinet_waybill_sheet_list') }}" class="wb-brand" aria-label="Путевые листы, к списку листов">
+            <span class="wb-logo" aria-hidden="true"><i></i><i></i></span>
+            <strong>Путевые листы</strong>
+        </a>
+        <nav class="wb-topnav" aria-label="Разделы путевых листов">
+            {% for tab in moduleTabs %}
+                {% set active = current_route starts with tab.prefix %}
+                <a href="{{ path(tab.route) }}" class="wb-topnav-btn{{ active ? ' is-active' }}"
+                   {% if active %}aria-current="page"{% endif %}>{{ tab.label }}</a>
+            {% endfor %}
+        </nav>
+        <a href="{{ path('app_cabinet_waybill_sheet_new') }}" class="wb-newcta" title="Создать лист">
+            <i class="bi bi-plus-lg" aria-hidden="true"></i><span>Создать лист</span>
+        </a>
+        {# «Пользователь» модуля — водитель из карточки водителя (как user в прототипе),
+           а не аккаунт приложения. Без карточки — приглашение её создать. #}
+        {% set driver = waybill_driver() %}
+        {% set driverDetails = driver and driver.driverDetails ? driver.driverDetails : null %}
+        <a href="{{ path('app_cabinet_waybills_profile') }}" class="wb-topuser"
+           title="{{ driverDetails ? driverDetails.fullName.fullString() ~ ' — карточка водителя' : 'Карточка водителя' }}">
+            <span class="wb-avatar" aria-hidden="true">{% if driverDetails %}{{ driverDetails.fullName.firstName.value|slice(0, 1) }}{{ driverDetails.fullName.lastName.value|slice(0, 1) }}{% else %}<i class="bi bi-person"></i>{% endif %}</span>
+            <span class="wb-topuser-name">{{ driverDetails ? driverDetails.fullName.short() : 'Карточка водителя' }}</span>
+            <i class="bi bi-chevron-down" aria-hidden="true"></i>
+        </a>
+    </div>
+</header>

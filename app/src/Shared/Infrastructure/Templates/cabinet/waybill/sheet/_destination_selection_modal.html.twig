@@ -1,0 +1,57 @@
+{# Модалка выбора направлений для автоподбора. Checkbox — черновик, «Применить»
+   переносит его в скрытые поля формы (компактный JSON + режим). Ожидает:
+   routeDestinations, selectedDestinationIndexes (list<int>|null), locked. #}
+<div class="modal fade wb-modal" id="destinationSelectionModal" tabindex="-1" aria-labelledby="destinationSelectionModalLabel" aria-describedby="destinationSelectionModalDescription" aria-hidden="true" data-destination-selection-target="modal">
+    <div class="modal-dialog modal-lg modal-dialog-centered"><div class="modal-content">
+        <div class="modal-header">
+            <div>
+                <h5 class="modal-title" id="destinationSelectionModalLabel">Направления для автоподбора</h5>
+                <p class="wb-select-help" id="destinationSelectionModalDescription">Отметьте направления, которые можно использовать для новых поездок.</p>
+            </div>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button>
+        </div>
+        <div class="modal-body">
+            <div class="wb-select-toolbar">
+                <div class="wb-select-search-wrap">
+                    <i class="bi bi-search" aria-hidden="true"></i>
+                    <input type="search" class="wb-select-search" placeholder="Поиск по названию, городу или адресу" autocomplete="off" data-destination-selection-target="search" data-action="input->destination-selection#search" aria-label="Поиск направления">
+                </div>
+                <div class="wb-select-filters" role="group" aria-label="Фильтр направлений">
+                    <button type="button" class="wb-select-filter active" data-filter="all" data-destination-selection-target="filter" data-action="click->destination-selection#filter" aria-pressed="true">Все <span data-destination-selection-target="allCount">0</span></button>
+                    <button type="button" class="wb-select-filter" data-filter="selected" data-destination-selection-target="filter" data-action="click->destination-selection#filter" aria-pressed="false">Выбраны <span data-destination-selection-target="selectedFilterCount">0</span></button>
+                    <button type="button" class="wb-select-filter" data-filter="unselected" data-destination-selection-target="filter" data-action="click->destination-selection#filter" aria-pressed="false">Не выбраны <span data-destination-selection-target="unselectedCount">0</span></button>
+                </div>
+            </div>
+            <div class="wb-select-actions">
+                <div>
+                    <button type="button" class="btn btn-link btn-sm p-0" data-action="click->destination-selection#selectAll">Выбрать все</button>
+                    <button type="button" class="btn btn-link btn-sm p-0" data-action="click->destination-selection#clearAll">Снять все</button>
+                    <button type="button" class="btn btn-link btn-sm p-0" data-destination-selection-target="selectVisible" data-action="click->destination-selection#selectVisible" hidden>Выбрать показанные</button>
+                </div>
+                <span class="wb-select-result-count" aria-live="polite">Показано: <span data-destination-selection-target="visibleCount">0</span></span>
+            </div>
+            <p class="wb-select-help">«Выбрать все» и «Снять все» действуют на весь список, включая скрытые направления.</p>
+            <div class="alert alert-warning" data-destination-selection-target="updateNotice" role="status" hidden>
+                <div data-destination-selection-target="noticeMessage"></div>
+                <details data-destination-selection-target="previousContainer" hidden>
+                    <summary>Прежние отметки</summary>
+                    <div class="wb-autopick-fallback-list small" data-destination-selection-target="previousSelection"></div>
+                </details>
+                <button type="button" class="btn btn-sm btn-outline-secondary mt-2" data-destination-selection-target="refreshButton" data-action="click->destination-selection#acceptUpdatedList" hidden>Показать обновлённый список</button>
+            </div>
+            <div class="wb-select-list" data-destination-selection-target="list">
+                {% include 'cabinet/waybill/sheet/_destination_selection_list.html.twig' with {
+                    routeDestinations: routeDestinations,
+                    selectedDestinationIndexes: selectedDestinationIndexes,
+                } only %}
+            </div>
+        </div>
+        <div class="modal-footer wb-select-footer">
+            <span class="wb-select-counts" aria-live="polite">Выбрано <strong data-destination-selection-target="selectedCount">0</strong> из <span data-destination-selection-target="totalCount">0</span></span>
+            <div class="wb-select-buttons">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Отмена</button>
+                <button type="button" class="btn btn-primary" data-destination-selection-target="applyButton" data-action="click->destination-selection#apply">Применить</button>
+            </div>
+        </div>
+    </div></div>
+</div>

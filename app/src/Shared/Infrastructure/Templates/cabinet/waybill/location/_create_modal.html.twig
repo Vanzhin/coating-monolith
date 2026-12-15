@@ -1,5 +1,5 @@
-<div data-controller="location-create-modal" data-action="typeahead:selected->location-create-modal#selectLocation">
-    <div class="modal fade" id="locationCreateModal" tabindex="-1" aria-hidden="true">
+<div data-controller="location-create-modal" data-quick-token="{{ csrf_token('waybill_location_quick') }}" data-action="typeahead:selected->location-create-modal#selectLocation">
+    <div class="modal fade wb-modal" id="locationCreateModal" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-lg">
             <div class="modal-content">
                 <div class="modal-header"><h5 class="modal-title" data-location-create-modal-target="title">Новая точка маршрута</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button></div>
