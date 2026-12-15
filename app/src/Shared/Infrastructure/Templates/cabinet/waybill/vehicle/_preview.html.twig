@@ -1,6 +1,6 @@
 <div class="modal fade" id="vehiclePreview-{{ vehicle.id }}" tabindex="-1"
      aria-labelledby="vehiclePreviewLabel-{{ vehicle.id }}" aria-hidden="true">
-    <div class="modal-dialog modal-sheet modal-lg modal-dialog-scrollable">
+    <div class="modal-dialog modal-sheet modal-lg modal-dialog-scrollable wb-vehicle-preview">
         <div class="modal-content">
             <div class="modal-header">
                 <div class="d-flex align-items-center gap-3">
@@ -10,8 +10,8 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button>
             </div>
             <div class="modal-body">
-                {% include 'cabinet/waybill/vehicle/_details.html.twig' with {vehicle: vehicle} only %}
-                <div class="mt-3"><a href="{{ path('app_cabinet_waybill_sheet_list', {vehicleId: vehicle.id}) }}" class="btn btn-primary">Путевые листы</a></div>
+                {% include 'cabinet/waybill/vehicle/_details.html.twig' with {vehicle: vehicle, showDriverName: true} only %}
+                <div class="mt-3"><a href="{{ path('app_cabinet_waybill_sheet_list', {vehicleId: vehicle.id}) }}" class="btn btn-primary w-100">Путевые листы</a></div>
             </div>
         </div>
     </div>

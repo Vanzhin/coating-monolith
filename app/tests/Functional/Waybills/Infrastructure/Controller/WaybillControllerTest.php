@@ -389,6 +389,10 @@ final class WaybillControllerTest extends WebTestCase
         $url = '/cabinet/waybill/sheets/new/'.$this->vehicleId;
         $crawler = $this->client->request('GET', $url);
         self::assertSelectorExists('input[name="number"][type="text"][inputmode="numeric"][value=""]:not([required])');
+        self::assertSelectorExists('.wb-heading--create input[name="number"][placeholder="1"]');
+        self::assertSelectorExists('.wb-heading--create #period-range.wb-heading-period-input');
+        self::assertSelectorExists('.wb-heading--create #from.wb-heading-period-input');
+        self::assertSelectorExists('.wb-heading--create #to.wb-heading-period-input');
         self::assertSelectorTextContains('#number-hint', 'Следующий номер: 1');
         $input = $this->creationInput($crawler);
         $input['number'] = '41';

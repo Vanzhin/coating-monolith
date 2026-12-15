@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ru" data-bs-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Водители — макет списка</title>
+  <link rel="stylesheet" href="../../app/public/build/vendors-node_modules_symfony_stimulus-bridge_dist_index_js-node_modules_yaireo_tagify_dist_ta-4cefa6.css">
+  <link rel="stylesheet" href="../../app/public/build/app.css">
+  <style>
+    body { margin: 0; }
+    .mock-banner { padding: 8px 16px; background: var(--wb-input); color: var(--wb-sec); text-align: center; font-size: 13px; }
+    .mock-card { width: 100%; text-align: left; cursor: pointer; border: 0; font: inherit; }
+    .mock-card:focus-visible { outline: 2px solid var(--wb-primary); outline-offset: 2px; }
+    .mock-dialog { width: min(700px, calc(100% - 32px)); max-height: 90vh; padding: 0; border: 0; border-radius: 16px; color: var(--wb-text); background: var(--wb-card); }
+    .mock-dialog::backdrop { background: rgba(0, 0, 0, .45); }
+    .mock-dialog-head { display: flex; align-items: center; gap: 16px; padding: 20px; }
+    .mock-dialog-head h2 { flex: 1; margin: 0; font-size: 20px; }
+    .mock-dialog-body { padding: 0 20px 20px; }
+    .mock-close { border: 0; background: none; font-size: 24px; color: var(--wb-sec); }
+    .mock-actions { display: flex; gap: 8px; margin-top: 16px; }
+    .mock-actions .wb-btn { flex: 1; }
+    @media (max-width: 767.98px) { .mock-dialog { margin: auto auto 0; width: 100%; max-height: 90vh; border-radius: 18px 18px 0 0; } }
+  </style>
+</head>
+<body class="wb-module">
+<div class="mock-banner">Макет: все данные вымышлены, действия не меняют приложение</div>
+<header class="wb-top"><div class="wb-topin"><div class="wb-topbrand"><span class="wb-back"><i class="bi bi-arrow-left"></i></span><span class="wb-brand"><span class="wb-logo"><i></i><i></i></span><strong>Путевые листы</strong></span></div><nav class="wb-topnav"><span class="wb-topnav-btn">Листы</span><span class="wb-topnav-btn">Автомобили</span><span class="wb-topnav-btn is-active">Водители</span></nav><span class="wb-topuser"><span class="wb-avatar">ИИ</span><span class="wb-topuser-name">Иванов И. И.</span><i class="bi bi-chevron-down"></i></span></div></header>
+<main class="wb-list">
+  <div class="wb-heading"><div><div class="wb-headingline"><h1 class="wb-h1">Водители</h1><span class="wb-tag">3</span></div><p class="wb-minor"><i class="bi bi-person-vcard"></i> Водители</p></div><span class="wb-btn wb-btn--primary"><i class="bi bi-plus-lg"></i> Добавить водителя</span></div>
+  <div class="wb-filters-card"><div class="wb-filters"><div class="wb-field wb-filter-field wb-filter-field--grow"><div class="wb-field-body"><label class="visually-hidden" for="search">Поиск по имени</label><input id="search" type="search" class="wb-field-control" placeholder="Поиск по имени водителя"></div></div><button class="wb-filter wb-filter-submit" type="button"><i class="bi bi-search"></i> Найти</button></div></div>
+  <div class="wb-vehicle-grid">
+    <button class="wb-vehicle mock-card" type="button" data-name="Иванов Иван Иванович" data-short="Иванов И. И." data-vehicle="SKODA OCTAVIA" data-base="Москва, ул. Лесная, 12" data-license="77 01 123456" data-issued="15.03.2020" data-snils="123-456-789 00"><span class="wb-vehicle-dot is-busy"></span><span class="wb-vehicle-main"><span class="wb-vehicle-name">Иванов Иван Иванович</span><span class="wb-vehicle-driver"><i class="bi bi-car-front"></i> SKODA OCTAVIA</span></span><span class="wb-vehicle-metric"><i class="bi bi-geo-alt"></i> Москва, ул. Лесная, 12</span><span class="wb-vehicle-status is-busy">За рулём</span><i class="bi bi-chevron-right"></i></button>
+    <button class="wb-vehicle mock-card" type="button" data-name="Петров Пётр Сергеевич" data-short="Петров П. С." data-vehicle="Автомобиль не выбран" data-base="Москва, ул. Садовая, 7" data-license="77 02 234567" data-issued="10.06.2019" data-snils="234-567-890 11"><span class="wb-vehicle-dot"></span><span class="wb-vehicle-main"><span class="wb-vehicle-name">Петров Пётр Сергеевич</span><span class="wb-vehicle-driver"><i class="bi bi-car-front"></i> Автомобиль не выбран</span></span><span class="wb-vehicle-metric"><i class="bi bi-geo-alt"></i> Москва, ул. Садовая, 7</span><span class="wb-vehicle-status">Свободен</span><i class="bi bi-chevron-right"></i></button>
+    <button class="wb-vehicle mock-card" type="button" data-name="Сидорова Анна Викторовна" data-short="Сидорова А. В." data-vehicle="LADA VESTA" data-base="Москва, ул. Парковая, 4" data-license="77 03 345678" data-issued="21.11.2021" data-snils="345-678-901 22"><span class="wb-vehicle-dot is-busy"></span><span class="wb-vehicle-main"><span class="wb-vehicle-name">Сидорова Анна Викторовна</span><span class="wb-vehicle-driver"><i class="bi bi-car-front"></i> LADA VESTA</span></span><span class="wb-vehicle-metric"><i class="bi bi-geo-alt"></i> Москва, ул. Парковая, 4</span><span class="wb-vehicle-status is-busy">За рулём</span><i class="bi bi-chevron-right"></i></button>
+  </div>
+</main>
+<dialog class="mock-dialog" aria-labelledby="driver-title">
+  <header class="mock-dialog-head"><span class="ecard-media"><i class="bi bi-person-vcard"></i></span><h2 id="driver-title"></h2><button class="mock-close" type="button" aria-label="Закрыть">×</button></header>
+  <div class="mock-dialog-body">
+    <section class="wb-view-sec"><div class="wb-sec-head"><span class="wb-sec-tile"><i class="bi bi-person-vcard"></i></span><h3 class="wb-sec-title">Водитель</h3></div><div class="wb-kv-grid"><div><div class="wb-meta-k">ФИО</div><div class="wb-meta-v" data-field="name"></div></div><div><div class="wb-meta-k">ВОДИТЕЛЬСКОЕ УДОСТОВЕРЕНИЕ</div><div class="wb-meta-v" data-field="license"></div></div><div><div class="wb-meta-k">ДАТА ВЫДАЧИ</div><div class="wb-meta-v" data-field="issued"></div></div><div><div class="wb-meta-k">СНИЛС</div><div class="wb-meta-v" data-field="snils"></div></div></div></section>
+    <section class="wb-view-sec"><div class="wb-sec-head"><span class="wb-sec-tile"><i class="bi bi-car-front"></i></span><h3 class="wb-sec-title">Автомобиль</h3></div><div class="wb-meta-v" data-field="vehicle"></div></section>
+    <section class="wb-view-sec"><div class="wb-sec-head"><span class="wb-sec-tile"><i class="bi bi-geo-alt"></i></span><h3 class="wb-sec-title">Базовая точка</h3></div><div class="wb-meta-v" data-field="base"></div></section>
+    <div class="mock-actions"><span class="wb-btn wb-btn--primary"><i class="bi bi-pencil"></i> Редактировать</span><span class="wb-btn">Путевые листы</span></div>
+  </div>
+</dialog>
+<script>
+  const dialog = document.querySelector('.mock-dialog');
+  document.querySelectorAll('.mock-card').forEach(card => card.addEventListener('click', () => {
+    document.querySelector('#driver-title').textContent = card.dataset.short;
+    dialog.querySelectorAll('[data-field]').forEach(field => { field.textContent = card.dataset[field.dataset.field]; });
+    dialog.showModal();
+  }));
+  document.querySelector('.mock-close').addEventListener('click', () => dialog.close());
+</script>
+</body>
+</html>

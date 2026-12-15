@@ -6,6 +6,7 @@ namespace App\Waybills\Infrastructure\Controller\Profile;
 
 use App\Shared\Application\Command\CommandBusInterface;
 use App\Shared\Application\Query\QueryBusInterface;
+use App\Shared\Domain\Repository\Pager;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Waybills\Application\Service\AccessControl\LocationAccessControl;
 use App\Waybills\Application\Service\LocationCatalog;
@@ -19,10 +20,12 @@ use App\Waybills\Application\UseCase\Command\UpdateDriverDestination\UpdateDrive
 use App\Waybills\Application\UseCase\Command\UpdateDriverProfile\UpdateDriverProfileCommand;
 use App\Waybills\Application\UseCase\Query\GetOwnDriverProfile\GetOwnDriverProfileQuery;
 use App\Waybills\Application\UseCase\Query\GetOwnDriverProfile\GetOwnDriverProfileQueryResult;
+use App\Waybills\Application\UseCase\Query\GetPagedVehicles\GetPagedVehiclesQuery;
 use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\RouteSettings;
 use App\Waybills\Domain\Aggregate\Route\SettlementType;
+use App\Waybills\Domain\Repository\VehicleFilter;
 use App\Waybills\Infrastructure\Mapper\DriverProfileFormMapper;
 use App\Waybills\Infrastructure\Mapper\LocationFormMapper;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -49,8 +52,24 @@ final class DriverProfileController extends AbstractController
     public function show(): Response
     {
         $profile = $this->queries->execute(new GetOwnDriverProfileQuery());
+        $vehicle = null;
+        if (null !== $profile->id) {
+            $vehicles = $this->queries->execute(new GetPagedVehiclesQuery(new VehicleFilter(pager: Pager::fromPage(1, 1)), currentDriverOnly: true));
+            $vehicle = $vehicles->items[0] ?? null;
+        }
 
-        return $this->render('cabinet/waybill/profile/show.html.twig', ['profile' => $profile]);
+        return $this->render('cabinet/waybill/profile/show.html.twig', ['profile' => $profile, 'vehicle' => $vehicle]);
+    }
+
+    #[Route('/cabinet/waybills/profile/details', name: 'app_cabinet_waybills_profile_details', methods: ['GET'])]
+    public function details(): Response
+    {
+        $profile = $this->queries->execute(new GetOwnDriverProfileQuery());
+        if (null === $profile->id) {
+            return $this->redirectToRoute('app_cabinet_waybills_profile');
+        }
+
+        return $this->render('cabinet/waybill/profile/details.html.twig', ['profile' => $profile]);
     }
 
     #[Route('/cabinet/waybills/profile/edit', name: 'app_cabinet_waybills_profile_edit', methods: ['GET', 'POST'])]

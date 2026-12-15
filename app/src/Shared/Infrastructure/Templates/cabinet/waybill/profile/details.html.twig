@@ -1,0 +1,13 @@
+{% extends '/cabinet/waybill/base.html.twig' %}
+
+{% block title %}{{ parent() }} | Карточка водителя{% endblock %}
+
+{% block content %}
+    <div class="wb-list wb-view-screen">
+        <div class="wb-heading">
+            <div><h1 class="wb-h1">{{ profile.driverDetails.fullName.fullString() }}</h1><p class="wb-minor">Водитель</p></div>
+            <div class="wb-heading-actions"><a class="wb-btn" href="{{ path('app_cabinet_waybills_profile') }}">Назад</a><a class="wb-btn wb-btn--primary" href="{{ path('app_cabinet_waybills_profile_edit') }}">Редактировать</a></div>
+        </div>
+        <div class="wb-card">{% include 'cabinet/waybill/profile/_details.html.twig' with {profile: profile} only %}</div>
+    </div>
+{% endblock %}

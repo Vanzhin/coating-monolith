@@ -122,6 +122,12 @@ final class VehicleOccupancyControllerTest extends WebTestCase
         self::assertResponseRedirects('/cabinet/waybill/vehicle?q=a123&page=1');
         $crawler = $this->client->followRedirect();
         self::assertSelectorTextContains('.wb-vehicle-driver', 'Водитель Иван');
+        $this->client->request('GET', '/cabinet/waybills/profile');
+        self::assertSelectorTextContains('.wb-vehicle-driver', 'Тестовая машина');
+        self::assertSelectorExists('.wb-vehicle .wb-plate[aria-label="Госномер A123BC77"]');
+        self::assertSelectorExists('.wb-topuser[href="/cabinet/waybills/profile/details"][data-bs-target="#driverPreview"]');
+        self::assertSelectorCount(1, '#driverPreview');
+        $crawler = $this->client->request('GET', '/cabinet/waybill/vehicle?q=a123');
         $leave = '/cabinet/waybill/vehicle/'.$this->vehicleId.'/leave';
         self::assertSelectorExists('.wb-vehicle .dropdown-menu form[action="'.$leave.'"]');
         $form = $crawler->filter('.wb-vehicle .dropdown-menu form[action="'.$leave.'"]');
@@ -147,7 +153,8 @@ final class VehicleOccupancyControllerTest extends WebTestCase
         self::assertSelectorNotExists('form[action="'.$enter.'"]');
         $this->client->request('GET', '/cabinet/waybill/vehicle/'.$this->vehicleId.'/preview');
         self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('.modal-body', 'Занят');
+        self::assertSelectorTextContains('.modal-body', 'Водитель Иван');
+        self::assertSelectorExists('.wb-vehicle-preview .modal-body a.btn-primary.w-100[href="/cabinet/waybill/sheets?vehicleId='.$this->vehicleId.'"]');
         $this->client->request('POST', $enter, ['_token' => $token]);
         self::assertResponseRedirects();
         $this->client->followRedirect();

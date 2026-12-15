@@ -3,7 +3,7 @@
 {% block title %}{{ parent() }} | Карточка водителя{% endblock %}
 
 {% block content %}
-    <div class="wb-list wb-form-screen">
+    <div class="wb-list wb-form-screen" data-controller="route-destination-modal" data-route-destination-modal-draft-value="true">
         <div class="wb-heading">
             <div>
                 <div class="wb-headingline">
@@ -101,33 +101,23 @@
                         <span class="wb-sec-tile"><i class="bi bi-signpost-split" aria-hidden="true"></i></span>
                         <h2 class="wb-sec-title">Направления</h2>
                         <span class="wb-sec-count">{{ data.destinations|default([])|length }}</span>
-                        <button class="wb-add" type="submit" name="action" value="add" formnovalidate><i class="bi bi-plus-lg" aria-hidden="true"></i> Добавить направление</button>
+                        <button class="wb-add" type="submit" name="action" value="add" formnovalidate data-action="click->route-destination-modal#openDraft"><i class="bi bi-plus-lg" aria-hidden="true"></i> Добавить направление</button>
                     </div>
+                    <div data-route-destination-modal-target="draftCards" hidden></div>
                     {% for key, destination in data.destinations|default([]) %}
-                        <div class="wb-subcard">
-                            <div class="wb-subcard-head">
-                                <span class="wb-subcard-title">Направление {{ loop.index }}</span>
-                                <button class="btn btn-sm btn-link text-danger p-1 ms-auto" type="submit" name="action" value="remove:{{ key }}" formnovalidate aria-label="Удалить направление" title="Удалить направление"><i class="bi bi-trash" aria-hidden="true"></i></button>
-                            </div>
-                            <div class="row g-2">{% include 'cabinet/waybill/location/_fields.html.twig' with {name: 'destinations[' ~ key ~ '][location]', location: destination.location, key: 'destination-' ~ key, settlementTypes: settlementTypes, styled: true, proofName: 'destinations[' ~ key ~ '][location][locationProof]', proofValue: destination.location.locationProof|default('')} %}</div>
-                            <div class="row g-2 mt-1">
-                                <div class="col-12 col-md-4">
-                                    <div class="wb-field"><div class="wb-field-body">
-                                        <label class="wb-field-label" for="distance-{{ key }}">Расстояние, км</label>
-                                        <input class="wb-field-control" type="text" id="distance-{{ key }}" name="destinations[{{ key }}][distance]" value="{{ destination.distance ?? '' }}" inputmode="numeric">
-                                    </div></div>
-                                </div>
-                            </div>
-                        </div>
-                    {% else %}
-                        <div class="wb-empty">
-                            <i class="bi bi-signpost wb-empty-ic" aria-hidden="true"></i>
-                            <div class="wb-empty-title">Направления не добавлены</div>
-                            <div class="wb-empty-text">Добавьте частые адреса, чтобы быстрее заполнять поездки.</div>
-                        </div>
+                        {% include 'cabinet/waybill/profile/_destination_fields.html.twig' with {key: key, label: loop.index, destination: destination, settlementTypes: settlementTypes} only %}
                     {% endfor %}
+                    <div class="wb-empty{% if data.destinations|default([]) is not empty %} d-none{% endif %}">
+                        <i class="bi bi-signpost wb-empty-ic" aria-hidden="true"></i>
+                        <div class="wb-empty-title">Направления не добавлены</div>
+                        <div class="wb-empty-text">Добавьте частые адреса, чтобы быстрее заполнять поездки.</div>
+                    </div>
                 </section>
             </form>
+            <template data-route-destination-modal-target="draftFieldsTemplate">{% include 'cabinet/waybill/profile/_destination_fields.html.twig' with {key: '__INDEX__', label: '__INDEX__', destination: {location: {country: 'Россия'}, distance: ''}, settlementTypes: settlementTypes} only %}</template>
+            <template data-route-destination-modal-target="draftCardTemplate"><div class="wb-route-row" role="button" tabindex="0" data-action="click->route-destination-modal#editDraft keydown.enter->route-destination-modal#editDraft keydown.space->route-destination-modal#editDraft">{% include 'cabinet/waybill/location/_route_card.html.twig' with {routeTitle: '', address: '', distance: ''} only %}<div class="dropdown wb-route-menu"><button type="button" class="btn btn-sm btn-link text-body-secondary p-1" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Действия с точкой"><i class="bi bi-three-dots-vertical"></i></button><ul class="dropdown-menu dropdown-menu-end"><li><button type="button" class="dropdown-item" data-action="click->route-destination-modal#editDraft"><i class="bi bi-pencil me-2"></i>Редактировать</button></li><li><button type="button" class="dropdown-item text-danger" data-bs-toggle="modal" data-bs-target="#deleteModal" data-bs-title="направление" data-draft-destination-delete><i class="bi bi-trash me-2"></i>Удалить</button></li></ul></div></div></template>
+            {% include 'cabinet/waybill/location/_route_destination_modal.html.twig' %}
+            {% include 'components/delete_modal.html.twig' %}
             {% include 'cabinet/waybill/location/_create_modal.html.twig' with {settlementTypes: settlementTypes} %}
         <div class="form-savebar">
             <a href="{{ path('app_cabinet_waybills_profile') }}" class="btn btn-outline-secondary">Отмена</a>

@@ -24,6 +24,57 @@ const RouteDestinationModalController = vm.runInNewContext(`${source}\nRouteDest
 
 const fields = ['country', 'cityType', 'city', 'street', 'house', 'enterprise', 'latitude', 'longitude', 'distance', 'index'];
 
+test('добавление направления в профиль сохраняет черновик без запроса', async () => {
+    const controller = modal({ country: 'Россия', city: 'Курган', distance: '25' });
+    const saved = {};
+    controller.draftValue = true;
+    controller.draftRow = {};
+    controller.draftInput = (row, field) => saved[field] ??= { value: '' };
+    controller.locationProofTarget = { value: 'signed-proof' };
+    controller.modalTarget = { querySelector: () => ({ value: 'location-id' }) };
+    controller.renderDraftCards = () => {};
+    controller.send = () => { throw new Error('черновик не должен сохраняться в профиль'); };
+    let prevented = false;
+    await controller.submit({ preventDefault() { prevented = true; } });
+    assert.equal(prevented, true);
+    assert.equal(saved.city.value, 'Курган');
+    assert.equal(saved.distance.value, '25');
+    assert.equal(saved.id.value, 'location-id');
+    assert.equal(saved.locationProof.value, 'signed-proof');
+    assert.equal(hidden.at(-1), controller.modalTarget);
+});
+
+test('без Bootstrap добавление направления остаётся серверным', () => {
+    const controller = new RouteDestinationModalController();
+    controller.draftValue = false;
+    let prevented = false;
+    controller.openDraft({ preventDefault() { prevented = true; } });
+    assert.equal(prevented, false);
+});
+
+test('направление в профиле удаляется только после подтверждения общей модалки', async () => {
+    const controller = new RouteDestinationModalController();
+    controller.draftValue = true;
+    const listeners = {};
+    const hint = { textContent: 'Действие необратимо.' };
+    const deleteForm = { addEventListener(name, callback) { listeners.submit = callback; } };
+    const deleteModal = { querySelector: () => hint, addEventListener(name, callback) { listeners.open = callback; } };
+    controller.element = { querySelector: (selector) => selector.includes('form') ? deleteForm : deleteModal };
+    controller.renderDraftCards = () => {};
+    let removed = false;
+    controller.draftFieldsTargets = [{ dataset: { draftKey: '2' }, remove() { removed = true; } }];
+    controller.send = () => { throw new Error('черновик не должен удаляться на сервере'); };
+    controller.connect();
+    const card = { dataset: { draftKey: '2' } };
+    const trigger = { dataset: {}, isConnected: true, closest: () => card, hasAttribute: (name) => name === 'data-draft-destination-delete' };
+    listeners.open({ relatedTarget: trigger });
+    assert.equal(removed, false);
+    assert.match(hint.textContent, /сохранении профиля/);
+    await controller.remove({ preventDefault() {} });
+    assert.equal(removed, true);
+    assert.equal(hidden.at(-1), deleteModal);
+});
+
 test('общая модалка подтверждает удаление поездки из формы, не вызывая удаление маршрута', async () => {
     const controller = new RouteDestinationModalController();
     const listeners = {};

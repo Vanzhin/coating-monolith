@@ -61,7 +61,6 @@
                             <label class="visually-hidden" for="vehicle-search">Поиск по модели или госномеру</label>
                             <input id="vehicle-search" type="search" name="q" value="{{ q }}" class="wb-field-control" placeholder="Поиск по модели или госномеру" autocomplete="off">
                         </div>
-                        <i class="bi bi-search wb-field-ic" aria-hidden="true"></i>
                     </div>
                     <button type="submit" class="wb-filter wb-filter-submit"><i class="bi bi-search" aria-hidden="true"></i> Найти</button>
                     {% if hasSearch %}<a href="{{ path('app_cabinet_waybill_vehicle_list') }}" class="wb-filter"><i class="bi bi-x-lg" aria-hidden="true"></i> Сбросить</a>{% endif %}

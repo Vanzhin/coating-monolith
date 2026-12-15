@@ -513,6 +513,7 @@
 }
 
 .wb-view-sec { padding: 14px; background: var(--wb-input); border-radius: var(--wb-radius-sm); }
+.wb-vehicle-preview.modal-sheet .modal-header { background: transparent; }
 .wb-view-sec + .wb-view-sec { margin-top: 12px; }
 .wb-kv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 12px; }
 .wb-dir { display: flex; align-items: flex-start; gap: 12px; }
@@ -557,6 +558,10 @@
   .wb-period-fallback { flex: 1 1 100%; min-width: 0; }
   .wb-period-fallback .wb-filter-field { flex: 1 1 0; }
   .wb-filter-submit { flex: 1 1 auto; }
+  .wb-sheet-filters .wb-period-filter > [data-date-range-target="enhanced"] { flex: 1 1 100%; min-width: 0; }
+  .wb-sheet-filters .wb-filter-submit,
+  .wb-sheet-filters .wb-tabs { flex: 1 1 100%; }
+  .wb-sheet-filters .wb-tab { flex: 1 1 0; text-align: center; }
   .wb-refueling-fields { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .wb-refueling-date { grid-column: 1 / -1; }
 }
@@ -578,7 +583,7 @@
 
 /* ===== Модуль путевых листов: шапка модуля =====
    Порт шапки прототипа waybill/waybill-prototype.html (header.top): марка,
-   разделы, CTA «Создать лист», профиль. Значения перенесены из прототипа.
+   разделы, профиль. Значения перенесены из прототипа.
    Глобальный каркас внутри модуля не рендерится (cabinet/waybill/base.html.twig). */
 .wb-top {
   position: sticky;
@@ -592,6 +597,11 @@
   margin: 0 auto;
   padding-inline: clamp(20px, 4.4vw, 70px);
   height: 72px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+}
+.wb-topbrand {
   display: flex;
   align-items: center;
   gap: clamp(25px, 6vw, 88px);
@@ -673,25 +683,8 @@
   border-radius: 3px 3px 0 0;
   background: var(--wb-primary);
 }
-.wb-newcta {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 38px;
-  padding: 7px 14px;
-  font-size: .85rem;
-  font-weight: 600;
-  border-radius: 10px;
-  background: var(--wb-primary);
-  color: #fff;
-  text-decoration: none;
-  white-space: nowrap;
-}
-.wb-newcta:hover { color: #fff; filter: brightness(.95); }
-.wb-newcta:focus-visible { outline: 2px solid var(--wb-primary); outline-offset: 2px; }
-.wb-newcta .bi { font-size: 15px; }
 .wb-topuser {
+  margin-left: auto;
   display: flex;
   align-items: center;
   gap: 9px;
@@ -717,9 +710,10 @@
 }
 .wb-module-body { min-width: 0; }
 
-/* Мобильная раскладка шапки — как в прототипе: две строки, иконка CTA без текста. */
+/* Мобильная раскладка шапки — как в прототипе: две строки. */
 @media (max-width: 767.98px) {
   .wb-topin {
+    display: flex;
     height: auto;
     min-height: 55px;
     gap: 0;
@@ -727,6 +721,7 @@
     justify-content: space-between;
     padding-top: 10px;
   }
+  .wb-topbrand { display: contents; }
   .wb-back { width: 32px; height: 32px; }
   .wb-brand { font-size: 1.03rem; }
   .wb-logo { width: 31px; height: 31px; }
@@ -736,8 +731,6 @@
   .wb-topuser { order: 1; margin-left: 10px; }
   .wb-topuser-name,
   .wb-topuser .bi { display: none; }
-  .wb-newcta { order: 1; margin-left: auto; font-size: 0; padding: 8px; min-height: 36px; }
-  .wb-newcta .bi { font-size: 18px; }
   .wb-topnav { width: 100%; height: 41px; order: 2; gap: 22px; }
   .wb-topnav-btn { font-size: .85rem; }
 }
@@ -984,8 +977,13 @@ body.wb-module .wb-sheet-screen:has(#sec-trips.active) .form-savebar .d-md-inlin
 }
 .wb-heading-period-input:hover { background: color-mix(in srgb, var(--wb-text) 5%, transparent); }
 .wb-heading-period-input:focus-visible { outline: 2px solid var(--wb-primary); outline-offset: 2px; }
+.wb-heading-period-enhanced:not([hidden]) { display: flex; align-items: center; gap: 8px; color: var(--wb-sec); }
+.wb-heading-period-enhanced .wb-heading-period-input { width: min(100%, 270px); margin-left: 0; }
 .wb-heading-period-fallback { display: flex; align-items: center; gap: 6px; }
 .wb-heading-period-fallback .wb-heading-period-input { margin-left: 0; }
+.wb-heading--create .wb-h1-input,
+.wb-heading--create .wb-heading-period-input { background: var(--wb-card); }
+.wb-heading--create .wb-h1-input::placeholder { color: var(--wb-sec); opacity: 1; }
 .wb-heading .wb-hint { margin-top: 6px; }
 .wb-btn--accent { background: var(--wb-primary); color: #fff; }
 .wb-btn--accent:hover { background: #2456bd; color: #fff; }

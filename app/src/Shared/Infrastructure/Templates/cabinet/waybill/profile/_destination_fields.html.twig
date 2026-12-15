@@ -1,0 +1,11 @@
+<div class="wb-subcard" data-route-destination-modal-target="draftFields">
+    <div class="wb-subcard-head">
+        <span class="wb-subcard-title">Направление {{ label }}</span>
+        <button class="btn btn-sm btn-link text-danger p-1 ms-auto" type="submit" name="action" value="remove:{{ key }}" formnovalidate aria-label="Удалить направление" title="Удалить направление"><i class="bi bi-trash" aria-hidden="true"></i></button>
+    </div>
+    <div class="row g-2">{% include 'cabinet/waybill/location/_fields.html.twig' with {name: 'destinations[' ~ key ~ '][location]', location: destination.location, key: 'destination-' ~ key, settlementTypes: settlementTypes, styled: true, proofName: 'destinations[' ~ key ~ '][location][locationProof]', proofValue: destination.location.locationProof|default('')} %}</div>
+    <div class="row g-2 mt-1"><div class="col-12 col-md-4"><div class="wb-field"><div class="wb-field-body">
+        <label class="wb-field-label" for="distance-{{ key }}">Расстояние, км</label>
+        <input class="wb-field-control" type="text" id="distance-{{ key }}" name="destinations[{{ key }}][distance]" value="{{ destination.distance ?? '' }}" inputmode="numeric">
+    </div></div></div></div>
+</div>
