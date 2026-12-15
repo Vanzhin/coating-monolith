@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ru" data-bs-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Модалка автомобиля — варианты</title>
+  <link rel="stylesheet" href="../../app/public/build/vendors-node_modules_symfony_stimulus-bridge_dist_index_js-node_modules_yaireo_tagify_dist_ta-4cefa6.css">
+  <link rel="stylesheet" href="../../app/public/build/app.css">
+  <style>
+    body { margin: 0; background: #f2f4f7; }
+    .preview-page { max-width: 1540px; margin: auto; padding: 32px 20px 60px; }
+    .preview-heading { margin-bottom: 24px; }
+    .preview-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; align-items: start; }
+    .preview-label { margin: 0 0 12px; font-size: 15px; font-weight: 650; }
+    .preview-modal { overflow: hidden; background: var(--wb-card); border-radius: 16px; box-shadow: 0 10px 35px rgba(16, 24, 40, .12); }
+    .preview-head { display: flex; align-items: flex-start; gap: 12px; padding: 20px; border-bottom: 1px solid var(--wb-border); }
+    .preview-head-main { flex: 1; min-width: 0; }
+    .preview-title { margin: 0; font-size: 19px; font-weight: 700; }
+    .preview-subtitle { margin-top: 3px; color: var(--wb-sec); font-size: 13px; }
+    .preview-body { padding: 20px; }
+    .preview-action { margin-top: 16px; }
+    .preview-close { padding: 4px; border: 0; background: none; color: var(--wb-sec); font-size: 20px; line-height: 1; }
+    .preview-details { display: grid; gap: 12px; }
+    .preview-rows > div { display: flex; justify-content: space-between; gap: 14px; padding: 10px 0; }
+    .preview-rows > div + div { border-top: 1px solid var(--wb-border); }
+    .preview-rows .wb-meta-v { text-align: right; }
+    .preview-action .wb-btn { width: 100%; }
+    @media (max-width: 1100px) { .preview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 700px) { .preview-grid { grid-template-columns: minmax(0, 1fr); } .preview-page { padding: 20px 14px 40px; } }
+  </style>
+</head>
+<body class="wb-module">
+<main class="preview-page">
+  <div class="preview-heading"><h1 class="wb-h1">Модалка автомобиля</h1><p class="wb-minor">Три варианта компоновки. Это статичные макеты, рабочая модалка не изменена.</p></div>
+  <div class="preview-grid">
+    <article>
+      <h2 class="preview-label">1. Секции модуля</h2>
+      <div class="preview-modal">
+        <header class="preview-head"><span class="wb-sec-tile"><i class="bi bi-car-front"></i></span><div class="preview-head-main"><h3 class="preview-title">SKODA OCTAVIA</h3><div class="preview-subtitle">Автомобиль · X960TA777</div></div><span class="preview-close" aria-hidden="true">×</span></header>
+        <div class="preview-body">
+          <section class="wb-view-sec"><div class="wb-sec-head"><span class="wb-sec-tile"><i class="bi bi-speedometer2"></i></span><h4 class="wb-sec-title">Текущие показания</h4></div><div class="wb-kv-grid"><div><div class="wb-meta-k">ПРОБЕГ</div><div class="wb-meta-v">208 048 км</div></div><div><div class="wb-meta-k">ОСТАТОК ТОПЛИВА</div><div class="wb-meta-v">30 л</div></div></div></section>
+          <section class="wb-view-sec"><div class="wb-sec-head"><span class="wb-sec-tile"><i class="bi bi-car-front"></i></span><h4 class="wb-sec-title">Автомобиль</h4></div><div class="wb-kv-grid"><div><div class="wb-meta-k">ТИП АВТОМОБИЛЯ</div><div class="wb-meta-v">Легковой</div></div><div><div class="wb-meta-k">ГОСНОМЕР</div><div class="wb-meta-v">X960TA777</div></div><div><div class="wb-meta-k">МАРКИ ТОПЛИВА</div><div class="wb-meta-v">АИ-92, АИ-95, АИ-98, АИ-100</div></div><div><div class="wb-meta-k">ТОПЛИВО ПО УМОЛЧАНИЮ</div><div class="wb-meta-v">АИ-95</div></div><div><div class="wb-meta-k">НОРМА РАСХОДА</div><div class="wb-meta-v">8.804 л/100 км</div></div><div><div class="wb-meta-k">ВОДИТЕЛЬ</div><div class="wb-meta-v">Занят</div></div></div></section>
+          <div class="preview-action"><span class="wb-btn wb-btn--primary"><i class="bi bi-file-earmark-text"></i> Путевые листы</span></div>
+        </div>
+      </div>
+    </article>
+    <article>
+      <h2 class="preview-label">2. Показания и список характеристик</h2>
+      <div class="preview-modal">
+        <header class="preview-head"><span class="wb-sec-tile"><i class="bi bi-car-front"></i></span><div class="preview-head-main"><h3 class="preview-title">SKODA OCTAVIA</h3><div class="preview-subtitle">Автомобиль · X960TA777</div></div><span class="preview-close" aria-hidden="true">×</span></header>
+        <div class="preview-body">
+          <div class="wb-summary"><div class="wb-summary-item"><span class="wb-summary-k">Пробег</span><strong class="wb-summary-v">208 048 км</strong></div><div class="wb-summary-item"><span class="wb-summary-k">Остаток топлива</span><strong class="wb-summary-v">30 л</strong></div></div>
+          <div class="wb-sec-head mt-3"><span class="wb-sec-tile"><i class="bi bi-car-front"></i></span><h4 class="wb-sec-title">Автомобиль</h4></div>
+          <div class="preview-rows"><div><span class="wb-meta-k">ТИП АВТОМОБИЛЯ</span><span class="wb-meta-v">Легковой</span></div><div><span class="wb-meta-k">ГОСНОМЕР</span><span class="wb-meta-v">X960TA777</span></div><div><span class="wb-meta-k">МАРКИ ТОПЛИВА</span><span class="wb-meta-v">АИ-92, АИ-95, АИ-98, АИ-100</span></div><div><span class="wb-meta-k">ТОПЛИВО ПО УМОЛЧАНИЮ</span><span class="wb-meta-v">АИ-95</span></div><div><span class="wb-meta-k">НОРМА РАСХОДА</span><span class="wb-meta-v">8.804 л/100 км</span></div><div><span class="wb-meta-k">ВОДИТЕЛЬ</span><span class="wb-meta-v">Занят</span></div></div>
+          <div class="preview-action"><span class="wb-btn wb-btn--primary"><i class="bi bi-file-earmark-text"></i> Путевые листы</span></div>
+        </div>
+      </div>
+    </article>
+    <article>
+      <h2 class="preview-label">3. Компактные карточки</h2>
+      <div class="preview-modal">
+        <header class="preview-head"><div class="preview-head-main"><div class="preview-subtitle">Автомобиль</div><h3 class="preview-title">SKODA OCTAVIA</h3><div class="preview-subtitle">X960TA777 · Легковой</div></div><span class="preview-close" aria-hidden="true">×</span></header>
+        <div class="preview-body preview-details">
+          <section class="wb-view-sec"><div class="wb-sec-head"><span class="wb-sec-tile"><i class="bi bi-speedometer2"></i></span><h4 class="wb-sec-title">Текущие показания</h4></div><div class="wb-summary"><div class="wb-summary-item"><span class="wb-summary-k">Пробег</span><strong class="wb-summary-v">208 048 км</strong></div><div class="wb-summary-item"><span class="wb-summary-k">Остаток топлива</span><strong class="wb-summary-v">30 л</strong></div></div></section>
+          <section class="wb-view-sec"><div class="wb-sec-head"><span class="wb-sec-tile"><i class="bi bi-fuel-pump"></i></span><h4 class="wb-sec-title">Топливо</h4></div><div class="wb-kv-grid"><div><div class="wb-meta-k">МАРКИ ТОПЛИВА</div><div class="wb-meta-v">АИ-92, АИ-95, АИ-98, АИ-100</div></div><div><div class="wb-meta-k">ПО УМОЛЧАНИЮ</div><div class="wb-meta-v">АИ-95</div></div><div><div class="wb-meta-k">НОРМА РАСХОДА</div><div class="wb-meta-v">8.804 л/100 км</div></div></div></section>
+          <section class="wb-view-sec"><div class="wb-sec-head"><span class="wb-sec-tile"><i class="bi bi-person"></i></span><h4 class="wb-sec-title">Водитель</h4></div><div class="wb-meta-v">Занят</div></section>
+          <div class="preview-action"><span class="wb-btn wb-btn--primary"><i class="bi bi-file-earmark-text"></i> Путевые листы</span></div>
+        </div>
+      </div>
+    </article>
+  </div>
+</main>
+</body>
+</html>

@@ -1,69 +1,39 @@
 {% extends '/cabinet/waybill/base.html.twig' %}
 
-{% block title %}{{ parent() }} | Карточка водителя{% endblock %}
+{% block title %}{{ parent() }} | Водители{% endblock %}
 
 {% block content %}
-    <div class="wb-list wb-view-screen">
+    <div class="wb-list">
         <div class="wb-heading">
             <div>
-                <div class="wb-headingline">
-                    <h1 class="wb-h1">Карточка водителя</h1>
-                </div>
-                {% if profile.id %}
-                    <p class="wb-minor"><i class="bi bi-person-vcard" aria-hidden="true"></i>{{ profile.driverDetails.fullName.fullString() }}</p>
-                {% else %}
-                    <p class="wb-minor"><i class="bi bi-person-vcard" aria-hidden="true"></i>Водитель ещё не добавлен</p>
-                {% endif %}
+                <div class="wb-headingline"><h1 class="wb-h1">Водители</h1><span class="wb-tag">{{ profile.id ? 1 : 0 }}</span></div>
+                <p class="wb-minor"><i class="bi bi-person-vcard" aria-hidden="true"></i>Водители</p>
             </div>
-            {% if profile.id %}
-                <a class="wb-btn wb-btn--primary" href="{{ path('app_cabinet_waybills_profile_edit') }}"><i class="bi bi-pen" aria-hidden="true"></i> Редактировать</a>
-            {% endif %}
+            {% if not profile.id %}<a class="wb-btn wb-btn--primary" href="{{ path('app_cabinet_waybills_profile_edit') }}"><i class="bi bi-plus-lg" aria-hidden="true"></i> Создать карточку</a>{% endif %}
         </div>
         {% if profile.id %}
-            <div class="wb-card">
-                <section class="wb-view-sec">
-                    <div class="wb-sec-head">
-                        <span class="wb-sheet-tile"><i class="bi bi-person-vcard" aria-hidden="true"></i></span>
-                        <h2 class="wb-sec-title">Водитель</h2>
+            <div class="wb-vehicle-grid">
+                <div class="wb-vehicle">
+                    <div class="wb-vehicle-main">
+                        <a class="wb-vehicle-name stretched-link text-decoration-none" href="{{ path('app_cabinet_waybills_profile_details') }}" data-bs-toggle="modal" data-bs-target="#driverPreview">{{ profile.driverDetails.fullName.fullString() }}</a>
+                        <div class="wb-vehicle-driver"><i class="bi bi-car-front" aria-hidden="true"></i><span>{{ vehicle ? vehicle.model : 'Автомобиль не выбран' }}</span></div>
                     </div>
-                    <div class="wb-kv-grid">
-                        <div><div class="wb-meta-k">ФИО</div><div class="wb-meta-v">{{ profile.driverDetails.fullName.fullString() }}</div></div>
-                        <div><div class="wb-meta-k">ВОДИТЕЛЬСКОЕ УДОСТОВЕРЕНИЕ</div><div class="wb-meta-v">{{ profile.driverDetails.licenseNumber.formatted() }}</div></div>
-                        <div><div class="wb-meta-k">ДАТА ВЫДАЧИ</div><div class="wb-meta-v">{{ profile.driverDetails.licenseIssuedAt|date('d.m.Y') }}</div></div>
-                        <div><div class="wb-meta-k">СНИЛС</div><div class="wb-meta-v">{{ profile.driverDetails.snils.formatted() }}</div></div>
+                    {% if vehicle %}{% include 'cabinet/waybill/_plate.html.twig' with {number: vehicle.registrationNumber} only %}{% endif %}
+                    <div class="dropdown position-relative z-1 ms-auto" data-controller="dropdown-portal">
+                        <button class="btn btn-link wb-vehicle-kebab" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Действия">
+                            <i class="bi bi-three-dots-vertical" aria-hidden="true"></i>
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-end">
+                            <li><a class="dropdown-item" href="{{ path('app_cabinet_waybills_profile_edit') }}"><i class="bi bi-pencil me-2" aria-hidden="true"></i>Изменить</a></li>
+                        </ul>
                     </div>
-                </section>
-                <section class="wb-view-sec">
-                    <div class="wb-sec-head">
-                        <span class="wb-sheet-tile"><i class="bi bi-geo-alt" aria-hidden="true"></i></span>
-                        <h2 class="wb-sec-title">Базовая точка</h2>
-                    </div>
-                    <div class="wb-meta-v">{{ profile.routeSettings.base.toString() }}</div>
-                </section>
-                <section class="wb-view-sec">
-                    <div class="wb-sec-head">
-                        <span class="wb-sheet-tile"><i class="bi bi-signpost-split" aria-hidden="true"></i></span>
-                        <h2 class="wb-sec-title">Направления</h2>
-                        <span class="wb-sec-count">{{ profile.routeSettings.destinations|length }}</span>
-                    </div>
-                    {% for destination in profile.routeSettings.destinations %}
-                        <div class="wb-dir">
-                            <div class="wb-dir-info">
-                                <div class="wb-dir-addr">{{ destination.location.toString() }}</div>
-                                {% if destination.enterprise is not null %}<div class="wb-dir-ent">{{ destination.enterprise }}</div>{% endif %}
-                            </div>
-                            <div class="wb-dir-dist">{{ destination.distance }} км</div>
-                        </div>
-                    {% else %}
-                        <div class="text-body-secondary">Нет направлений</div>
-                    {% endfor %}
-                </section>
+                </div>
             </div>
         {% else %}
             <div class="wb-empty wb-empty--lg">
                 <i class="bi bi-person-vcard wb-empty-ic" aria-hidden="true"></i>
                 <div class="wb-empty-title">Карточка водителя ещё не создана.</div>
-                <div class="wb-empty-text">Укажите данные водителя, базовую точку и направления.</div>
+                <div class="wb-empty-text">Укажите данные водителя и базовую точку.</div>
                 <a class="wb-btn wb-btn--primary mt-3" href="{{ path('app_cabinet_waybills_profile_edit') }}">Создать карточку</a>
             </div>
         {% endif %}

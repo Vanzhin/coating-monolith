@@ -19,12 +19,7 @@
          data-route-longitude="{{ destination.location.longitude ?? '' }}"
          data-route-distance="{{ destination.distance }}"
          {% if canEditPoint %}title="Редактировать точку"{% endif %}>
-        <span class="wb-route-icon" aria-hidden="true"><i class="bi bi-geo-alt"></i></span>
-        <span class="wb-route-body">
-            <strong class="wb-route-title">{{ routeTitle }}</strong>
-            <small class="wb-route-addr">{{ destination.location.toString() }}</small>
-            <small class="wb-route-km">{{ destination.distance }} км</small>
-        </span>
+        {% include 'cabinet/waybill/location/_route_card.html.twig' with {routeTitle: routeTitle, address: destination.location.toString(), distance: destination.distance} only %}
         {% if canEditRoutes and not locked %}
             <div class="dropdown wb-route-menu">
                 <button type="button" class="btn btn-sm btn-link text-body-secondary p-1" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Действия с точкой «{{ routeTitle }}»" title="Действия с точкой"><i class="bi bi-three-dots-vertical"></i></button>

@@ -13,10 +13,12 @@ import { formatDestinationSelection } from './destination_selection_controller.j
  * возвращает актуальный фрагмент списка, новый отпечаток и счётчики.
  */
 export default class extends Controller {
-    static targets = ['modal', 'title', 'submit', 'index', 'country', 'cityType', 'city', 'street', 'house', 'enterprise', 'latitude', 'longitude', 'distance', 'selected', 'list', 'count', 'locationProof', 'receipt', 'conflictBox', 'conflictAddress'];
+    static values = { draft: Boolean };
+    static targets = ['modal', 'title', 'submit', 'index', 'country', 'cityType', 'city', 'street', 'house', 'enterprise', 'latitude', 'longitude', 'distance', 'selected', 'list', 'count', 'locationProof', 'receipt', 'conflictBox', 'conflictAddress', 'draftCards', 'draftFields', 'draftFieldsTemplate', 'draftCardTemplate'];
 
     connect() {
         this.busy = false;
+        if (this.draftValue && window.bootstrap?.Modal) this.renderDraftCards();
         this.deleteForm = this.element.querySelector('#deleteModal form[data-role="confirm-form"]');
         this.deleteModal = this.element.querySelector('#deleteModal');
         this.onDelete = (event) => this.remove(event);
@@ -26,8 +28,9 @@ export default class extends Controller {
             const trigger = event.relatedTarget;
             this.deleteLocationId = trigger?.dataset.bsLocationId ?? '';
             this.deleteTripTrigger = trigger?.hasAttribute('data-waybill-delete-trip') ? trigger : null;
-            if (this.deleteHint) this.deleteHint.textContent = this.deleteTripTrigger
-                ? 'Поездка будет удалена при сохранении черновика.'
+            this.deleteDraftTrigger = this.draftValue && trigger?.hasAttribute('data-draft-destination-delete') ? trigger : null;
+            if (this.deleteHint) this.deleteHint.textContent = this.deleteTripTrigger || this.deleteDraftTrigger
+                ? (this.deleteDraftTrigger ? 'Направление будет удалено при сохранении профиля.' : 'Поездка будет удалена при сохранении черновика.')
                 : this.defaultDeleteHint;
         };
         this.deleteForm?.addEventListener('submit', this.onDelete);
@@ -70,6 +73,77 @@ export default class extends Controller {
         this.setCatalogId('');
         this.setLocationProof('');
         this.hideConflict();
+    }
+
+    openDraft(event) {
+        if (!this.draftValue || !window.bootstrap?.Modal) return;
+        event.preventDefault();
+        this.draftRow = null;
+        this.create();
+    }
+
+    editDraft(event) {
+        if (event.target.closest('.dropdown') && event.currentTarget.classList.contains('wb-route-row')) return;
+        if (event.type === 'keydown' && event.key === ' ') event.preventDefault();
+        const card = event.currentTarget.closest('.wb-route-row');
+        this.draftRow = this.draftFieldsTargets.find((row) => row.dataset.draftKey === card?.dataset.draftKey);
+        if (!this.draftRow) return;
+        const values = {};
+        for (const field of ['country', 'cityType', 'city', 'street', 'house', 'enterprise', 'distance']) {
+            values[field] = this.draftInput(this.draftRow, field)?.value ?? '';
+        }
+        values.latitude = '';
+        values.longitude = '';
+        this.fill(values, 'Редактирование точки', 'Сохранить');
+        this.setCatalogId(this.draftInput(this.draftRow, 'id')?.value ?? '');
+        this.setLocationProof(this.draftInput(this.draftRow, 'locationProof')?.value ?? '');
+        this.hideConflict();
+    }
+
+    draftInput(row, field) {
+        return row.querySelector(`[name$="[${field}]"]${field === 'id' ? '[data-location-fields-target="locationId"]' : ''}`);
+    }
+
+    renderDraftCards() {
+        if (!this.hasDraftCardsTarget) return;
+        this.draftCardsTarget.hidden = false;
+        this.draftCardsTarget.replaceChildren();
+        const empty = this.element.querySelector('#driver-destinations > .wb-empty');
+        if (empty) empty.classList.toggle('d-none', this.draftFieldsTargets.length > 0);
+        const count = this.element.querySelector('#driver-destinations .wb-sec-count');
+        if (count) count.textContent = this.draftFieldsTargets.length;
+        this.draftFieldsTargets.forEach((row) => {
+            row.hidden = true;
+            row.dataset.draftKey = this.draftInput(row, 'distance').name.match(/^destinations\[([^\]]+)\]/)[1];
+            const card = this.draftCardTemplateTarget.content.firstElementChild.cloneNode(true);
+            card.dataset.draftKey = row.dataset.draftKey;
+            const value = (field) => this.draftInput(row, field)?.value.trim() ?? '';
+            card.querySelector('.wb-route-title').textContent = value('enterprise') || value('city') || value('street') || 'Новая точка';
+            card.querySelector('.wb-route-addr').textContent = ['country', 'city', 'street', 'house'].map(value).filter(Boolean).join(', ');
+            card.querySelector('.wb-route-km').textContent = `${value('distance')} км`;
+            this.draftCardsTarget.append(card);
+        });
+    }
+
+    saveDraft() {
+        if (!this.draftRow) {
+            const keys = this.draftFieldsTargets.map((row) => Number(row.dataset.draftKey)).filter(Number.isSafeInteger);
+            const key = keys.length ? Math.max(...keys) + 1 : 0;
+            const template = document.createElement('template');
+            template.innerHTML = this.draftFieldsTemplateTarget.innerHTML.replaceAll('__INDEX__', String(key));
+            this.draftRow = template.content.firstElementChild;
+            this.element.querySelector('#driver-destinations').append(this.draftRow);
+        }
+        for (const field of ['country', 'cityType', 'city', 'street', 'house', 'enterprise', 'distance']) {
+            const input = this.draftInput(this.draftRow, field);
+            if (input) input.value = this[`${field}Target`].value;
+        }
+        const id = this.draftInput(this.draftRow, 'id');
+        if (id) id.value = this.modalTarget.querySelector('input[name="id"]')?.value ?? '';
+        const proof = this.draftInput(this.draftRow, 'locationProof');
+        if (proof) proof.value = this.locationProofTarget.value;
+        this.renderDraftCards();
+        window.bootstrap.Modal.getOrCreateInstance(this.modalTarget).hide();
     }
 
     rowEdit(event) {
@@ -165,11 +239,26 @@ export default class extends Controller {
 
     async submit(event) {
         event.preventDefault();
+        if (this.draftValue) {
+            this.saveDraft();
+            return;
+        }
         await this.send(event.currentTarget, this.modalTarget);
     }
 
     async remove(event) {
         event.preventDefault();
+        if (this.deleteDraftTrigger) {
+            const trigger = this.deleteDraftTrigger;
+            this.deleteDraftTrigger = null;
+            const card = trigger.isConnected ? trigger.closest('.wb-route-row') : null;
+            if (card) {
+                this.draftFieldsTargets.find((row) => row.dataset.draftKey === card.dataset.draftKey)?.remove();
+                this.renderDraftCards();
+            }
+            window.bootstrap?.Modal?.getOrCreateInstance(this.deleteModal)?.hide();
+            return;
+        }
         if (this.deleteTripTrigger) {
             const trigger = this.deleteTripTrigger;
             this.deleteTripTrigger = null;

@@ -1,0 +1,13 @@
+<section class="wb-view-sec">
+    <div class="wb-sec-head"><span class="wb-sheet-tile"><i class="bi bi-person-vcard" aria-hidden="true"></i></span><h2 class="wb-sec-title">Водитель</h2></div>
+    <div class="wb-kv-grid">
+        <div><div class="wb-meta-k">ФИО</div><div class="wb-meta-v">{{ profile.driverDetails.fullName.fullString() }}</div></div>
+        <div><div class="wb-meta-k">ВОДИТЕЛЬСКОЕ УДОСТОВЕРЕНИЕ</div><div class="wb-meta-v">{{ profile.driverDetails.licenseNumber.formatted() }}</div></div>
+        <div><div class="wb-meta-k">ДАТА ВЫДАЧИ</div><div class="wb-meta-v">{{ profile.driverDetails.licenseIssuedAt|date('d.m.Y') }}</div></div>
+        <div><div class="wb-meta-k">СНИЛС</div><div class="wb-meta-v">{{ profile.driverDetails.snils.formatted() }}</div></div>
+    </div>
+</section>
+<section class="wb-view-sec">
+    <div class="wb-sec-head"><span class="wb-sheet-tile"><i class="bi bi-geo-alt" aria-hidden="true"></i></span><h2 class="wb-sec-title">Базовая точка</h2></div>
+    <div class="wb-meta-v">{{ profile.routeSettings.base.toString() }}</div>
+</section>

@@ -37,25 +37,11 @@
             <input type="hidden" name="locationsReceipt" value="{{ locationsReceipt|default('') }}" data-role="locations-receipt">
             <input type="hidden" name="waybillFormStart" value="1">
 
-            <div class="wb-heading">
+            <div class="wb-heading{{ creating ? ' wb-heading--create' : '' }}">
                 <div class="wb-heading-main">
                     <div class="wb-headingline">
-                        <h1 class="wb-h1">Путевой лист № <input id="number" name="number" class="wb-h1-input" type="text" inputmode="numeric" value="{{ input.number }}" aria-label="Номер путевого листа"{% if creating %} aria-describedby="number-hint"{% endif %}></h1>
-                        <span class="wb-tag {{ locked ? 'wb-tag--done' : 'wb-tag--draft' }}">{{ locked ? 'Утверждён' : 'Черновик' }}</span>
-                    </div>
-                    <div id="sec-period" class="wb-heading-period" data-form-scrollspy-target="section" data-controller="date-range">
-                        <div data-date-range-target="enhanced" hidden>
-                            <label class="visually-hidden" for="period-range">Даты путевого листа</label>
-                            <input id="period-range" class="wb-heading-period-input" type="text" readonly placeholder="Выберите период" data-date-range-target="display" data-action="click->date-range#toggle keydown->date-range#onDisplayKeydown" aria-haspopup="dialog" aria-expanded="false" aria-controls="period-range-calendar" aria-describedby="period-range-hint" aria-label="Период путевого листа">
-                        </div>
-                        <div class="wb-heading-period-fallback" data-date-range-target="fallback">
-                            <label class="visually-hidden" for="from">Начало</label>
-                            <input id="from" name="from" class="wb-heading-period-input" type="date" value="{{ input.from }}" data-date-range-target="from" aria-label="Начало периода" aria-describedby="period-range-hint">
-                            <span aria-hidden="true">—</span>
-                            <label class="visually-hidden" for="to">Окончание</label>
-                            <input id="to" name="to" class="wb-heading-period-input" type="date" value="{{ input.to }}" data-date-range-target="to" aria-label="Окончание периода" aria-describedby="period-range-hint">
-                        </div>
-                        <div id="period-range-calendar" class="date-range-popover" role="dialog" aria-label="Выбор дат путевого листа" data-date-range-target="popup" hidden><div data-date-range-target="calendar"></div></div>
+                        <h1 class="wb-h1">Путевой лист № <input id="number" name="number" class="wb-h1-input" type="text" inputmode="numeric" value="{{ input.number }}" aria-label="Номер путевого листа"{% if creating %} aria-describedby="number-hint"{% if input.suggestedNumber is not null %} placeholder="{{ input.suggestedNumber }}"{% endif %}{% endif %}></h1>
+                        <span class="wb-tag{{ locked ? ' wb-tag--done' : '' }}">{{ locked ? 'Утверждён' : 'Черновик' }}</span>
                     </div>
                     {% if creating %}
                         <div id="number-hint" class="wb-hint">
@@ -68,6 +54,21 @@
                             {% endif %}
                         </div>
                     {% endif %}
+                    <div id="sec-period" class="wb-heading-period" data-form-scrollspy-target="section" data-controller="date-range">
+                        <div class="wb-heading-period-enhanced" data-date-range-target="enhanced" hidden>
+                            <label class="visually-hidden" for="period-range">Даты путевого листа</label>
+                            <i class="bi bi-calendar3" aria-hidden="true"></i>
+                            <input id="period-range" class="wb-heading-period-input" type="text" readonly placeholder="Выберите период" data-date-range-target="display" data-action="click->date-range#toggle keydown->date-range#onDisplayKeydown" aria-haspopup="dialog" aria-expanded="false" aria-controls="period-range-calendar" aria-describedby="period-range-hint" aria-label="Период путевого листа">
+                        </div>
+                        <div class="wb-heading-period-fallback" data-date-range-target="fallback">
+                            <label class="visually-hidden" for="from">Начало</label>
+                            <input id="from" name="from" class="wb-heading-period-input" type="date" value="{{ input.from }}" data-date-range-target="from" aria-label="Начало периода" aria-describedby="period-range-hint">
+                            <span aria-hidden="true">—</span>
+                            <label class="visually-hidden" for="to">Окончание</label>
+                            <input id="to" name="to" class="wb-heading-period-input" type="date" value="{{ input.to }}" data-date-range-target="to" aria-label="Окончание периода" aria-describedby="period-range-hint">
+                        </div>
+                        <div id="period-range-calendar" class="date-range-popover" role="dialog" aria-label="Выбор дат путевого листа" data-date-range-target="popup" hidden><div data-date-range-target="calendar"></div></div>
+                    </div>
                     <div id="period-range-hint" class="wb-hint">Конечная дата входит в период целиком.</div>
                 </div>
                 <div class="wb-heading-actions">
@@ -129,7 +130,7 @@
                                         <div class="wb-empty-title">Нет добавленных поездок</div>
                                         <div class="wb-empty-text">Добавьте поездку вручную или заполните маршрут автоматически</div>
                                     </div>
-                                    {% if not locked %}<button type="button" class="wb-add mt-2" data-action="click->waybill-form#add" data-waybill-form-kind-param="trip" data-waybill-form-js-control hidden><i class="bi bi-plus-lg"></i> Добавить поездку</button>{% endif %}
+                                    {% if not locked %}<button type="button" class="wb-add mt-2 w-100 justify-content-center" data-action="click->waybill-form#add" data-waybill-form-kind-param="trip" data-waybill-form-js-control hidden><i class="bi bi-plus-lg"></i> Добавить поездку</button>{% endif %}
                                     <template data-waybill-form-target="tripTemplate">{% include 'cabinet/waybill/sheet/_trip_row.html.twig' with {trip: input.blankTrip, departure: {country: '', city: '', street: '', house: '', enterprise: ''}, index: '__i__', number: 1, insertable: false, routeIndexByLocationId: routeIndexByLocationId, canEditRoutes: canEditRoutes|default(false), destinationSnapshotSignature: destinationSnapshotSignature, locationProofs: locationProofs|default({}), locationPermissions: locationPermissions|default({})} %}</template>
                                     <template data-waybill-form-target="tripDayTemplate"><div class="wb-day-head" data-day=""><span class="wb-day-date"></span><span class="wb-day-sum"></span></div></template>
                                     <div class="wb-hint">При создании точки страна по умолчанию — «Россия». Следующая поездка копирует предыдущую в обратном направлении с той же датой и расстоянием. Между существующими поездками можно вставить новую.</div>
@@ -285,56 +286,7 @@
         {% endif %}
 
         {% if not locked %}
-            <div class="modal fade wb-modal" id="routeDestinationModal" tabindex="-1" aria-labelledby="routeDestinationModalLabel" aria-hidden="true" data-route-destination-modal-target="modal"
-                 data-action="typeahead:selected->route-destination-modal#select">
-                <div class="modal-dialog modal-lg modal-dialog-centered"><div class="modal-content">
-                    <form method="post" action="{{ path('app_cabinet_waybills_profile_destination_add') }}" data-action="submit->route-destination-modal#submit">
-                        <div class="modal-header"><h5 class="modal-title" id="routeDestinationModalLabel" data-route-destination-modal-target="title">Новая точка</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button></div>
-                        <div class="modal-body">
-                            <input type="hidden" name="_token" value="{{ csrf_token('waybills_route_destination') }}">
-                            <input type="hidden" name="index" data-route-destination-modal-target="index">
-                            <input type="hidden" name="snapshotSignature" value="{{ currentDestinationSnapshotSignature }}">
-                            <input type="hidden" name="locationProof" value="" data-route-destination-modal-target="locationProof">
-                            <input type="hidden" name="waybillId" value="{{ creating ? '' : waybill.getId() }}">
-                            <input type="hidden" name="receipt" value="" data-route-destination-modal-target="receipt">
-                            <div class="wb-field mb-3">
-                                <div class="wb-field-body">
-                                    <label class="wb-field-label" for="route-search">Найти в справочнике</label>
-                                    <input id="route-search" class="wb-field-control" placeholder="Начните вводить адрес…" autocomplete="off"
-                                           data-controller="typeahead"
-                                           data-typeahead-endpoint-value="{{ path('app_cabinet_waybill_location_suggest') }}"
-                                           data-typeahead-hidden-name-value="id"
-                                           data-typeahead-min-length-value="1"
-                                           data-typeahead-allow-create-value="false">
-                                </div>
-                                <i class="bi bi-search wb-field-ic" aria-hidden="true"></i>
-                            </div>
-                            <div class="wb-hint" data-route-destination-modal-target="selected" hidden>Точка выбрана из справочника — проверьте адрес и укажите расстояние.</div>
-                            <div class="wb-hint" data-route-destination-modal-target="selected" hidden>Точка выбрана из справочника — проверьте адрес и укажите расстояние.</div>
-                            <div class="alert alert-warning d-none" data-route-destination-modal-target="conflictBox">
-                                <div class="small mb-2">Точку уже изменили. Актуальная версия: <strong data-route-destination-modal-target="conflictAddress"></strong></div>
-                                <div class="small text-body-secondary mb-2">Ваши введённые значения сохранены. Повторная запись выполнится только по вашему подтверждению.</div>
-                                <button type="button" class="btn btn-sm btn-warning" data-action="click->route-destination-modal#retryWithCurrent">Повторить с актуальными данными</button>
-                            </div>
-                            <div class="row g-3">
-                                <div class="col-md-6"><div class="wb-field"><div class="wb-field-body"><label class="wb-field-label" for="route-country">Страна</label><input id="route-country" name="country" class="wb-field-control" value="Россия" data-route-destination-modal-target="country"></div></div></div>
-                                <div class="col-md-6"><div class="wb-field"><div class="wb-field-body"><label class="wb-field-label" for="route-city-type">Тип населённого пункта</label><select id="route-city-type" name="cityType" class="wb-field-control" data-route-destination-modal-target="cityType"><option value="">Не указан</option>{% for type in settlementTypes %}<option value="{{ type.value }}">{{ type.label() }}</option>{% endfor %}</select></div></div></div>
-                                <div class="col-md-6"><div class="wb-field"><div class="wb-field-body"><label class="wb-field-label" for="route-city">Населённый пункт</label><input id="route-city" name="city" class="wb-field-control" data-route-destination-modal-target="city"></div></div></div>
-                                <div class="col-md-6"><div class="wb-field"><div class="wb-field-body"><label class="wb-field-label" for="route-street">Улица</label><input id="route-street" name="street" class="wb-field-control" data-route-destination-modal-target="street"></div></div></div>
-                                <div class="col-md-6"><div class="wb-field"><div class="wb-field-body"><label class="wb-field-label" for="route-house">Дом</label><input id="route-house" name="house" class="wb-field-control" data-route-destination-modal-target="house"></div></div></div>
-                                <div class="col-md-6"><div class="wb-field"><div class="wb-field-body"><label class="wb-field-label" for="route-enterprise">Предприятие</label><input id="route-enterprise" name="enterprise" class="wb-field-control" data-route-destination-modal-target="enterprise"></div></div></div>
-                                <div class="col-md-6"><div class="wb-field"><div class="wb-field-body"><label class="wb-field-label" for="route-distance">Расстояние до базы, км</label><input id="route-distance" name="distance" class="wb-field-control" type="number" min="1" step="1" required data-route-destination-modal-target="distance"></div></div></div>
-                                <input type="hidden" name="latitude" data-route-destination-modal-target="latitude">
-                                <input type="hidden" name="longitude" data-route-destination-modal-target="longitude">
-                            </div>
-                        </div>
-                        <div class="modal-footer border-0 pt-0 d-flex gap-2">
-                            <button type="button" class="btn btn-secondary flex-fill" data-bs-dismiss="modal">Отмена</button>
-                            <button type="submit" class="btn btn-primary flex-fill" data-route-destination-modal-target="submit">Добавить точку</button>
-                        </div>
-                    </form>
-                </div></div>
-            </div>
+            {% include 'cabinet/waybill/location/_route_destination_modal.html.twig' %}
 
             {% include 'cabinet/waybill/sheet/_destination_selection_modal.html.twig' with {
                 routeDestinations: routeDestinations,
