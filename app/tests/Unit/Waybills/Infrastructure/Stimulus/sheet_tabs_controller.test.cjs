@@ -74,28 +74,3 @@ test('неизвестная вкладка не меняет адрес', () =>
     assert.deepEqual(urls, []);
     assert.deepEqual(saved, {});
 });
-
-test('порядок действий соответствует вкладке без дублирования кнопок', () => {
-    const { controller, buttons } = create();
-    const items = ['cancel', 'remove', 'approve', 'save'];
-    const nodes = Object.fromEntries(items.map((name) => [name, {
-        name,
-        get nextElementSibling() { return nodes[items[items.indexOf(name) + 1]] ?? null; },
-        before(node) {
-            items.splice(items.indexOf(node.name), 1);
-            items.splice(items.indexOf(name), 0, node.name);
-        },
-    }]));
-    buttons.set('.form-savebar', { querySelector: (selector) => {
-        if (selector === '[data-bs-target="#approveWaybillModal"]') return nodes.approve;
-        if (selector === '[data-bs-target="#deleteWaybillModal"]') return nodes.remove;
-        return null;
-    } });
-
-    controller.remember({ target: { getAttribute: () => '#sec-routes' } });
-    assert.deepEqual(items, ['cancel', 'approve', 'remove', 'save']);
-    controller.remember({ target: { getAttribute: () => '#sec-trips' } });
-    assert.deepEqual(items, ['cancel', 'remove', 'approve', 'save']);
-    controller.orderSavebar('trips');
-    assert.deepEqual(items, ['cancel', 'remove', 'approve', 'save']);
-});

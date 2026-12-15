@@ -190,7 +190,7 @@ test('connect preserves the returned target and calculates from the returned tri
     controller.endTarget.value = '0';
     controller.recalculate();
     assert.equal(controller.endTarget.value, '0');
-    assertOdometerPreview(controller, '42 150 км', '84 км', '42 234 км', 'Расхождение: -42 234 км');
+    assertOdometerPreview(controller, '42 150 км', '84 км', '0 км', 'Расхождение: -42 234 км');
 });
 
 test('changing and clearing the target updates the difference in both directions', () => {
@@ -202,19 +202,23 @@ test('changing and clearing the target updates the difference in both directions
     controller.endTarget.value = '200';
     controller.recalculate();
     assert.equal(controller.endTarget.value, '200');
+    assert.equal(controller.calculatedTarget.textContent, '200 км');
     assert.equal(controller.differenceTarget.textContent, 'Расхождение: +16 км');
 
     controller.endTarget.value = '170';
     controller.recalculate();
+    assert.equal(controller.calculatedTarget.textContent, '170 км');
     assert.equal(controller.differenceTarget.textContent, 'Расхождение: -14 км');
 
     controller.endTarget.value = '';
     controller.recalculate();
     assert.equal(controller.endTarget.value, '');
+    assert.equal(controller.calculatedTarget.textContent, '184 км');
     assert.equal(controller.differenceTarget.textContent, 'Расхождение: —');
 
     controller.endTarget.value = 'not-a-number';
     controller.recalculate();
+    assert.equal(controller.calculatedTarget.textContent, '184 км');
     assert.equal(controller.differenceTarget.textContent, 'Расхождение: —');
 });
 
@@ -229,22 +233,22 @@ test('adding, inserting, removing and editing trips preserve the target and refr
     rows.push(routeTrip('10', { city: 'Вторая' }));
     controller.refreshTrips();
     assert.equal(controller.endTarget.value, '42234');
-    assertOdometerPreview(controller, '42 150 км', '94 км', '42 244 км', 'Расхождение: -10 км');
+    assertOdometerPreview(controller, '42 150 км', '94 км', '42 234 км', 'Расхождение: -10 км');
 
     rows.splice(1, 0, routeTrip('20', { city: 'Вставленная' }));
     controller.refreshTrips();
     assert.equal(controller.endTarget.value, '42234');
-    assertOdometerPreview(controller, '42 150 км', '114 км', '42 264 км', 'Расхождение: -30 км');
+    assertOdometerPreview(controller, '42 150 км', '114 км', '42 234 км', 'Расхождение: -30 км');
 
     rows.splice(0, 1);
     controller.refreshTrips();
     assert.equal(controller.endTarget.value, '42234');
-    assertOdometerPreview(controller, '42 150 км', '30 км', '42 180 км', 'Расхождение: +54 км');
+    assertOdometerPreview(controller, '42 150 км', '30 км', '42 234 км', 'Расхождение: +54 км');
 
     rows[0].inputs.distance.value = '25';
     controller.recalculate();
     assert.equal(controller.endTarget.value, '42234');
-    assertOdometerPreview(controller, '42 150 км', '35 км', '42 185 км', 'Расхождение: +49 км');
+    assertOdometerPreview(controller, '42 150 км', '35 км', '42 234 км', 'Расхождение: +49 км');
 });
 
 test('an incomplete or invalid distance makes the whole preview neutral instead of showing a partial sum', () => {
@@ -257,7 +261,7 @@ test('an incomplete or invalid distance makes the whole preview neutral instead 
         rows[1].inputs.distance.value = value;
         controller.recalculate();
         assert.equal(controller.endTarget.value, '150');
-        assertOdometerPreview(controller, '100 км', '—', '—', 'Расхождение: —');
+        assertOdometerPreview(controller, '100 км', '—', '150 км', 'Расхождение: —');
     }
 });
 
@@ -360,7 +364,7 @@ test('manual and catalog address changes preserve the entered odometer', () => {
 
     controller.refreshTrips();
     assert.equal(controller.endTarget.value, '760');
-    assertOdometerPreview(controller, '100 км', '15 км', '115 км', 'Расхождение: +645 км');
+    assertOdometerPreview(controller, '100 км', '15 км', '760 км', 'Расхождение: +645 км');
 });
 
 test('refueling empty state follows dynamic additions and removals', () => {

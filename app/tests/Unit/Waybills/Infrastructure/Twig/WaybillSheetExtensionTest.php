@@ -23,7 +23,7 @@ final class WaybillSheetExtensionTest extends TestCase
         $mileage = $this->mileage($input);
 
         self::assertSame('9 007 199 254 741 000 км', $mileage['distance']);
-        self::assertSame('9 007 199 254 741 100 км', $mileage['calculated']);
+        self::assertSame('9 007 199 254 741 193 км', $mileage['calculated']);
         self::assertSame('9 007 199 254 741 093 км', $mileage['target']);
         self::assertSame('93 км', $mileage['remaining']);
         self::assertSame('93 км', $mileage['remainingSigned']);
@@ -45,7 +45,7 @@ final class WaybillSheetExtensionTest extends TestCase
         $mileage = $this->mileage($input);
 
         self::assertNull($mileage['distance']);
-        self::assertNull($mileage['calculated']);
+        self::assertSame('150 км', $mileage['calculated']);
         self::assertSame('50 км', $mileage['target']);
         self::assertNull($mileage['remaining']);
         self::assertSame('—', $mileage['dayTotals']['2026-01-10']);

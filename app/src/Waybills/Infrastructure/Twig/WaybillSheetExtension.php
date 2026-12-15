@@ -56,10 +56,13 @@ final class WaybillSheetExtension extends AbstractExtension
         }
         $remainingNegative = null !== $remaining && $remaining->isNegative();
         $remainingDistance = null === $remaining ? null : $remaining->abs();
+        // В строке «Одометр start → ...» показываем введённую конечную цель,
+        // а при пустой или некорректной цели — расчётный одометр по поездкам.
+        $calculated = $end ?? (null === $distance || null === $initial ? null : $initial->plus($distance));
 
         return [
             'distance' => null === $distance ? null : $this->format($distance).' км',
-            'calculated' => null === $distance || null === $initial ? null : $this->format($initial->plus($distance)).' км',
+            'calculated' => null === $calculated ? null : $this->format($calculated).' км',
             'target' => null === $range ? null : $this->format($range).' км',
             'remaining' => null === $remainingDistance ? null : $this->format($remainingDistance).' км',
             'remainingSigned' => null === $remainingDistance ? null : ($remainingNegative ? '+' : '').$this->format($remainingDistance).' км',

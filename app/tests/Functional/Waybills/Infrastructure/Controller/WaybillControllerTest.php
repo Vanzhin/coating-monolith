@@ -4839,6 +4839,7 @@ final class WaybillControllerTest extends WebTestCase
         self::assertResponseStatusCodeSame(422);
         self::assertSelectorTextContains('.wb-readout-big', '9 007 199 254 740 993 км');
         self::assertSelectorTextContains('.wb-readout-big', '9 007 199 254 741 093 км');
+        self::assertSelectorTextContains('.wb-readout-line', '9 007 199 254 741 193 км');
         self::assertSelectorTextContains('.wb-day-sum', '9 007 199 254 740 993 км');
         self::assertSelectorTextContains('.wb-autopick-big', '100 км');
         self::assertStringNotContainsString('%', (string) $crawler->filter('.wb-autopick')->text());
@@ -4855,6 +4856,7 @@ final class WaybillControllerTest extends WebTestCase
 
         self::assertResponseStatusCodeSame(422);
         self::assertSelectorTextContains('.wb-readout-big', '—');
+        self::assertSelectorTextContains('.wb-readout-line', '160 км');
         self::assertSelectorTextContains('.wb-day-sum', '—');
         self::assertSelectorTextContains('.wb-autopick-big', '—');
         self::assertSelectorExists('input[name="trips[0][distance]"][value="10"]');

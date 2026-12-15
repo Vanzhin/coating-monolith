@@ -552,18 +552,25 @@ export default class WaybillFormController extends Controller {
         this.syncTargetRange();
         const distance = this.tripDistance();
         this.refreshTripDayTotals();
+        // В строке «Одометр start → ...» показываем введённую конечную цель,
+        // а при пустой или некорректной цели — расчётный одометр по поездкам.
+        const target = this.endTarget.value.trim();
+        let calculated = null;
+        if (/^[0-9]+$/.test(target)) {
+            calculated = BigInt(target);
+        } else if (distance !== null) {
+            calculated = start + distance;
+        }
+        this.calculatedTarget.textContent = null === calculated ? '—' : this.formatKilometers(calculated);
         if (distance === null) {
             this.distanceTarget.textContent = '—';
-            this.calculatedTarget.textContent = '—';
             this.updateAutopick(null, null);
             this.updateDifferenceBadge('Расхождение: —');
             return;
         }
 
-        const calculated = start + distance;
         this.distanceTarget.textContent = this.formatKilometers(distance);
-        this.calculatedTarget.textContent = this.formatKilometers(calculated);
-        this.updateDifference(calculated, distance);
+        this.updateDifference(start + distance, distance);
     }
 
     tripDistance() {

@@ -18,18 +18,8 @@ export default class extends Controller {
     remember(event) {
         const key = this.keyFor(event.target);
         if (null === key) return;
-        this.orderSavebar(key);
         window.history.replaceState(null, '', `#${key}`);
         window.sessionStorage?.setItem(STORAGE_KEY, key);
-    }
-
-    orderSavebar(key) {
-        const bar = this.element.querySelector('.form-savebar');
-        const approve = bar?.querySelector('[data-bs-target="#approveWaybillModal"]');
-        const remove = bar?.querySelector('[data-bs-target="#deleteWaybillModal"]');
-        if (!approve || !remove) return;
-        if (key === 'trips' && remove.nextElementSibling !== approve) approve.before(remove);
-        if (key !== 'trips' && approve.nextElementSibling !== remove) remove.before(approve);
     }
 
     open(event) {

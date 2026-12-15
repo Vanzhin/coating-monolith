@@ -387,12 +387,11 @@ test('waybill layout and dynamic trips work at mobile, tablet and desktop widths
         await openRealMarkup('draft', '#routes');
         const directRoute = await send('Runtime.evaluate', { expression: `JSON.stringify({
             active: document.querySelector('.wb-entry-tab.active')?.dataset.bsTarget,
-            order: Array.from(document.querySelector('.form-savebar').children).map((element) => element.textContent.trim()),
-            radius: getComputedStyle(document.querySelector('.form-savebar')).borderBottomLeftRadius,
+            savebarDisplay: getComputedStyle(document.querySelector('.form-savebar')).display,
         })`, returnByValue: true });
         assert.deepEqual(JSON.parse(directRoute.result.value), {
-            active: '#sec-routes', order: ['Отмена', 'Утвердить', 'Удалить', 'Сохранить'], radius: '0px',
-        }, 'Opening another tab directly keeps the original panel');
+            active: '#sec-routes', savebarDisplay: 'none',
+        }, 'The save panel is shown only on the trips tab');
 
         for (const width of [320, 390, 768, 1024, 1440]) {
             await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 500 });
@@ -410,6 +409,8 @@ test('waybill layout and dynamic trips work at mobile, tablet and desktop widths
                         const rect = bar.getBoundingClientRect();
                         const controls = Array.from(bar.children);
                         return JSON.stringify({
+                            active: document.querySelector('.wb-entry-tab.active')?.dataset.bsTarget,
+                            display: getComputedStyle(bar).display,
                             order: controls.map((element) => element.textContent.trim()),
                             radius: getComputedStyle(bar).borderBottomLeftRadius,
                             approveLabel: getComputedStyle(bar.querySelector('.btn-success span')).display,
@@ -426,11 +427,17 @@ test('waybill layout and dynamic trips work at mobile, tablet and desktop widths
                     })()`, awaitPromise: true, returnByValue: true });
                     const bar = JSON.parse(measurement.result.value);
                     const label = `${width}px ${theme} #${tab}: ${JSON.stringify(bar)}`;
-                    const trips = tab === 'trips';
-                    assert.deepEqual(bar.order, trips ? ['Отмена', 'Удалить', 'Утвердить', 'Сохранить'] : ['Отмена', 'Утвердить', 'Удалить', 'Сохранить'], label);
-                    assert.equal(parseFloat(bar.radius) > 0, trips, label);
-                    assert.equal(bar.approveLabel !== 'none', trips || width >= 768, label);
-                    assert.equal(bar.deleteLabel !== 'none', trips || width >= 768, label);
+                    if (tab !== 'trips') {
+                        assert.equal(bar.active, `#sec-${tab}`, label);
+                        assert.equal(bar.display, 'none', label);
+                        continue;
+                    }
+                    assert.equal(bar.active, '#sec-trips', label);
+                    assert.notEqual(bar.display, 'none', label);
+                    assert.deepEqual(bar.order, ['Отмена', 'Удалить', 'Утвердить', 'Сохранить'], label);
+                    assert.ok(parseFloat(bar.radius) > 0, label);
+                    assert.notEqual(bar.approveLabel, 'none', label);
+                    assert.notEqual(bar.deleteLabel, 'none', label);
                     assert.equal(bar.saveForm, 'waybill-form', label);
                     assert.equal(bar.approval, '#approveWaybillModal', label);
                     assert.equal(bar.deletion, '#deleteWaybillModal', label);
@@ -1173,9 +1180,10 @@ test('waybill layout and dynamic trips work at mobile, tablet and desktop widths
             errors: window.realMarkupErrors,
             trips: document.querySelectorAll('#trip-rows [data-waybill-form-target~="tripRow"]').length,
             active: document.querySelector('.tab-pane.active').id,
+            calculated: document.querySelector('[data-waybill-form-target="calculated"]').textContent,
         })`, returnByValue: true });
         realState = JSON.parse(evaluation.result.value);
-        assert.deepEqual(realState, { errors: [], trips: 0, active: 'sec-trips' }, 'Real creating Twig markup supports add, remove and Bootstrap tabs');
+        assert.deepEqual(realState, { errors: [], trips: 0, active: 'sec-trips', calculated: '110 км' }, 'Real creating Twig markup supports add, remove and Bootstrap tabs, and the odometer readout follows the entered target');
 
         await openRealMarkup('locked');
         evaluation = await send('Runtime.evaluate', { expression: `(async () => {

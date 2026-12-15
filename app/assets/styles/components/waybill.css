@@ -810,7 +810,8 @@ body.wb-module .form-savebar {
   border-radius: var(--wb-radius) var(--wb-radius) 0 0;
   background: color-mix(in srgb, var(--wb-card) 92%, transparent);
 }
-/* Вариант панели для активной вкладки поездок; остальные вкладки не меняем. */
+/* Панель сохранения относится только к вкладке поездок; на остальных вкладках её нет. */
+body.wb-module .wb-sheet-screen:not(:has(#sec-trips.active)) .form-savebar { display: none; }
 body.wb-module .wb-sheet-screen:has(#sec-trips.active) .form-savebar {
   bottom: calc(10px + env(safe-area-inset-bottom, 0px));
   padding: 12px 16px;
