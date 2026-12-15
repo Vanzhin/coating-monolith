@@ -1,5 +1,6 @@
 import { Controller } from '@hotwired/stimulus';
 import { updateLocationCard } from '../location_card.js';
+import { showToast } from '../flash_toast.js';
 
 const locationFields = ['locationId', 'country', 'city', 'cityType', 'street', 'house', 'enterprise'];
 const settlementAbbreviations = { city: 'г.', village: 'д.', selo: 'с.', settlement: 'п.', khutor: 'х.', urban_settlement: 'пгт' };
@@ -258,6 +259,8 @@ export default class WaybillFormController extends Controller {
             updateLocationCard(row.querySelector('[data-location-card="departure"]'), departure, row.closest?.('.wb-sheet-screen'));
             const insertion = row.querySelector('[data-role="trip-insertion"]');
             if (insertion) insertion.hidden = index === rows.length - 1;
+            const replaceDeparture = row.querySelector('[data-location-card="departure"] [data-role="location-replace"]');
+            if (replaceDeparture) replaceDeparture.disabled = index === 0;
             departure = this.destination(row);
             this.updateTripSummary(row, departure);
         }
@@ -362,6 +365,40 @@ export default class WaybillFormController extends Controller {
 
     refreshTripLocations() {
         this.refreshTrips(false);
+    }
+
+    chooseTripLocation(event) {
+        const button = event.currentTarget;
+        const row = button.closest('[data-waybill-form-target~="tripRow"]');
+        const rows = this.tripRows();
+        const index = rows.indexOf(row);
+        const departure = button.dataset.locationSide === 'departure';
+        const targetRow = departure ? rows[index - 1] : row;
+        if (index < 0 || !targetRow) return;
+        const fields = targetRow.querySelector('[data-controller~="location-fields"]');
+        const search = fields?.querySelector('[data-controller~="typeahead"]');
+        const typeahead = search && this.application.getControllerForElementAndIdentifier(search, 'typeahead');
+        const modalElement = document.querySelector('[data-controller~="location-create-modal"]');
+        const modal = modalElement && this.application.getControllerForElementAndIdentifier(modalElement, 'location-create-modal');
+        if (!typeahead || !modal) {
+            showToast('Выбор точки сейчас недоступен.', 'warning');
+            return;
+        }
+        document.getElementById('locationCreateModal')?.addEventListener('hidden.bs.modal', () => {
+            if (button.isConnected) button.focus();
+        }, { once: true });
+        modal.openPicker({
+            createUrlValue: typeahead.createUrlValue,
+            addCreated: (location) => {
+                const currentRows = this.tripRows();
+                const currentIndex = currentRows.indexOf(row);
+                if (currentIndex < 0 || !currentRows.includes(targetRow) || (departure && currentRows[currentIndex - 1] !== targetRow)) {
+                    showToast('Порядок поездок изменился. Выберите точку заново.', 'warning');
+                    return;
+                }
+                typeahead.addCreated(location);
+            },
+        });
     }
 
     refreshRefuelings() {

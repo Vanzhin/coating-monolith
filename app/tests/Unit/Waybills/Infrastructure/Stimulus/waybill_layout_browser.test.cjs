@@ -33,7 +33,6 @@ function tripBrowserForm() {
             <input name="from" value="2026-11-01"><input name="to" value="2026-11-30">
             <input data-waybill-form-target="end" value="150"><span data-waybill-form-target="startOdometer"></span><span data-waybill-form-target="distance"></span><span data-waybill-form-target="calculated"></span>
             <div data-waybill-form-target="difference"><span data-waybill-form-target="differenceText"></span></div>
-            <button id="add-top" type="button" data-action="click->waybill-form#add" data-waybill-form-kind-param="trip">Добавить поездку</button>
             <div id="trip-rows" data-waybill-form-target="tripRows">${Array.from({ length: 20 }, (_, index) => tripBrowserRow(index, index === 19)).join('')}</div>
             <button id="add-bottom" type="button" data-action="click->waybill-form#add" data-waybill-form-kind-param="trip">Добавить поездку</button>
             <template data-waybill-form-target="tripTemplate">${tripBrowserRow('__i__', false, true)}</template>
@@ -252,7 +251,7 @@ test('waybill layout and dynamic trips work at mobile, tablet and desktop widths
                     dateMax: added.querySelector('[name$="[date]"]').max,
                     pickerMin: added.querySelector('[data-controller~="date-picker"]').getAttribute('data-date-picker-min-date-value'),
                     pickerMax: added.querySelector('[data-controller~="date-picker"]').getAttribute('data-date-picker-max-date-value'),
-                    buttons: document.querySelectorAll('#add-top, #add-bottom').length,
+                    buttons: document.querySelectorAll('#add-bottom').length,
                     visible: summaryRect.top >= appbarBottom - 2 && summaryRect.bottom <= Math.min(window.innerHeight, savebarTop) + 2,
                 };
             })()` });
@@ -325,7 +324,7 @@ test('waybill layout and dynamic trips work at mobile, tablet and desktop widths
             assert.deepEqual([result.addition.pickerMin, result.addition.pickerMax], ['2026-11-03', '2026-11-30'], `${width}px: picker date bounds`);
             assert.deepEqual(result.addition.contradiction, { min: '2026-11-04', max: '2026-11-03', value: '2026-11-03', invalid: true, ariaInvalid: 'true' }, `${width}px: contradictory input is preserved and marked`);
             assert.deepEqual(result.addition.dateLimits, { nativeMin: '2026-11-02', nativeMax: '2026-11-30', calendarMin: '2026-11-02', calendarMax: '2026-11-30', value: '2026-11-03', invalid: false }, `${width}px: open calendar follows its neighbour`);
-            assert.equal(result.addition.buttons, 2, `${width}px: both append buttons`);
+            assert.equal(result.addition.buttons, 1, `${width}px: one append button`);
             assert.equal(result.addition.visible, true, `${width}px: appended summary is visible`);
             assert.equal(result.insertion.count, 22, `${width}px: inserted row`);
             assert.equal(result.insertion.open, true, `${width}px: inserted card opens`);
@@ -514,7 +513,13 @@ test('waybill layout and dynamic trips work at mobile, tablet and desktop widths
             const second = rows[1];
             const departure = second.querySelector('[data-location-card="departure"] [data-role="location-edit"]');
             const before = { hidden: departure.hidden, id: departure.dataset.locationId, proof: departure.dataset.locationProof };
-            rows[0].querySelector('[data-action="click->waybill-form#remove"]').click();
+            const deleteModal = document.querySelector('#deleteModal');
+            const shown = new Promise((resolve) => deleteModal.addEventListener('shown.bs.modal', resolve, { once: true }));
+            rows[0].querySelector('[data-waybill-delete-trip]').click();
+            await shown;
+            const hidden = new Promise((resolve) => deleteModal.addEventListener('hidden.bs.modal', resolve, { once: true }));
+            deleteModal.querySelector('form[data-role="confirm-form"]').requestSubmit();
+            await hidden;
             const after = { hidden: departure.hidden, id: departure.dataset.locationId, canEdit: departure.dataset.locationCanEdit };
             return JSON.stringify({ selected, before, after, errors: window.realMarkupErrors });
         })()`, awaitPromise: true, returnByValue: true });
@@ -1391,9 +1396,14 @@ test('waybill layout and dynamic trips work at mobile, tablet and desktop widths
             const target = document.querySelector('#odometerEnd');
             target.value = '110';
             target.dispatchEvent(new Event('input', { bubbles: true }));
-            while (document.querySelector('#trip-rows [data-action="click->waybill-form#remove"]')) {
-                document.querySelector('#trip-rows [data-action="click->waybill-form#remove"]').click();
-                await pause();
+            const modal = document.querySelector('#deleteModal');
+            while (document.querySelector('#trip-rows [data-waybill-delete-trip]')) {
+                const shown = new Promise((resolve) => modal.addEventListener('shown.bs.modal', resolve, { once: true }));
+                document.querySelector('#trip-rows [data-waybill-delete-trip]').click();
+                await shown;
+                const hidden = new Promise((resolve) => modal.addEventListener('hidden.bs.modal', resolve, { once: true }));
+                modal.querySelector('form[data-role="confirm-form"]').requestSubmit();
+                await hidden;
             }
         })()`, awaitPromise: true });
         await send('Runtime.evaluate', { expression: `(async () => {

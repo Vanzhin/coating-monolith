@@ -7,6 +7,7 @@ const vm = require('node:vm');
 const source = fs.readFileSync(path.resolve(__dirname, '../../../../../assets/controllers/route_destination_modal_controller.js'), 'utf8')
     .replace("import { Controller } from '@hotwired/stimulus';", 'class Controller {}')
     .replace("import { showToast } from '../flash_toast.js';", 'function showToast(message, type) { toasts.push({ message, type }); }')
+    .replace("import { updateLocationRouteState } from '../location_card.js';", fs.readFileSync(path.resolve(__dirname, '../../../../../assets/location_card.js'), 'utf8').replaceAll('export function ', 'function '))
     .replace("import { formatDestinationSelection } from './destination_selection_controller.js';", fs.readFileSync(path.resolve(__dirname, '../../../../../assets/controllers/destination_selection_controller.js'), 'utf8').match(/export function formatDestinationSelection\([\s\S]*?\n\}/)[0].replace('export function', 'function'))
     .replace('export default class extends Controller', 'class RouteDestinationModalController extends Controller');
 
@@ -22,6 +23,45 @@ const context = {
 const RouteDestinationModalController = vm.runInNewContext(`${source}\nRouteDestinationModalController;`, context);
 
 const fields = ['country', 'cityType', 'city', 'street', 'house', 'enterprise', 'latitude', 'longitude', 'distance', 'index'];
+
+test('общая модалка подтверждает удаление поездки из формы, не вызывая удаление маршрута', async () => {
+    const controller = new RouteDestinationModalController();
+    const listeners = {};
+    const hint = { textContent: 'Действие необратимо.' };
+    const deleteForm = { addEventListener(name, callback) { listeners.submit = callback; } };
+    const deleteModal = { querySelector: () => hint, addEventListener(name, callback) { listeners.open = callback; } };
+    controller.element = { querySelector: (selector) => selector.includes('form') ? deleteForm : deleteModal };
+    const form = {};
+    const trigger = { dataset: {}, isConnected: true, hasAttribute: () => true, closest: () => form };
+    let removed;
+    controller.application = { getControllerForElementAndIdentifier: () => ({ remove: (event) => { removed = event; } }) };
+    controller.send = () => { throw new Error('нельзя отправлять удаление маршрута'); };
+    controller.connect();
+    listeners.open({ relatedTarget: trigger });
+    assert.match(hint.textContent, /сохранении черновика/);
+    assert.equal(removed, undefined);
+    let prevented = false;
+    await controller.remove({ preventDefault() { prevented = true; }, currentTarget: deleteForm });
+    assert.equal(prevented, true);
+    assert.equal(removed.currentTarget, trigger);
+    assert.equal(removed.params.kind, 'trip');
+    assert.equal(hidden.at(-1), deleteModal);
+
+    listeners.open({ relatedTarget: { dataset: { bsLocationId: 'location' }, hasAttribute: () => false } });
+    assert.equal(hint.textContent, 'Действие необратимо.');
+    assert.equal(controller.deleteTripTrigger, null);
+    assert.equal(controller.deleteLocationId, 'location');
+});
+
+test('удалённая до подтверждения строка не меняет форму', async () => {
+    const controller = new RouteDestinationModalController();
+    controller.deleteTripTrigger = { isConnected: false };
+    controller.deleteModal = {};
+    controller.application = { getControllerForElementAndIdentifier: () => { throw new Error('строка уже удалена'); } };
+    controller.send = () => { throw new Error('нельзя отправлять удаление маршрута'); };
+    await controller.remove({ preventDefault() {} });
+    assert.equal(controller.deleteTripTrigger, null);
+});
 
 function modal(values = {}) {
     shown.length = 0;
@@ -158,18 +198,19 @@ test('после изменения точки явный выбор подпи�
 test('серверный список синхронизирует избранное и подпись обеих карточек без изменения ввода листа', () => {
     const { controller, inputs } = setupSend();
     function card(id) {
-        const elements = { 'route-badge': {}, 'route-add': {}, 'route-remove': { dataset: {} } };
+        const elements = { 'route-add': {}, 'route-remove': { dataset: {} } };
         return { dataset: { locationCardId: id }, elements, querySelector: (selector) => elements[selector.match(/"(.+)"/)[1]] };
     }
     const departure = card('base');
     const destination = card('new');
+    const duplicate = card('new');
     controller.listTarget.querySelectorAll = (selector) => selector === '.wb-route-row' ? [{ dataset: { routeId: 'new' } }] : [];
-    controller.element.querySelectorAll = () => [departure, destination];
+    controller.element.querySelectorAll = () => [departure, destination, duplicate];
     controller.applyResult(result());
     assert.equal(controller.element.dataset.routeLocationIds, 'new');
     assert.equal(departure.elements['route-add'].hidden, false);
-    assert.equal(departure.elements['route-badge'].hidden, true);
     assert.equal(destination.elements['route-remove'].hidden, false);
+    assert.equal(duplicate.elements['route-remove'].hidden, false);
     assert.equal(destination.elements['route-remove'].dataset.bsSnapshot, 'fresh');
     assert.equal(inputs['input[name="odometer"]'].value, '12345');
 });

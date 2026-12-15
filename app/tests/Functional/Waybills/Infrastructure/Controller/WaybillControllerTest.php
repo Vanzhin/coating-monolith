@@ -308,6 +308,12 @@ final class WaybillControllerTest extends WebTestCase
 
         $crawler = $this->client->request('GET', $showUrl.'/edit');
         self::assertSelectorCount(3, '[data-role="location-edit"][data-location-id="'.(string) $destination->id.'"]');
+        self::assertSelectorCount(3, '[data-location-card-id="'.(string) $destination->id.'"] [data-role="route-remove"][aria-pressed="true"] .bi-star-fill');
+        self::assertSelectorExists('[data-location-card-id="'.(string) $base->id.'"] [data-role="route-add"][aria-pressed="false"] .bi-star');
+        self::assertSelectorCount(3, '#trip-rows [data-location-card="departure"] [data-role="location-replace"][disabled][hidden]');
+        self::assertSelectorCount(3, '#trip-rows [data-location-card="destination"] [data-role="location-replace"][hidden]');
+        self::assertSelectorCount(3, '#trip-rows [data-location-fields-target="fallbackDetails"][open]');
+        self::assertSelectorNotExists('#trip-rows [data-role="route-badge"]');
         self::assertSelectorExists('#sec-routes .wb-route-row[data-route-id="'.(string) $destination->id.'"][role="button"]');
         self::assertSelectorExists('#destinationSelectionModal .wb-select-row[data-destination-id="'.(string) $destination->id.'"]');
         $initial = json_decode((string) $crawler->filter('#waybill-form')->attr('data-waybill-form-initial-location-value'), true, flags: JSON_THROW_ON_ERROR);
@@ -3530,7 +3536,7 @@ final class WaybillControllerTest extends WebTestCase
         self::assertSelectorExists('template[data-waybill-form-target="tripTemplate"] details:not([open]) input[name="trips[__i__][city]"]');
         self::assertSelectorExists('#trip-rows [data-role="trip-insertion"][hidden] button.dropdown-item[data-action="click->waybill-form#insert"]');
         self::assertSelectorTextContains('#trip-rows [data-role="trip-insertion"] button', 'Добавить поездку ниже');
-        self::assertSelectorExists('#trip-rows details .wb-trip-footer button[data-action="click->waybill-form#remove"][data-waybill-form-kind-param="trip"]');
+        self::assertSelectorExists('#trip-rows details .wb-trip-footer button.btn.btn-sm.btn-outline-danger[data-bs-toggle="modal"][data-bs-target="#deleteModal"][data-bs-title="поездку"][data-waybill-delete-trip]');
         self::assertSelectorExists('#trip-rows details .wb-trip-from [data-role="departure"].wb-meta-v');
         self::assertSelectorExists('#trip-rows details .bi-arrow-down');
         self::assertSelectorExists('#trip-rows [data-location-fields-card-value="true"] [data-location-fields-target="searchInput"][data-controller="typeahead"]');
@@ -3764,7 +3770,7 @@ final class WaybillControllerTest extends WebTestCase
         self::assertSelectorExists('template[data-waybill-form-target="tripTemplate"] input[name="trips[__i__][country]"][value=""]');
         self::assertSelectorExists('template[data-waybill-form-target="tripTemplate"] input[name="trips[__i__][city]"][data-action="input->waybill-form#refreshTripLocations"]');
         self::assertSelectorExists('template[data-waybill-form-target="tripTemplate"] [data-role="trip-insertion"][hidden] button[data-action="click->waybill-form#insert"]');
-        self::assertSelectorExists('template[data-waybill-form-target="tripTemplate"] .wb-trip-footer button[data-action="click->waybill-form#remove"][data-waybill-form-kind-param="trip"]');
+        self::assertSelectorExists('template[data-waybill-form-target="tripTemplate"] .wb-trip-footer button.btn.btn-sm.btn-outline-danger[data-bs-toggle="modal"][data-bs-target="#deleteModal"][data-bs-title="поездку"][data-waybill-delete-trip]');
         self::assertSelectorExists('template[data-waybill-form-target="tripTemplate"] [data-location-fields-card-value="true"] input[data-controller="typeahead"][data-location-fields-target="searchInput"]');
         self::assertSelectorNotExists('template[data-waybill-form-target="tripTemplate"] [data-action="click->location-fields#toggleManual"]');
         self::assertSelectorExists('template[data-waybill-form-target="tripTemplate"] [data-location-fields-card-value="true"] [data-location-fields-target="clearButton"]');
@@ -3779,8 +3785,8 @@ final class WaybillControllerTest extends WebTestCase
         self::assertSelectorNotExists('template[data-waybill-form-target="absenceTemplate"] [data-controller="date-picker"]');
         $crawler = $this->client->getCrawler();
         $this->assertSearchableTripLocationFields($crawler, '__i__', template: true);
-        self::assertCount(2, $crawler->filter('#sec-trips button.wb-add[data-action="click->waybill-form#add"][data-waybill-form-kind-param="trip"]'));
-        self::assertSelectorExists('#sec-trips > .wb-sec-head button.wb-add[data-waybill-form-kind-param="trip"]');
+        self::assertCount(1, $crawler->filter('#sec-trips button.wb-add[data-action="click->waybill-form#add"][data-waybill-form-kind-param="trip"]'));
+        self::assertSelectorNotExists('#sec-trips > .wb-sec-head button.wb-add[data-waybill-form-kind-param="trip"]');
         self::assertSelectorExists('#trip-journal > button.wb-add.mt-2[data-action="click->waybill-form#add"][data-waybill-form-kind-param="trip"]');
         foreach (['refueling' => 'заправку', 'absence' => 'период'] as $kind => $label) {
             self::assertSelectorExists(sprintf('template[data-waybill-form-target="%sTemplate"] button.btn.btn-sm.btn-link.text-danger[data-action="click->waybill-form#remove"][title="Удалить %s"][aria-label="Удалить %s"] i.bi.bi-trash', $kind, $label, $label));
@@ -4395,6 +4401,9 @@ final class WaybillControllerTest extends WebTestCase
         self::assertSelectorExists('#waybill-form fieldset.wb-form-fields[disabled]');
         self::assertStringNotContainsString('destination-selection', (string) $crawler->filter('.wb-sheet-screen')->attr('data-controller'));
         self::assertSelectorNotExists('#destinationSelectionModal');
+        self::assertSelectorNotExists('#trip-rows [data-role="location-replace"]');
+        self::assertSelectorNotExists('#trip-rows [data-role="route-add"]');
+        self::assertSelectorNotExists('#trip-rows [data-role="route-remove"]');
         self::assertCount(4, $crawler->filter('.wb-entry-tabs > button:not([disabled])'));
         self::assertCount(0, $crawler->filter('fieldset[disabled] .wb-entry-tabs'));
         self::assertSelectorNotExists('#sec-trips button.wb-add[data-waybill-form-kind-param="trip"]');

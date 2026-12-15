@@ -1,5 +1,6 @@
 import { Controller } from '@hotwired/stimulus';
 import { showToast } from '../flash_toast.js';
+import { updateLocationRouteState } from '../location_card.js';
 import { formatDestinationSelection } from './destination_selection_controller.js';
 
 /**
@@ -19,7 +20,16 @@ export default class extends Controller {
         this.deleteForm = this.element.querySelector('#deleteModal form[data-role="confirm-form"]');
         this.deleteModal = this.element.querySelector('#deleteModal');
         this.onDelete = (event) => this.remove(event);
-        this.onDeleteOpen = (event) => { this.deleteLocationId = event.relatedTarget?.dataset.bsLocationId ?? ''; };
+        this.deleteHint = this.deleteModal?.querySelector('.modal-body p');
+        this.defaultDeleteHint = this.deleteHint?.textContent ?? '';
+        this.onDeleteOpen = (event) => {
+            const trigger = event.relatedTarget;
+            this.deleteLocationId = trigger?.dataset.bsLocationId ?? '';
+            this.deleteTripTrigger = trigger?.hasAttribute('data-waybill-delete-trip') ? trigger : null;
+            if (this.deleteHint) this.deleteHint.textContent = this.deleteTripTrigger
+                ? 'Поездка будет удалена при сохранении черновика.'
+                : this.defaultDeleteHint;
+        };
         this.deleteForm?.addEventListener('submit', this.onDelete);
         this.deleteModal?.addEventListener('show.bs.modal', this.onDeleteOpen);
     }
@@ -160,6 +170,15 @@ export default class extends Controller {
 
     async remove(event) {
         event.preventDefault();
+        if (this.deleteTripTrigger) {
+            const trigger = this.deleteTripTrigger;
+            this.deleteTripTrigger = null;
+            const form = trigger.isConnected && trigger.closest('[data-controller~="waybill-form"]');
+            const waybill = form && this.application.getControllerForElementAndIdentifier(form, 'waybill-form');
+            if (waybill) waybill.remove({ currentTarget: trigger, params: { kind: 'trip' } });
+            window.bootstrap?.Modal?.getOrCreateInstance(this.deleteModal)?.hide();
+            return;
+        }
         await this.send(event.currentTarget, document.getElementById('deleteModal'));
     }
 
@@ -317,17 +336,7 @@ export default class extends Controller {
             const ids = new Set(Array.from(this.listTarget.querySelectorAll('.wb-route-row'), (row) => row.dataset.routeId).filter(Boolean));
             this.element.dataset.routeLocationIds = [...ids].join(',');
             for (const card of this.element.querySelectorAll('[data-location-card]')) {
-                const id = card.dataset.locationCardId;
-                const inRoutes = Boolean(id && ids.has(id));
-                const badge = card.querySelector('[data-role="route-badge"]');
-                const add = card.querySelector('[data-role="route-add"]');
-                const remove = card.querySelector('[data-role="route-remove"]');
-                if (badge) badge.hidden = !inRoutes;
-                if (add) add.hidden = !id || inRoutes;
-                if (remove) {
-                    remove.hidden = !inRoutes;
-                    remove.dataset.bsSnapshot = payload.signature;
-                }
+                updateLocationRouteState(card, this.element);
             }
             for (const button of this.listTarget.querySelectorAll('[data-bs-snapshot]')) button.dataset.bsSnapshot = payload.signature;
         }

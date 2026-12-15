@@ -5,17 +5,16 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const assets = path.resolve(__dirname, '../../../../../assets');
-const source = fs.readFileSync(path.join(assets, 'location_card.js'), 'utf8').replace('export function ', 'function ');
+const source = fs.readFileSync(path.join(assets, 'location_card.js'), 'utf8').replaceAll('export function ', 'function ');
 const update = vm.runInNewContext(`${source}\nupdateLocationCard;`);
 const placeholder = '00000000-0000-0000-0000-000000000000';
 
 function card() {
-    const badge = {};
     const edit = { dataset: { updateUrlTemplate: `/locations/${placeholder}` } };
     const add = { dataset: {} };
     const remove = { dataset: { deleteUrlTemplate: `/routes/${placeholder}` } };
-    const roles = { 'route-badge': badge, 'location-edit': edit, 'route-add': add, 'route-remove': remove };
-    return { badge, edit, add, remove, dataset: {}, querySelector(selector) { return roles[selector.match(/"(.+)"/)[1]]; } };
+    const roles = { 'location-edit': edit, 'route-add': add, 'route-remove': remove };
+    return { edit, add, remove, dataset: {}, querySelector(selector) { return roles[selector.match(/"(.+)"/)[1]]; } };
 }
 
 test('switching a card replaces every URL, id and address, then clearing hides actions', () => {
@@ -31,14 +30,12 @@ test('switching a card replaces every URL, id and address, then clearing hides a
     assert.equal(element.remove.dataset.bsUrl, '/routes/new');
     assert.equal(element.remove.dataset.bsLocationId, 'new');
     assert.equal(element.remove.dataset.bsSnapshot, 'fresh');
-    assert.equal(element.badge.hidden, false);
     assert.equal(element.add.hidden, true);
     assert.equal(element.remove.hidden, false);
     update(element, {}, screen);
     assert.equal(element.edit.hidden, true);
     assert.equal(element.add.hidden, true);
     assert.equal(element.remove.hidden, true);
-    assert.equal(element.badge.hidden, true);
 });
 
 test('blank dynamic card and departure get actions when a non-favourite location is assigned', () => {
@@ -47,7 +44,6 @@ test('blank dynamic card and departure get actions when a non-favourite location
         assert.equal(element.edit.hidden, false);
         assert.equal(element.add.hidden, false);
         assert.equal(element.remove.hidden, true);
-        assert.equal(element.badge.hidden, true);
     }
 });
 
@@ -72,10 +68,19 @@ test('permission follows the current point, including unknown and foreign points
 });
 
 test('locked card without action controls can still display favourite status', () => {
-    const badge = {};
-    const element = { dataset: {}, querySelector: (selector) => selector.includes('route-badge') ? badge : null };
+    const classes = new Set();
+    const icon = { classList: { toggle(name, enabled) { if (enabled) classes.add(name); else classes.delete(name); } } };
+    const status = { attributes: {}, setAttribute(name, value) { this.attributes[name] = value; }, querySelector: () => icon };
+    const element = { dataset: {}, querySelector: (selector) => selector.includes('route-status') ? status : null };
     update(element, { id: 'new' }, { dataset: { routeLocationIds: 'new' } });
-    assert.equal(badge.hidden, false);
+    assert.equal(status.hidden, false);
+    assert.equal(status.attributes['aria-pressed'], 'true');
+    assert.equal(classes.has('bi-star-fill'), true);
+    update(element, { id: 'other' }, { dataset: { routeLocationIds: 'new' } });
+    assert.equal(status.attributes['aria-pressed'], 'false');
+    assert.equal(classes.has('bi-star'), true);
+    update(element, {}, { dataset: { routeLocationIds: 'new' } });
+    assert.equal(status.hidden, true);
 });
 
 test('edit modal uses the POST endpoint', () => {
