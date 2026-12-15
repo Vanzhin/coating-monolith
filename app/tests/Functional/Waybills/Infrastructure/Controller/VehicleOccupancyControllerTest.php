@@ -201,8 +201,8 @@ final class VehicleOccupancyControllerTest extends WebTestCase
         $this->client->request('GET', $url);
         self::assertResponseIsSuccessful();
         self::assertSelectorTextContains('h1', 'Другая машина');
-        self::assertSelectorTextContains('.wb-kv-grid', '30.00000000000000000001');
-        self::assertSelectorNotExists('.modal');
+        self::assertSelectorTextContains('.wb-view-screen .wb-kv-grid', '30.00000000000000000001');
+        self::assertSelectorNotExists('.wb-view-screen .modal');
     }
 
     public function test_preview_and_page_return_not_found_for_missing_vehicle(): void
