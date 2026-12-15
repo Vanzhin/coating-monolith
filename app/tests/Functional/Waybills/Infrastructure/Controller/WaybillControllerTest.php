@@ -7,6 +7,7 @@ namespace App\Tests\Functional\Waybills\Infrastructure\Controller;
 use App\Shared\Application\Command\CommandBusInterface;
 use App\Shared\Application\Query\QueryBusInterface;
 use App\Shared\Domain\Aggregate\Collection\StringCollection;
+use App\Shared\Domain\Aggregate\ValueObject\PositiveNumber;
 use App\Shared\Domain\Audit\TrackedClassRepositoryInterface;
 use App\Shared\Domain\Security\AuthUserFetcherInterface;
 use App\Shared\Domain\ValueObject\DateTimeInterval;
@@ -3898,16 +3899,19 @@ final class WaybillControllerTest extends WebTestCase
         $input['odometerEnd'] = '115';
         $input['refuelings'] = [['id' => '', 'date' => '2026-01-10T12:00', 'fuelType' => 'АИ-95', 'quantity' => '2']];
         $input['trips'] = [['id' => '', 'date' => '2026-01-10T12:00', 'distance' => '15', 'country' => 'Россия', 'city' => 'Клиент']];
-        $this->connection->executeStatement('UPDATE pg_temp.waybills_vehicle SET current_odometer = 110, fuel_remaining = 31 WHERE id = ?', [$this->vehicleId]);
+        $this->connection->executeStatement('UPDATE pg_temp.waybills_vehicle SET current_odometer = 110, fuel_remaining = 31, consumption_rate = \'12\'::jsonb WHERE id = ?', [$this->vehicleId]);
         static::getContainer()->get(EntityManagerInterface::class)->clear();
 
-        $this->client->request('POST', $url, $input);
+        $crawler = $this->client->request('POST', $url, $input);
         self::assertResponseStatusCodeSame(422);
         self::assertSelectorTextContains('.form-alert', 'Показания автомобиля изменились');
         self::assertSelectorExists('input[name="odometerEnd"][value="115"]');
         self::assertSelectorExists('input[name="refuelings[0][quantity]"][value="2"]');
         self::assertSelectorExists('input[name="trips[0][city]"][value="Клиент"]');
         self::assertSelectorExists('button[name="action"][value="refresh_readings"]');
+        self::assertSame('12', $crawler->filter('#waybill-form')->attr('data-waybill-form-consumption-rate-value'));
+        self::assertSame('110', $crawler->filter('#waybill-form')->attr('data-waybill-form-norm-start-value'));
+        self::assertSame('31', $crawler->filter('#waybill-form')->attr('data-waybill-form-initial-fuel-value'));
         self::assertSame(0, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM pg_temp.waybills_waybill'));
         $input['action'] = 'refresh_readings';
         $crawler = $this->client->request('POST', $url, $input);
@@ -3916,6 +3920,9 @@ final class WaybillControllerTest extends WebTestCase
         self::assertSelectorExists('input[name="initialFuel"][value="31"]');
         self::assertSelectorExists('input[name="odometerEnd"][value="115"]');
         self::assertSelectorExists('input[name="trips[0][city]"][value="Клиент"]');
+        self::assertSame('110', $crawler->filter('#waybill-form')->attr('data-waybill-form-start-value'));
+        self::assertSame('31', $crawler->filter('#waybill-form')->attr('data-waybill-form-initial-fuel-value'));
+        self::assertSame('12', $crawler->filter('#waybill-form')->attr('data-waybill-form-consumption-rate-value'));
         $input['initialOdometer'] = $crawler->filter('input[name="initialOdometer"]')->attr('value');
         $input['initialFuel'] = $crawler->filter('input[name="initialFuel"]')->attr('value');
         $input['odometerEnd'] = '';
@@ -4863,6 +4870,190 @@ final class WaybillControllerTest extends WebTestCase
         self::assertSelectorExists('input[name="trips[1][distance]"][value=""]');
     }
 
+    public function test_create_form_shows_fuel_norm_readout_without_posting_it(): void
+    {
+        $this->setVehicleConsumptionRate(10.25);
+        $url = '/cabinet/waybill/sheets/new/'.$this->vehicleId;
+        $crawler = $this->client->request('GET', $url);
+        self::assertResponseIsSuccessful();
+        $form = $crawler->filter('#waybill-form');
+        self::assertSame('10.25', $form->attr('data-waybill-form-consumption-rate-value'));
+        self::assertSame($crawler->filter('input[name="initialOdometer"]')->attr('value'), $form->attr('data-waybill-form-start-value'));
+        self::assertSame($crawler->filter('input[name="initialOdometer"]')->attr('value'), $form->attr('data-waybill-form-norm-start-value'));
+        self::assertSame($crawler->filter('input[name="initialFuel"]')->attr('value'), $form->attr('data-waybill-form-initial-fuel-value'));
+        self::assertSame('', $form->attr('data-waybill-form-legacy-refueling-total-value'));
+
+        $fuelNorm = $crawler->filter('#sec-refuel [data-waybill-form-target="fuelNormValue"]');
+        self::assertCount(1, $fuelNorm);
+        self::assertSame('—', trim($fuelNorm->text()));
+        self::assertSame('0', $fuelNorm->attr('tabindex'));
+        self::assertSame('img', $fuelNorm->attr('role'));
+        self::assertSame('tooltip', $fuelNorm->attr('data-bs-toggle'));
+        self::assertStringContainsString('Расчётный одометр по норме', (string) $fuelNorm->attr('title'));
+
+        $indicator = $crawler->filter('#odometer-control [data-waybill-form-target="odometerNormIndicator"]');
+        self::assertCount(1, $indicator);
+        self::assertSame('—', trim($indicator->text()));
+        self::assertSame('0', $indicator->attr('tabindex'));
+        self::assertSame('img', $indicator->attr('role'));
+        self::assertSame('tooltip', $indicator->attr('data-bs-toggle'));
+        self::assertStringContainsString('По норме топлива', (string) $indicator->attr('title'));
+        self::assertCount(1, $indicator->filter('i.bi-fuel-pump'));
+        self::assertCount(0, $indicator->filter('.wb-hint'));
+        self::assertCount(0, $crawler->filter('#waybill-form [name="consumptionRate"]'));
+        self::assertCount(0, $crawler->filter('#sec-refuel .wb-summary--norm .wb-hint'));
+        self::assertSelectorExists('#sec-refuel input[name="fuelRemaining"][data-waybill-form-target~="fuelRemaining"][data-action*="waybill-form#recalculate"]');
+
+        $input = $this->creationInput($crawler);
+        $input['consumptionRate'] = '999';
+        $input['initialOdometer'] = '999';
+        $input['initialFuel'] = '999';
+        $input['odometerEnd'] = '120';
+        $input['fuelRemaining'] = '';
+        $crawler = $this->client->request('POST', $url, $input);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorExists('.form-alert');
+        self::assertSame('10.25', $crawler->filter('#waybill-form')->attr('data-waybill-form-consumption-rate-value'));
+        self::assertSame('100', $crawler->filter('#waybill-form')->attr('data-waybill-form-norm-start-value'));
+        self::assertSame('30.00000000000000000001', $crawler->filter('#waybill-form')->attr('data-waybill-form-initial-fuel-value'));
+        self::assertSelectorExists('input[name="initialOdometer"][value="999"]');
+        self::assertSelectorExists('input[name="initialFuel"][value="999"]');
+        self::assertSelectorExists('input[name="odometerEnd"][value="120"]');
+        self::assertCount(0, $crawler->filter('#waybill-form [name="consumptionRate"]'));
+        self::assertSame(0, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM pg_temp.waybills_waybill'));
+    }
+
+    public function test_fuel_norm_readout_falls_back_to_missing_norm_in_create_edit_and_locked_sheets(): void
+    {
+        $url = '/cabinet/waybill/sheets/new/'.$this->vehicleId;
+        $crawler = $this->client->request('GET', $url);
+        self::assertResponseIsSuccessful();
+        self::assertSame('', $crawler->filter('#waybill-form')->attr('data-waybill-form-consumption-rate-value'));
+        foreach (['#sec-refuel [data-waybill-form-target="fuelNormValue"]', '#odometer-control [data-waybill-form-target="odometerNormIndicator"]'] as $selector) {
+            $node = $crawler->filter($selector);
+            self::assertCount(1, $node, $selector);
+            self::assertSame('—', trim($node->text()), $selector);
+            self::assertStringContainsString('Не указана норма расхода автомобиля', (string) $node->attr('title'), $selector);
+            self::assertStringContainsString('Не указана норма расхода автомобиля', (string) $node->attr('aria-label'), $selector);
+        }
+
+        $input = $this->creationInput($crawler);
+        $input['consumptionRate'] = '10';
+        $input['fuelRemaining'] = '';
+        $crawler = $this->client->request('POST', $url, $input);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame('', $crawler->filter('#waybill-form')->attr('data-waybill-form-consumption-rate-value'));
+        self::assertStringContainsString('Не указана норма расхода автомобиля', (string) $crawler->filter('#odometer-control [data-waybill-form-target="odometerNormIndicator"]')->attr('title'));
+
+        $input = $this->creationInput($crawler);
+        $input['fuelRemaining'] = '30';
+        $this->client->request('POST', $url, $input);
+        self::assertResponseRedirects();
+        $showUrl = $this->client->getResponse()->headers->get('Location');
+        self::assertNotNull($showUrl);
+        $crawler = $this->client->request('GET', $showUrl.'/edit');
+        self::assertSame('', $crawler->filter('#waybill-form')->attr('data-waybill-form-consumption-rate-value'));
+        self::assertStringContainsString('Не указана норма расхода автомобиля', (string) $crawler->filter('#odometer-control [data-waybill-form-target="odometerNormIndicator"]')->attr('title'));
+
+        $edit = $this->editInput($crawler);
+        $edit['consumptionRate'] = '10';
+        $edit['fuelRemaining'] = '';
+        $crawler = $this->client->request('POST', $showUrl.'/edit', $edit);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame('', $crawler->filter('#waybill-form')->attr('data-waybill-form-consumption-rate-value'));
+        self::assertStringContainsString('Не указана норма расхода автомобиля', (string) $crawler->filter('#odometer-control [data-waybill-form-target="odometerNormIndicator"]')->attr('title'));
+
+        $crawler = $this->client->request('GET', $showUrl.'/edit');
+        $this->submitApproval($crawler);
+        self::assertResponseRedirects($showUrl);
+        $crawler = $this->client->followRedirect();
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('.wb-heading .wb-tag', 'Утверждён');
+        self::assertSame('', $crawler->filter('#waybill-form')->attr('data-waybill-form-consumption-rate-value'));
+        self::assertStringContainsString('Не указана норма расхода автомобиля', (string) $crawler->filter('#sec-refuel [data-waybill-form-target="fuelNormValue"]')->attr('title'));
+        self::assertStringContainsString('Не указана норма расхода автомобиля', (string) $crawler->filter('#odometer-control [data-waybill-form-target="odometerNormIndicator"]')->attr('title'));
+        self::assertSelectorExists('#odometer-control [data-waybill-form-target="odometerNormIndicator"][tabindex="0"]:not([disabled])');
+    }
+
+    public function test_edit_form_uses_current_vehicle_fuel_norm_and_ignores_posted_norm(): void
+    {
+        $this->setVehicleConsumptionRate(12);
+        $url = '/cabinet/waybill/sheets/new/'.$this->vehicleId;
+        $crawler = $this->client->request('GET', $url);
+        $input = $this->creationInput($crawler);
+        $input['fuelRemaining'] = '30';
+        $this->client->request('POST', $url, $input);
+        self::assertResponseRedirects();
+        $showUrl = $this->client->getResponse()->headers->get('Location');
+        self::assertNotNull($showUrl);
+
+        $this->setVehicleConsumptionRate(14.5);
+        $crawler = $this->client->request('GET', $showUrl.'/edit');
+        self::assertResponseIsSuccessful();
+        self::assertSame('14.5', $crawler->filter('#waybill-form')->attr('data-waybill-form-consumption-rate-value'));
+
+        $edit = $this->editInput($crawler);
+        $edit['consumptionRate'] = '999';
+        $edit['odometerEnd'] = '150';
+        $edit['fuelRemaining'] = '';
+        $crawler = $this->client->request('POST', $showUrl.'/edit', $edit);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorExists('.form-alert');
+        self::assertSame('14.5', $crawler->filter('#waybill-form')->attr('data-waybill-form-consumption-rate-value'));
+        self::assertSelectorExists('input[name="odometerEnd"][value="150"]');
+        self::assertCount(0, $crawler->filter('#waybill-form [name="consumptionRate"]'));
+    }
+
+    public function test_edit_form_exposes_the_legacy_refueling_total_for_the_norm_readout(): void
+    {
+        $url = '/cabinet/waybill/sheets/new/'.$this->vehicleId;
+        $crawler = $this->client->request('GET', $url);
+        $input = $this->creationInput($crawler);
+        $input['fuelRemaining'] = '30';
+        $this->client->request('POST', $url, $input);
+        self::assertResponseRedirects();
+        $showUrl = $this->client->getResponse()->headers->get('Location');
+        self::assertNotNull($showUrl);
+        $this->connection->executeStatement(
+            'UPDATE pg_temp.waybills_waybill SET fuel = jsonb_set(fuel, \'{refuelings}\', \'{"total": 180, "entries": []}\'::jsonb) WHERE id = ?',
+            [basename($showUrl)],
+        );
+        static::getContainer()->get(EntityManagerInterface::class)->clear();
+
+        $crawler = $this->client->request('GET', $showUrl.'/edit');
+        self::assertResponseIsSuccessful();
+        self::assertSame('180', $crawler->filter('#waybill-form')->attr('data-waybill-form-legacy-refueling-total-value'));
+        self::assertSame('30.00000000000000000001', $crawler->filter('#waybill-form')->attr('data-waybill-form-initial-fuel-value'));
+        self::assertStringContainsString('Ранее сохранённые данные о заправках: 180 л', $crawler->filter('#sec-refuel')->text());
+    }
+
+    public function test_locked_waybill_readout_uses_current_vehicle_fuel_norm(): void
+    {
+        $this->setVehicleConsumptionRate(10);
+        $url = '/cabinet/waybill/sheets/new/'.$this->vehicleId;
+        $crawler = $this->client->request('GET', $url);
+        $input = $this->creationInput($crawler);
+        $input['fuelRemaining'] = '30';
+        $this->client->request('POST', $url, $input);
+        self::assertResponseRedirects();
+        $showUrl = $this->client->getResponse()->headers->get('Location');
+        self::assertNotNull($showUrl);
+
+        $crawler = $this->client->request('GET', $showUrl);
+        $this->submitApproval($crawler);
+        self::assertResponseRedirects($showUrl);
+        $this->client->followRedirect();
+
+        $this->setVehicleConsumptionRate(11.5);
+        $crawler = $this->client->request('GET', $showUrl);
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('.wb-heading .wb-tag', 'Утверждён');
+        self::assertSame('11.5', $crawler->filter('#waybill-form')->attr('data-waybill-form-consumption-rate-value'));
+        self::assertSelectorExists('#sec-refuel [data-waybill-form-target="fuelNormValue"][tabindex="0"]:not([disabled])');
+        self::assertSelectorExists('#odometer-control [data-waybill-form-target="odometerNormIndicator"][tabindex="0"]:not([disabled])');
+        self::assertStringContainsString('По норме топлива', (string) $crawler->filter('#odometer-control [data-waybill-form-target="odometerNormIndicator"]')->attr('title'));
+    }
+
     public function test_draft_and_locked_forms_have_matching_stimulus_controllers(): void
     {
         $em = static::getContainer()->get(EntityManagerInterface::class);
@@ -5078,7 +5269,7 @@ final class WaybillControllerTest extends WebTestCase
         self::assertSelectorExists('#sec-period input[name="from"]');
         self::assertSelectorExists('#sec-period input[name="to"]');
         self::assertSelectorExists('#odometer-control input[name="odometerEnd"]');
-        self::assertSelectorTextContains('#odometer-control', 'Сверка пробега');
+        self::assertSelectorTextContains('#odometer-control', 'Сводка');
         self::assertSelectorTextContains('#odometer-control', 'Одометр');
         self::assertSelectorTextContains('#odometer-control', 'поездок');
         self::assertSame('Конечный одометр / цель для подбора, км', $crawler->filter('label[for="odometerEnd"]')->text());
@@ -5336,6 +5527,16 @@ final class WaybillControllerTest extends WebTestCase
         ]);
         self::assertResponseRedirects();
         self::assertSame(0, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM pg_temp.waybills_waybill'));
+    }
+
+    private function setVehicleConsumptionRate(int|float $rate): void
+    {
+        $em = static::getContainer()->get(EntityManagerInterface::class);
+        $vehicle = $em->find(Vehicle::class, $this->vehicleId);
+        self::assertNotNull($vehicle);
+        $vehicle->setConsumptionRate(new PositiveNumber($rate));
+        $em->flush();
+        $em->clear();
     }
 
     private function submitApproval(Crawler $crawler): void

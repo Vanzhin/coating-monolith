@@ -579,6 +579,203 @@ test('waybill layout and dynamic trips work at mobile, tablet and desktop widths
         }
 
         await openRealMarkup('creating');
+        await send('Runtime.evaluate', { expression: `(async () => {
+            document.dispatchEvent(new Event('DOMContentLoaded'));
+            await new Promise((resolve) => setTimeout(resolve, 100));
+            const form = document.querySelector('#waybill-form');
+            const controller = window.Stimulus.getControllerForElementAndIdentifier(form, 'waybill-form');
+            controller.consumptionRateValue = '10';
+            controller.initialFuelValue = '30';
+            controller.legacyRefuelingTotalValue = '180';
+            controller.fuelRemainingTarget.value = '20';
+            controller.endTarget.value = '2100';
+            controller.refreshFuelNorm();
+        })()`, awaitPromise: true });
+
+        let fuelNormEvaluation = await send('Runtime.evaluate', { expression: `(async () => {
+            document.documentElement.dataset.bsTheme = 'light';
+            const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+            const button = document.querySelector('[data-bs-target="#sec-refuel"]');
+            if (!button.classList.contains('active')) {
+                await new Promise((resolve) => {
+                    button.addEventListener('shown.bs.tab', resolve, { once: true });
+                    window.bootstrap.Tab.getOrCreateInstance(button).show();
+                });
+            }
+            const indicator = document.querySelector('[data-waybill-form-target="odometerNormIndicator"]');
+            const fuel = document.querySelector('[data-waybill-form-target="fuelNormValue"]');
+            const field = document.querySelector('#odometerEnd');
+            const instance = window.bootstrap.Tooltip.getInstance(indicator);
+            const first = {
+                indicatorText: indicator.querySelector('[data-waybill-form-target="odometerNormValue"]').textContent,
+                fuelText: fuel.textContent,
+                indicatorClass: indicator.className,
+                fuelClass: fuel.className,
+                fieldClass: field.className,
+                tabIndex: indicator.tabIndex,
+                trigger: instance ? instance._config.trigger : '',
+            };
+            indicator.focus();
+            const focused = document.activeElement === indicator;
+            instance?.show();
+            await pause(250);
+            const tooltip = document.querySelector('.tooltip.show');
+            const over = {
+                text: tooltip?.querySelector('.tooltip-inner')?.textContent ?? '',
+                inBody: tooltip?.parentElement === document.body,
+                visible: Boolean(tooltip && tooltip.getBoundingClientRect().width > 0),
+            };
+            const controller = window.Stimulus.getControllerForElementAndIdentifier(document.querySelector('#waybill-form'), 'waybill-form');
+            controller.endTarget.value = '2000';
+            controller.refreshFuelNorm();
+            await pause(250);
+            const updatedTooltip = document.querySelector('.tooltip.show');
+            const equal = {
+                indicatorClass: indicator.className,
+                fuelClass: fuel.className,
+                aria: indicator.getAttribute('aria-label'),
+                text: updatedTooltip?.querySelector('.tooltip-inner')?.textContent ?? '',
+            };
+            document.documentElement.dataset.bsTheme = 'dark';
+            instance?.hide();
+            await pause(300);
+            instance?.show();
+            await pause(250);
+            const darkTooltip = document.querySelector('.tooltip.show');
+            const dark = {
+                text: darkTooltip?.querySelector('.tooltip-inner')?.textContent ?? '',
+                inBody: darkTooltip?.parentElement === document.body,
+                visible: Boolean(darkTooltip && darkTooltip.getBoundingClientRect().width > 0),
+            };
+            instance?.hide();
+            await pause(300);
+            return JSON.stringify({
+                first,
+                focused,
+                over,
+                equal,
+                dark,
+                sameInstance: instance === window.bootstrap.Tooltip.getInstance(indicator),
+            });
+        })()`, awaitPromise: true, returnByValue: true });
+        fuelNormEvaluation = JSON.parse(fuelNormEvaluation.result.value);
+        assert.deepEqual(fuelNormEvaluation.first, {
+            indicatorText: '≈ 2 000 км',
+            fuelText: '≈ 2 000 км',
+            indicatorClass: 'wb-norm wb-norm--over',
+            fuelClass: 'wb-summary-v wb-norm-value wb-norm--over',
+            fieldClass: 'wb-readout-input',
+            tabIndex: 0,
+            trigger: 'hover focus',
+        }, 'Both fuel norm readouts use the same value, comparison state and accessible trigger');
+        assert.equal(fuelNormEvaluation.focused, true, 'The fuel norm indicator is focusable');
+        assert.equal(fuelNormEvaluation.sameInstance, true, 'The fuel norm tooltip reuses the shared instance');
+        assert.equal(fuelNormEvaluation.over.inBody, true, 'The fuel norm tooltip is rendered outside the form containers');
+        assert.equal(fuelNormEvaluation.over.visible, true, 'The fuel norm tooltip is visible');
+        assert.ok(fuelNormEvaluation.over.text.includes('По норме топлива: ≈ 2 000 км'), fuelNormEvaluation.over.text);
+        assert.ok(fuelNormEvaluation.over.text.includes('выше расчётного на 100 км'), fuelNormEvaluation.over.text);
+        assert.equal(fuelNormEvaluation.equal.indicatorClass, 'wb-norm wb-norm--ok');
+        assert.ok(fuelNormEvaluation.equal.aria.includes('совпадает с расчётным'), fuelNormEvaluation.equal.aria);
+        assert.ok(fuelNormEvaluation.equal.text.includes('совпадает с расчётным'), fuelNormEvaluation.equal.text);
+        assert.equal(fuelNormEvaluation.dark.inBody, true, 'The fuel norm tooltip is visible in the dark theme outside the form');
+        assert.equal(fuelNormEvaluation.dark.visible, true, 'The fuel norm tooltip is visible in the dark theme');
+        assert.ok(fuelNormEvaluation.dark.text.includes('По норме топлива: ≈ 2 000 км'), fuelNormEvaluation.dark.text);
+
+        for (const width of [320, 1440]) {
+            await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 500 });
+            for (const theme of ['light', 'dark']) {
+                const layoutEvaluation = await send('Runtime.evaluate', { expression: `JSON.stringify((() => {
+                    document.documentElement.dataset.bsTheme = ${JSON.stringify(theme)};
+                    const field = document.querySelector('#odometerEnd');
+                    const indicator = document.querySelector('[data-waybill-form-target="odometerNormIndicator"]');
+                    const fuel = document.querySelector('[data-waybill-form-target="fuelNormValue"]');
+                    const fieldRect = field.getBoundingClientRect();
+                    const indicatorRect = indicator.getBoundingClientRect();
+                    const fuelRect = fuel.getBoundingClientRect();
+                    const fieldStyle = getComputedStyle(field);
+                    const indicatorStyle = getComputedStyle(indicator);
+                    return {
+                        scrollWidth: document.documentElement.scrollWidth,
+                        clientWidth: document.documentElement.clientWidth,
+                        sameRow: Math.abs(fieldRect.top - indicatorRect.top) <= 1,
+                        sameHeight: Math.abs(fieldRect.height - indicatorRect.height) <= 1,
+                        fieldFontSize: fieldStyle.fontSize,
+                        indicatorFontSize: indicatorStyle.fontSize,
+                        fieldWeight: fieldStyle.fontWeight,
+                        fieldBackground: fieldStyle.backgroundColor,
+                        fieldRadius: fieldStyle.borderRadius,
+                        fieldClass: field.className,
+                        fuelVisible: fuelRect.width > 0,
+                        indicatorInsideViewport: indicatorRect.left >= 0 && indicatorRect.right <= document.documentElement.clientWidth,
+                        state: indicator.querySelector('[data-waybill-form-target="odometerNormValue"]').textContent,
+                    };
+                })())`, returnByValue: true });
+                const layout = JSON.parse(layoutEvaluation.result.value);
+                const label = `Fuel norm ${width}px ${theme}: ${JSON.stringify(layout)}`;
+                assert.ok(layout.scrollWidth <= layout.clientWidth, label);
+                assert.equal(layout.sameHeight, true, label);
+                assert.ok(layout.indicatorInsideViewport, label);
+                assert.equal(layout.fuelVisible, true, label);
+                assert.equal(layout.state, '≈ 2 000 км', label);
+                assert.ok(parseFloat(layout.indicatorFontSize) < parseFloat(layout.fieldFontSize), label);
+                assert.equal(layout.fieldClass, 'wb-readout-input', label);
+                assert.equal(layout.fieldWeight, '600', label);
+                assert.equal(layout.fieldBackground, 'rgba(255, 255, 255, 0.12)', label);
+                assert.equal(layout.fieldRadius, '9px', label);
+                if (width === 1440) assert.equal(layout.sameRow, true, label);
+            }
+        }
+
+        const lockedFocus = await send('Runtime.evaluate', { expression: `JSON.stringify((() => {
+            const indicator = document.querySelector('[data-waybill-form-target="odometerNormIndicator"]');
+            const fieldset = indicator.closest('fieldset');
+            fieldset.disabled = true;
+            indicator.blur();
+            indicator.focus();
+            const active = document.activeElement === indicator;
+            fieldset.disabled = false;
+            window.sessionStorage.removeItem('waybill-sheet-tab');
+            return { active };
+        })())`, returnByValue: true });
+        assert.deepEqual(JSON.parse(lockedFocus.result.value), { active: true }, 'The fuel norm indicator stays focusable inside a disabled fieldset');
+
+        const fuelEvents = await send('Runtime.evaluate', { expression: `(async () => {
+            const pause = () => new Promise((resolve) => setTimeout(resolve, 50));
+            const values = () => [
+                document.querySelector('[data-waybill-form-target="fuelNormValue"]').textContent,
+                document.querySelector('[data-waybill-form-target="odometerNormValue"]').textContent,
+            ];
+            const input = (element, value) => {
+                element.value = value;
+                element.dispatchEvent(new Event('input', { bubbles: true }));
+            };
+            document.querySelector('[data-waybill-form-kind-param="refueling"][data-action*="#add"]').click();
+            await pause();
+            const row = document.querySelector('[data-waybill-form-target="refuelingRow"]');
+            const added = values();
+            const quantity = row.querySelector('[name$="[quantity]"]');
+            input(quantity, '1e1');
+            const entered = values();
+            input(quantity, '0');
+            const zero = values();
+            row.querySelector('[data-action*="#remove"]').click();
+            const removed = values();
+            input(document.querySelector('#fuelRemaining'), '10');
+            input(document.querySelector('#odometerEnd'), '2200');
+            const changed = values();
+            const over = document.querySelector('[data-waybill-form-target="odometerNormIndicator"]').classList.contains('wb-norm--over');
+            return JSON.stringify({ added, entered, zero, removed, changed, over });
+        })()`, awaitPromise: true, returnByValue: true });
+        assert.deepEqual(JSON.parse(fuelEvents.result.value), {
+            added: ['—', '—'],
+            entered: ['≈ 300 км', '≈ 300 км'],
+            zero: ['—', '—'],
+            removed: ['≈ 2 000 км', '≈ 2 000 км'],
+            changed: ['≈ 2 100 км', '≈ 2 100 км'],
+            over: true,
+        }, 'Real input and add/remove events update both fuel norm readouts');
+
+        await openRealMarkup('creating');
         let evaluation = await send('Runtime.evaluate', { expression: `JSON.stringify({
             errors: window.realMarkupErrors,
             form: Boolean(window.Stimulus.getControllerForElementAndIdentifier(document.querySelector('#waybill-form'), 'waybill-form')),

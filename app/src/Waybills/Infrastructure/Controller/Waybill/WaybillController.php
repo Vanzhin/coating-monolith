@@ -134,6 +134,7 @@ final class WaybillController extends AbstractController
                     $fresh = $this->mapper->createInput($vehicle);
                     $input['initialOdometer'] = $fresh['initialOdometer'];
                     $input['initialFuel'] = $fresh['initialFuel'];
+                    $input['consumptionRate'] = $fresh['consumptionRate'];
                 } elseif ('fill_route' === $request->request->getString('action')) {
                     $input = $this->withFilledRoute($this->mapper->createCommand($vehicleId, $input), $input, $vehicleId);
                 } else {

@@ -37,6 +37,7 @@ final class WaybillFormMapper
     {
         $fuel = $waybill->fuelOrNull();
         $driver = $waybill->driver();
+        $consumptionRate = $waybill->vehicle()->getConsumptionRate();
         $route = $waybill->hasRoute() ? $waybill->route() : new Route($waybill->vehicle());
         $previous ??= $route->predecessor();
         $trips = $this->tripRows($route);
@@ -46,6 +47,7 @@ final class WaybillFormMapper
             'number' => (string) $waybill->getNumber(),
             'initialOdometer' => (string) $waybill->odometerStart(),
             'initialFuel' => (string) $waybill->fuelStart(),
+            'consumptionRate' => null === $consumptionRate ? '' : (string) $consumptionRate->value(),
             'vehicleModel' => $waybill->vehicleModel(),
             'vehicleType' => $waybill->vehicleType()->value ?? '',
             'vehicleRegistrationNumber' => $waybill->vehicleRegistrationNumber()->value(),
@@ -301,6 +303,7 @@ final class WaybillFormMapper
             'blankTrip' => $this->blankTrip(),
             'initialOdometer' => (string) $vehicle->odometer,
             'initialFuel' => (string) $vehicle->fuelRemaining,
+            'consumptionRate' => null === $vehicle->consumptionRate ? '' : (string) $vehicle->consumptionRate,
             'currentVehicleOdometer' => (string) $vehicle->odometer,
             'currentVehicleFuel' => (string) $vehicle->fuelRemaining,
             'vehicleModel' => $vehicle->model,

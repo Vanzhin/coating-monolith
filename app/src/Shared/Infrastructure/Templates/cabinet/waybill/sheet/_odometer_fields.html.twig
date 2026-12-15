@@ -1,7 +1,9 @@
-<section id="odometer-control" class="wb-readout" aria-label="Сверка пробега">
+{% set normMissing = (input.consumptionRate ?? '') is same as('') %}
+{% set normReason = normMissing ? 'Не указана норма расхода автомобиля.' : 'Расчёт будет выполнен после загрузки страницы.' %}
+<section id="odometer-control" class="wb-readout" aria-label="Сводка">
     <div class="wb-readout-head">
         <i class="bi bi-signpost-2" aria-hidden="true"></i>
-        <h2>Сверка пробега</h2>
+        <h2>Сводка</h2>
     </div>
     <div class="wb-readout-big">
         <span data-waybill-form-target="distance">{{ mileage.distance ?? '—' }}</span>
@@ -32,6 +34,12 @@
     </div>
     <div class="wb-readout-end">
         <label class="wb-readout-label" for="odometerEnd">{{ locked ? 'Конечный одометр, км' : 'Конечный одометр / цель для подбора, км' }}</label>
-        <input id="odometerEnd" name="odometerEnd" value="{{ input.odometerEnd }}" class="wb-readout-input" type="number" min="0" step="1" data-waybill-form-target="end" data-action="input->waybill-form#recalculate">
+        <div class="wb-readout-end-controls">
+            <input id="odometerEnd" name="odometerEnd" value="{{ input.odometerEnd }}" class="wb-readout-input" type="number" min="0" step="1" data-waybill-form-target="end" data-action="input->waybill-form#recalculate">
+            <span class="wb-norm" data-waybill-form-target="odometerNormIndicator" tabindex="0" role="img" aria-label="По норме топлива: —. {{ normReason }}" title="По норме топлива: —. {{ normReason }}" data-bs-toggle="tooltip" data-bs-trigger="hover focus">
+                <i class="bi bi-fuel-pump" aria-hidden="true"></i>
+                <span class="wb-norm-value" data-waybill-form-target="odometerNormValue">—</span>
+            </span>
+        </div>
     </div>
 </section>
