@@ -65,6 +65,10 @@ final class VehicleRepository extends ServiceEntityRepository implements Vehicle
             $builder->andWhere('driver.ownerId = :driverOwnerId')
                 ->setParameter('driverOwnerId', $filter->driverOwnerId);
         }
+        if (null !== $filter->availableToOwnerId) {
+            $builder->andWhere('(v.driver IS NULL OR driver.ownerId = :availableToOwnerId)')
+                ->setParameter('availableToOwnerId', $filter->availableToOwnerId);
+        }
 
         $total = (int) (clone $builder)->select('COUNT(v.id)')->getQuery()->getSingleScalarResult();
         /** @var list<Vehicle> $items */
