@@ -94,7 +94,14 @@
                         <span class="wb-sec-tile"><i class="bi bi-geo-alt" aria-hidden="true"></i></span>
                         <h2 class="wb-sec-title">Базовая точка</h2>
                     </div>
-                    <div class="row g-2">{% include 'cabinet/waybill/location/_fields.html.twig' with {name: 'base', location: data.base, key: 'driver-base', settlementTypes: settlementTypes, styled: true, proofName: 'base[locationProof]', proofValue: data.base.locationProof|default('')} %}</div>
+                    <div data-route-destination-modal-target="baseCard" hidden>
+                        <div class="wb-route-row" role="button" tabindex="0" data-action="click->route-destination-modal#editBase keydown.enter->route-destination-modal#editBase keydown.space->route-destination-modal#editBase">
+                            <span class="wb-route-icon" aria-hidden="true"><i class="bi bi-geo-alt"></i></span>
+                            <span class="wb-route-body"><strong class="wb-route-title"></strong><small class="wb-route-addr"></small></span>
+                            <button type="button" class="btn btn-sm btn-link text-body-secondary p-1" aria-label="Редактировать базовую точку"><i class="bi bi-pencil"></i></button>
+                        </div>
+                    </div>
+                    <div class="row g-2" data-route-destination-modal-target="baseFields">{% include 'cabinet/waybill/location/_fields.html.twig' with {name: 'base', location: data.base, key: 'driver-base', settlementTypes: settlementTypes, styled: true, proofName: 'base[locationProof]', proofValue: data.base.locationProof|default('')} %}</div>
                 </section>
                 <section id="driver-destinations" class="wb-card fsec" data-form-scrollspy-target="section">
                     <div class="wb-sec-head">

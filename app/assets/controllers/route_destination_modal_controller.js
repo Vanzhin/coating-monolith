@@ -14,11 +14,14 @@ import { formatDestinationSelection } from './destination_selection_controller.j
  */
 export default class extends Controller {
     static values = { draft: Boolean };
-    static targets = ['modal', 'title', 'submit', 'index', 'country', 'cityType', 'city', 'street', 'house', 'enterprise', 'latitude', 'longitude', 'distance', 'selected', 'list', 'count', 'locationProof', 'receipt', 'conflictBox', 'conflictAddress', 'draftCards', 'draftFields', 'draftFieldsTemplate', 'draftCardTemplate'];
+    static targets = ['modal', 'title', 'submit', 'index', 'country', 'cityType', 'city', 'street', 'house', 'enterprise', 'latitude', 'longitude', 'distance', 'distanceField', 'selected', 'list', 'count', 'locationProof', 'receipt', 'conflictBox', 'conflictAddress', 'draftCards', 'draftFields', 'draftFieldsTemplate', 'draftCardTemplate', 'baseCard', 'baseFields'];
 
     connect() {
         this.busy = false;
-        if (this.draftValue && window.bootstrap?.Modal) this.renderDraftCards();
+        if (this.draftValue && window.bootstrap?.Modal) {
+            this.renderDraftCards();
+            this.renderBaseCard();
+        }
         this.deleteForm = this.element.querySelector('#deleteModal form[data-role="confirm-form"]');
         this.deleteModal = this.element.querySelector('#deleteModal');
         this.onDelete = (event) => this.remove(event);
@@ -65,6 +68,7 @@ export default class extends Controller {
     }
 
     create() {
+        this.setBaseMode(false);
         this.useCurrentSnapshot();
         this.fill({
             country: 'Россия', cityType: '', city: '', street: '', house: '', enterprise: '',
@@ -85,6 +89,7 @@ export default class extends Controller {
     editDraft(event) {
         if (event.target.closest('.dropdown') && event.currentTarget.classList.contains('wb-route-row')) return;
         if (event.type === 'keydown' && event.key === ' ') event.preventDefault();
+        this.setBaseMode(false);
         const card = event.currentTarget.closest('.wb-route-row');
         this.draftRow = this.draftFieldsTargets.find((row) => row.dataset.draftKey === card?.dataset.draftKey);
         if (!this.draftRow) return;
@@ -102,6 +107,34 @@ export default class extends Controller {
 
     draftInput(row, field) {
         return row.querySelector(`[name$="[${field}]"]${field === 'id' ? '[data-location-fields-target="locationId"]' : ''}`);
+    }
+
+    setBaseMode(base) {
+        this.baseMode = base;
+        if (this.hasDistanceFieldTarget) this.distanceFieldTarget.hidden = base;
+        if (this.hasDistanceTarget) this.distanceTarget.required = !base;
+    }
+
+    renderBaseCard() {
+        if (!this.hasBaseCardTarget || !this.hasBaseFieldsTarget) return;
+        const value = (field) => this.draftInput(this.baseFieldsTarget, field)?.value.trim() ?? '';
+        this.baseCardTarget.querySelector('.wb-route-title').textContent = value('enterprise') || value('city') || value('street') || 'Базовая точка';
+        this.baseCardTarget.querySelector('.wb-route-addr').textContent = ['country', 'city', 'street', 'house'].map(value).filter(Boolean).join(', ');
+        this.baseCardTarget.hidden = false;
+        this.baseFieldsTarget.hidden = true;
+    }
+
+    editBase(event) {
+        if (event.type === 'keydown' && event.key === ' ') event.preventDefault();
+        this.setBaseMode(true);
+        const values = {};
+        for (const field of ['country', 'cityType', 'city', 'street', 'house', 'enterprise']) {
+            values[field] = this.draftInput(this.baseFieldsTarget, field)?.value ?? '';
+        }
+        this.fill({ ...values, latitude: '', longitude: '', distance: '', index: '' }, 'Базовая точка', 'Сохранить');
+        this.setCatalogId(this.draftInput(this.baseFieldsTarget, 'id')?.value ?? '');
+        this.setLocationProof(this.draftInput(this.baseFieldsTarget, 'locationProof')?.value ?? '');
+        this.hideConflict();
     }
 
     renderDraftCards() {
@@ -126,6 +159,19 @@ export default class extends Controller {
     }
 
     saveDraft() {
+        if (this.baseMode) {
+            for (const field of ['country', 'cityType', 'city', 'street', 'house', 'enterprise']) {
+                const input = this.draftInput(this.baseFieldsTarget, field);
+                if (input) input.value = this[`${field}Target`].value;
+            }
+            const id = this.draftInput(this.baseFieldsTarget, 'id');
+            if (id) id.value = this.modalTarget.querySelector('input[name="id"]')?.value ?? '';
+            const proof = this.draftInput(this.baseFieldsTarget, 'locationProof');
+            if (proof) proof.value = this.locationProofTarget.value;
+            this.renderBaseCard();
+            window.bootstrap.Modal.getOrCreateInstance(this.modalTarget).hide();
+            return;
+        }
         if (!this.draftRow) {
             const keys = this.draftFieldsTargets.map((row) => Number(row.dataset.draftKey)).filter(Number.isSafeInteger);
             const key = keys.length ? Math.max(...keys) + 1 : 0;

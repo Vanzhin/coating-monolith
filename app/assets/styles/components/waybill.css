@@ -827,7 +827,7 @@ body.wb-module .form-savebar {
   bottom: 0;
   margin-inline: 0;
   margin-top: 19px;
-  border-radius: var(--wb-radius) var(--wb-radius) 0 0;
+  border-radius: var(--wb-radius);
   background: color-mix(in srgb, var(--wb-card) 92%, transparent);
 }
 /* Панель сохранения относится только к вкладке поездок; на остальных вкладках её нет. */
