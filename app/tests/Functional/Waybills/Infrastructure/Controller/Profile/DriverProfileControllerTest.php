@@ -121,6 +121,9 @@ final class DriverProfileControllerTest extends WebTestCase
         self::assertSelectorExists('input[name="firstName"][required]');
         self::assertSelectorExists('input[name="middleName"]:not([required])');
         self::assertSelectorExists('form#driver-profile-form > section#driver-route input[name="base[country]"]');
+        self::assertSelectorExists('#driver-route [data-route-destination-modal-target="baseCard"][hidden]');
+        self::assertSelectorExists('#driver-route [data-route-destination-modal-target="baseFields"]:not([hidden]) input[name="base[country]"]');
+        self::assertSelectorExists('#routeDestinationModal [data-route-destination-modal-target="distanceField"] input[name="distance"][required]');
         self::assertSelectorExists('input[name="licenseIssuedAt"][type="date"]');
         self::assertSelectorExists('input[name="licenseNumber"][data-controller="driver-license-mask"]');
         self::assertSelectorExists('input[name="snils"][inputmode="numeric"][data-controller="snils-mask"]');

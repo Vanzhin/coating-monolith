@@ -22,8 +22,7 @@
                     </div>
                     <i class="bi bi-search wb-field-ic" aria-hidden="true"></i>
                 </div>
-                <div class="wb-hint" data-route-destination-modal-target="selected" hidden>Точка выбрана из справочника — проверьте адрес и укажите расстояние.</div>
-                <div class="wb-hint" data-route-destination-modal-target="selected" hidden>Точка выбрана из справочника — проверьте адрес и укажите расстояние.</div>
+                <div class="wb-hint" data-route-destination-modal-target="selected" hidden>Точка выбрана из справочника — проверьте адрес.</div>
                 <div class="alert alert-warning d-none" data-route-destination-modal-target="conflictBox">
                     <div class="small mb-2">Точку уже изменили. Актуальная версия: <strong data-route-destination-modal-target="conflictAddress"></strong></div>
                     <div class="small text-body-secondary mb-2">Ваши введённые значения сохранены. Повторная запись выполнится только по вашему подтверждению.</div>
@@ -36,7 +35,7 @@
                     <div class="col-md-6"><div class="wb-field"><div class="wb-field-body"><label class="wb-field-label" for="route-street">Улица</label><input id="route-street" name="street" class="wb-field-control" data-route-destination-modal-target="street"></div></div></div>
                     <div class="col-md-6"><div class="wb-field"><div class="wb-field-body"><label class="wb-field-label" for="route-house">Дом</label><input id="route-house" name="house" class="wb-field-control" data-route-destination-modal-target="house"></div></div></div>
                     <div class="col-md-6"><div class="wb-field"><div class="wb-field-body"><label class="wb-field-label" for="route-enterprise">Предприятие</label><input id="route-enterprise" name="enterprise" class="wb-field-control" data-route-destination-modal-target="enterprise"></div></div></div>
-                    <div class="col-md-6"><div class="wb-field"><div class="wb-field-body"><label class="wb-field-label" for="route-distance">Расстояние до базы, км</label><input id="route-distance" name="distance" class="wb-field-control" type="number" min="1" step="1" required data-route-destination-modal-target="distance"></div></div></div>
+                    <div class="col-md-6" data-route-destination-modal-target="distanceField"><div class="wb-field"><div class="wb-field-body"><label class="wb-field-label" for="route-distance">Расстояние до базы, км</label><input id="route-distance" name="distance" class="wb-field-control" type="number" min="1" step="1" required data-route-destination-modal-target="distance"></div></div></div>
                     <input type="hidden" name="latitude" data-route-destination-modal-target="latitude">
                     <input type="hidden" name="longitude" data-route-destination-modal-target="longitude">
                 </div>

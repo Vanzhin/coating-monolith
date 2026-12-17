@@ -168,10 +168,10 @@
     margin-inline: -0.75rem;
     margin-top: 1rem;
     padding: 0.7rem 0.75rem calc(0.7rem + env(safe-area-inset-bottom, 0px));
+    border-radius: 0 0 var(--bs-border-radius) var(--bs-border-radius);
     background: color-mix(in srgb, var(--bs-body-bg) 88%, transparent);
     backdrop-filter: saturate(180%) blur(12px);
     -webkit-backdrop-filter: saturate(180%) blur(12px);
-    box-shadow: 0 -1px 0 color-mix(in srgb, var(--bs-body-color) 8%, transparent);
 }
 @media (max-width: 991.98px) {
     .form-savebar {

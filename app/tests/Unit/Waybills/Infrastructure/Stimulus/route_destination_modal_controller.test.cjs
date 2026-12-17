@@ -24,6 +24,45 @@ const RouteDestinationModalController = vm.runInNewContext(`${source}\nRouteDest
 
 const fields = ['country', 'cityType', 'city', 'street', 'house', 'enterprise', 'latitude', 'longitude', 'distance', 'index'];
 
+test('база редактируется в общей модалке без расстояния и сохраняется в черновик с подписью', async () => {
+    const controller = modal();
+    const values = Object.fromEntries(['country', 'cityType', 'city', 'street', 'house', 'enterprise', 'id', 'locationProof'].map((field) => [field, { value: '' }]));
+    values.country.value = 'Россия';
+    values.city.value = 'Старая база';
+    values.id.value = 'old-id';
+    values.locationProof.value = 'old-proof';
+    controller.baseFieldsTarget = {};
+    controller.draftInput = (row, field) => values[field];
+    controller.distanceFieldTarget = { hidden: false };
+    controller.hasDistanceFieldTarget = true;
+    controller.locationProofTarget = { value: '' };
+    controller.hasLocationProofTarget = true;
+    const catalogId = { value: '' };
+    controller.modalTarget.querySelector = () => catalogId;
+    controller.draftValue = true;
+    controller.renderBaseCard = () => {};
+    controller.send = () => { throw new Error('база не должна сохраняться на сервер до отправки профиля'); };
+
+    controller.editBase({ type: 'click' });
+    assert.equal(controller.cityTarget.value, 'Старая база');
+    assert.equal(catalogId.value, 'old-id');
+    assert.equal(controller.locationProofTarget.value, 'old-proof');
+    assert.equal(controller.distanceFieldTarget.hidden, true);
+    assert.equal(controller.distanceTarget.required, false);
+
+    catalogId.value = 'new-id';
+    controller.select({ detail: { country: 'Россия', city: 'Новая база', approvalProof: 'new-proof' } });
+    await controller.submit({ preventDefault() {} });
+    assert.equal(values.city.value, 'Новая база');
+    assert.equal(values.id.value, 'new-id');
+    assert.equal(values.locationProof.value, 'new-proof');
+    assert.equal(hidden.at(-1), controller.modalTarget);
+
+    controller.create();
+    assert.equal(controller.distanceFieldTarget.hidden, false);
+    assert.equal(controller.distanceTarget.required, true);
+});
+
 test('добавление направления в профиль сохраняет черновик без запроса', async () => {
     const controller = modal({ country: 'Россия', city: 'Курган', distance: '25' });
     const saved = {};
