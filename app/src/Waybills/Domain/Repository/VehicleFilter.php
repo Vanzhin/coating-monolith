@@ -12,6 +12,7 @@ final readonly class VehicleFilter
         public ?string $search = null,
         public Pager $pager = new Pager(Pager::DEFAULT_PAGE, Pager::DEFAULT_LIMIT),
         public ?string $driverOwnerId = null,
+        public ?string $availableToOwnerId = null,
     ) {
     }
 }

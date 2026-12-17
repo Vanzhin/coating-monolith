@@ -39,7 +39,10 @@ final class VehicleController extends AbstractController
     {
         $q = $request->query->getString('q');
         $page = max(1, $request->query->getInt('page', 1));
-        $result = $this->queries->execute(new GetPagedVehiclesQuery(new VehicleFilter($q, Pager::fromPage($page, self::PER_PAGE))));
+        $result = $this->queries->execute(new GetPagedVehiclesQuery(
+            new VehicleFilter($q, Pager::fromPage($page, self::PER_PAGE)),
+            availableToCurrentDriver: true,
+        ));
 
         return $this->render('cabinet/waybill/vehicle/list.html.twig', [
             'items' => $result->items, 'total' => $result->total, 'page' => $page, 'perPage' => self::PER_PAGE, 'q' => $q,

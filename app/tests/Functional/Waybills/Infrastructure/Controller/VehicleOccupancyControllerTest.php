@@ -84,6 +84,52 @@ final class VehicleOccupancyControllerTest extends WebTestCase
         $this->client->loginUser($this->first);
     }
 
+    public function test_list_shows_only_available_and_current_drivers_vehicles_before_pagination(): void
+    {
+        $em = static::getContainer()->get(EntityManagerInterface::class);
+        $firstProfile = $em->getRepository(DriverProfile::class)->findOneBy(['ownerId' => $this->first->getUlid()]);
+        $secondProfile = $em->getRepository(DriverProfile::class)->findOneBy(['ownerId' => $this->second->getUlid()]);
+        self::assertInstanceOf(DriverProfile::class, $firstProfile);
+        self::assertInstanceOf(DriverProfile::class, $secondProfile);
+
+        $ownVehicle = $em->find(Vehicle::class, $this->vehicleId);
+        self::assertInstanceOf(Vehicle::class, $ownVehicle);
+        $ownVehicle->rename('Available 11 own');
+        $ownVehicle->enter($firstProfile);
+
+        $occupiedVehicle = new Vehicle(
+            Uuid::v7(), 'Available 00 occupied', new RegistrationNumber('b111cc77'),
+            new \DateTimeImmutable('2026-01-01'), new Location('База'), 0, BigDecimal::zero(),
+        );
+        $occupiedVehicle->enter($secondProfile);
+        $em->persist($occupiedVehicle);
+        for ($i = 1; $i <= 10; ++$i) {
+            $em->persist(new Vehicle(
+                Uuid::v7(), sprintf('Available %02d free', $i), new RegistrationNumber(sprintf('b%03dcc77', $i)),
+                new \DateTimeImmutable('2026-01-01'), new Location('База'), 0, BigDecimal::zero(),
+            ));
+        }
+        $em->flush();
+
+        $this->client->request('GET', '/cabinet/waybill/vehicle?q=Available');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('.wb-headingline .wb-tag', '11');
+        self::assertSelectorCount(10, '.wb-vehicle');
+        self::assertSelectorTextContains('.wb-vehicle-grid', 'Available 01 free');
+        self::assertSelectorTextNotContains('.wb-vehicle-grid', 'Available 00 occupied');
+
+        $this->client->request('GET', '/cabinet/waybill/vehicle?q=Available&page=2');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorCount(1, '.wb-vehicle');
+        self::assertSelectorTextContains('.wb-vehicle-grid', 'Available 11 own');
+        self::assertSelectorExists('form[action="/cabinet/waybill/vehicle/'.$this->vehicleId.'/leave"]');
+
+        $this->client->request('GET', '/cabinet/waybill/vehicle?q=occupied');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorCount(0, '.wb-vehicle');
+        self::assertSelectorTextContains('.wb-headingline .wb-tag', '0');
+    }
+
     public function test_driver_can_enter_and_leave_without_javascript(): void
     {
         $crawler = $this->client->request('GET', '/cabinet/waybill/vehicle?q=a123');

@@ -27,8 +27,14 @@ final readonly class GetPagedVehiclesQueryHandler implements QueryHandlerInterfa
         }
 
         $filter = $query->filter;
-        if ($query->currentDriverOnly) {
-            $filter = new VehicleFilter($filter->search, $filter->pager, $this->access->currentUserId());
+        if ($query->currentDriverOnly || $query->availableToCurrentDriver) {
+            $currentUserId = $this->access->currentUserId();
+            $filter = new VehicleFilter(
+                $filter->search,
+                $filter->pager,
+                $query->currentDriverOnly ? $currentUserId : $filter->driverOwnerId,
+                $query->availableToCurrentDriver ? $currentUserId : $filter->availableToOwnerId,
+            );
         }
         $result = $this->vehicles->findByFilter($filter);
 
