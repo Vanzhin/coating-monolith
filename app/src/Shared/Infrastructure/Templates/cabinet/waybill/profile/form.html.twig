@@ -101,7 +101,7 @@
                             <button type="button" class="btn btn-sm btn-link text-body-secondary p-1" aria-label="Редактировать базовую точку"><i class="bi bi-pencil"></i></button>
                         </div>
                     </div>
-                    <div class="row g-2" data-route-destination-modal-target="baseFields">{% include 'cabinet/waybill/location/_fields.html.twig' with {name: 'base', location: data.base, key: 'driver-base', settlementTypes: settlementTypes, styled: true, proofName: 'base[locationProof]', proofValue: data.base.locationProof|default('')} %}</div>
+                    <div class="row g-2" data-route-destination-modal-target="baseFields">{% include 'cabinet/waybill/location/_fields.html.twig' with {name: 'base', location: data.base, key: 'driver-base', settlementTypes: settlementTypes, styled: true, proofName: 'base[locationProof]', proofValue: data.base.locationProof|default(''), newLocation: newBaseLocation|default(false)} %}</div>
                 </section>
                 <section id="driver-destinations" class="wb-card fsec" data-form-scrollspy-target="section">
                     <div class="wb-sec-head">

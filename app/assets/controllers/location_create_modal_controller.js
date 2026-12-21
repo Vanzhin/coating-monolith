@@ -74,7 +74,7 @@ export default class extends Controller {
         this._hideError();
         this.countryTarget.value = 'Россия';
         this.cityTarget.value = (prefillCity || '').trim();
-        this.cityTypeTarget.value = 'city';
+        this.cityTypeTarget.value = this.cityTypeTarget.dataset.defaultCityType;
         for (const target of ['street', 'house', 'enterprise']) this[`${target}Target`].value = '';
     }
 

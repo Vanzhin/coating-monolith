@@ -71,7 +71,7 @@ export default class extends Controller {
         this.setBaseMode(false);
         this.useCurrentSnapshot();
         this.fill({
-            country: 'Россия', cityType: '', city: '', street: '', house: '', enterprise: '',
+            country: 'Россия', cityType: this.cityTypeTarget.dataset.defaultCityType, city: '', street: '', house: '', enterprise: '',
             latitude: '', longitude: '', distance: '', index: '',
         }, 'Новая точка', 'Добавить точку');
         this.setCatalogId('');

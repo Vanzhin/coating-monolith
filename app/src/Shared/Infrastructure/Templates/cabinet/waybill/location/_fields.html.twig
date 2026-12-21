@@ -63,33 +63,7 @@
                 </div>
             </div>
         {% endif %}
-        <div class="col-md-6"><div class="{{ styledFields ? 'wb-field' }}"><div class="{{ styledFields ? 'wb-field-body' }}">
-            <label class="{{ styledFields ? 'wb-field-label' : 'form-label' }}" for="location-country-{{ key }}">Страна</label>
-            <input class="{{ styledFields ? 'wb-field-control' : 'form-control' }}" id="location-country-{{ key }}" name="{% if flatPrefix is defined %}{{ flatPrefix }}Country{% else %}{{ name }}[country]{% endif %}" value="{{ location.country|default('') }}" data-location-fields-target="country" {% if inputAction %}data-action="{{ inputAction }}"{% endif %}>
-        </div></div></div>
-        <div class="col-md-6"><div class="{{ styledFields ? 'wb-field' }}"><div class="{{ styledFields ? 'wb-field-body' }}">
-            <label class="{{ styledFields ? 'wb-field-label' : 'form-label' }}" for="location-city-type-{{ key }}">Тип населённого пункта</label>
-            <select class="{{ styledFields ? 'wb-field-control' : 'form-select' }}" id="location-city-type-{{ key }}" name="{% if flatPrefix is defined %}{{ flatPrefix }}CityType{% else %}{{ name }}[cityType]{% endif %}" data-location-fields-target="cityType" {% if inputAction %}data-action="{{ inputAction }}"{% endif %}>
-                <option value="">Не указан</option>
-                {% for type in settlementTypes %}<option value="{{ type.value }}" {% if location.cityType|default('') == type.value %}selected{% endif %}>{{ type.label() }} ({{ type.abbreviation() }})</option>{% endfor %}
-            </select>
-        </div></div></div>
-        <div class="col-md-6"><div class="{{ styledFields ? 'wb-field' }}"><div class="{{ styledFields ? 'wb-field-body' }}">
-            <label class="{{ styledFields ? 'wb-field-label' : 'form-label' }}" for="location-city-{{ key }}">Населённый пункт</label>
-            <input class="{{ styledFields ? 'wb-field-control' : 'form-control' }}" id="location-city-{{ key }}" name="{% if flatPrefix is defined %}{{ flatPrefix }}City{% else %}{{ name }}[city]{% endif %}" value="{{ location.city|default('') }}" data-location-fields-target="city" {% if inputAction %}data-action="{{ inputAction }}"{% endif %}>
-        </div></div></div>
-        <div class="col-md-6"><div class="{{ styledFields ? 'wb-field' }}"><div class="{{ styledFields ? 'wb-field-body' }}">
-            <label class="{{ styledFields ? 'wb-field-label' : 'form-label' }}" for="location-street-{{ key }}">Улица</label>
-            <input class="{{ styledFields ? 'wb-field-control' : 'form-control' }}" id="location-street-{{ key }}" name="{% if flatPrefix is defined %}{{ flatPrefix }}Street{% else %}{{ name }}[street]{% endif %}" value="{{ location.street|default('') }}" data-location-fields-target="street" {% if inputAction %}data-action="{{ inputAction }}"{% endif %}>
-        </div></div></div>
-        <div class="col-md-6"><div class="{{ styledFields ? 'wb-field' }}"><div class="{{ styledFields ? 'wb-field-body' }}">
-            <label class="{{ styledFields ? 'wb-field-label' : 'form-label' }}" for="location-house-{{ key }}">Дом</label>
-            <input class="{{ styledFields ? 'wb-field-control' : 'form-control' }}" id="location-house-{{ key }}" name="{% if flatPrefix is defined %}{{ flatPrefix }}House{% else %}{{ name }}[house]{% endif %}" value="{{ location.house|default('') }}" data-location-fields-target="house" {% if inputAction %}data-action="{{ inputAction }}"{% endif %}>
-        </div></div></div>
-        <div class="col-md-6"><div class="{{ styledFields ? 'wb-field' }}"><div class="{{ styledFields ? 'wb-field-body' }}">
-            <label class="{{ styledFields ? 'wb-field-label' : 'form-label' }}" for="location-enterprise-{{ key }}">Предприятие</label>
-            <input class="{{ styledFields ? 'wb-field-control' : 'form-control' }}" id="location-enterprise-{{ key }}" name="{% if flatPrefix is defined %}{{ flatPrefix }}Enterprise{% else %}{{ name }}[enterprise]{% endif %}" value="{{ location.enterprise|default('') }}" data-location-fields-target="enterprise" {% if inputAction %}data-action="{{ inputAction }}"{% endif %}>
-        </div></div></div>
+        {% include 'cabinet/waybill/location/_address_fields.html.twig' with {values: location, idPrefix: 'location', idSuffix: '-' ~ key, namePrefix: flatPrefix is defined ? flatPrefix : name, flatNames: flatPrefix is defined, targetController: 'location-fields', styled: styledFields, inputAction: inputAction, newLocation: (newLocation|default(false)) or location.cityType is not defined, settlementTypes: settlementTypes} only %}
     </div>
     {% if locationCard %}</details></details>{% endif %}
 </div>

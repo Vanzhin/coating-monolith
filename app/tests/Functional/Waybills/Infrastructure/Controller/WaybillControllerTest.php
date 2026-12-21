@@ -2660,7 +2660,8 @@ final class WaybillControllerTest extends WebTestCase
         $crawler = $this->client->request('GET', $url);
         self::assertResponseIsSuccessful();
         $this->assertOrdinaryLocationFields($crawler, 'initial', nested: false);
-        self::assertSelectorExists('select[name="initialCityType"] option[value="city"]');
+        self::assertSelectorExists('select[name="initialCityType"] option[value="city"][selected]');
+        self::assertSelectorExists('#locationCreateModal select[data-location-create-modal-target="cityType"] option[value="city"][selected]');
         self::assertSelectorNotExists('input[name="initialLatitude"]');
         self::assertSelectorNotExists('input[name="initialLongitude"]');
         self::assertSelectorNotExists('[data-location-create-modal-target="latitude"]');
@@ -2673,6 +2674,23 @@ final class WaybillControllerTest extends WebTestCase
             'initialStreet' => 'Ирбитская', 'initialHouse' => '8', 'initialEnterprise' => '',
             'initialOdometer' => '0', 'initialFuelRemaining' => '10',
         ];
+        $invalidInput = $input;
+        $invalidInput['registrationNumber'] = 'А123';
+        $invalidInput['initialLocationId'] = '';
+        $invalidInput['initialCityType'] = 'selo';
+        $this->client->request('POST', $url, $invalidInput);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorExists('select[name="initialCityType"] option[value="selo"][selected]');
+        $invalidInput['initialCityType'] = '';
+        $this->client->request('POST', $url, $invalidInput);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorNotExists('select[name="initialCityType"] option[selected]');
+        $invalidInput['initialCityType'] = 'selo';
+        $invalidInput['registrationNumber'] = 'B125CC77';
+        $this->client->request('POST', $url, $invalidInput);
+        self::assertResponseRedirects('/cabinet/waybill/vehicle');
+        $manualLocation = json_decode((string) $this->connection->fetchOne("SELECT initial_location FROM pg_temp.waybills_vehicle WHERE registration_number = 'b125cc77'"), true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame(['name' => 'Екатеринбург', 'type' => 'selo'], $manualLocation['city']);
         $this->client->request('POST', $url, $input);
 
         self::assertResponseRedirects('/cabinet/waybill/vehicle');
@@ -2741,6 +2759,7 @@ final class WaybillControllerTest extends WebTestCase
         $crawler = $this->client->request('GET', $url);
         $input['snapshotSignature'] = (string) $crawler->filter('input[name="snapshotSignature"]')->attr('value');
         $input['base']['locationProof'] = (string) $crawler->filter('input[name="base[locationProof]"]')->attr('value');
+        self::assertSelectorExists('select[name="base[cityType]"] option[value="city"][selected]');
         $this->client->request('POST', $url, $input);
         self::assertResponseRedirects('/cabinet/waybills/profile');
         $settings = json_decode((string) $this->connection->fetchOne('SELECT route_settings FROM pg_temp.waybills_driver_profile'), true, flags: JSON_THROW_ON_ERROR);
@@ -2751,11 +2770,17 @@ final class WaybillControllerTest extends WebTestCase
         $crawler = $this->client->request('GET', $url);
         $input['snapshotSignature'] = (string) $crawler->filter('input[name="snapshotSignature"]')->attr('value');
         $input['base']['locationProof'] = (string) $crawler->filter('input[name="base[locationProof]"]')->attr('value');
+        $input['base']['cityType'] = 'selo';
+        $invalidInput = $input;
+        $invalidInput['licenseIssuedAt'] = 'не дата';
+        $this->client->request('POST', $url, $invalidInput);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorExists('select[name="base[cityType]"] option[value="selo"][selected]');
         $this->client->request('POST', $url, $input);
         self::assertResponseRedirects('/cabinet/waybills/profile');
         $settings = json_decode((string) $this->connection->fetchOne('SELECT route_settings FROM pg_temp.waybills_driver_profile'), true, flags: JSON_THROW_ON_ERROR);
         self::assertSame($locationId, $settings['base']['id']);
-        self::assertSame(['name' => 'Екатеринбург', 'type' => 'city'], $settings['base']['city']);
+        self::assertSame(['name' => 'Екатеринбург', 'type' => 'selo'], $settings['base']['city']);
         self::assertSame('Екатеринбург', $this->connection->fetchOne('SELECT city FROM pg_temp.waybills_location WHERE id = ?', [$locationId]));
         self::assertNull($this->connection->fetchOne('SELECT latitude FROM pg_temp.waybills_location WHERE id = ?', [$locationId]));
         self::assertNull($this->connection->fetchOne('SELECT longitude FROM pg_temp.waybills_location WHERE id = ?', [$locationId]));
@@ -3501,7 +3526,7 @@ final class WaybillControllerTest extends WebTestCase
             '_token' => $token, 'version' => '1', 'from' => '2026-01-01', 'to' => '2026-01-31',
             'odometerEnd' => '', 'fuelRemaining' => '30', 'tripsSubmitted' => '1', 'refuelingsSubmitted' => '1', 'absencesSubmitted' => '1',
             'refuelings' => [['id' => '', 'date' => '2026-01-10T12:00', 'fuelType' => 'АИ-95', 'quantity' => '12.5']],
-            'trips' => [['id' => '', 'date' => '2026-01-10T12:00', 'distance' => '5', 'country' => 'Россия', 'city' => 'Москва', 'street' => '', 'house' => '', 'enterprise' => 'Склад']],
+            'trips' => [['id' => '', 'date' => '2026-01-10T12:00', 'distance' => '5', 'country' => 'Россия', 'city' => 'Москва', 'cityType' => 'city', 'street' => '', 'house' => '', 'enterprise' => 'Склад']],
         ];
         $this->client->request('POST', $editUrl, $input);
         self::assertSame(302, $this->client->getResponse()->getStatusCode(), (string) $this->client->getResponse()->headers->get('X-Debug-Exception'));
@@ -3539,6 +3564,8 @@ final class WaybillControllerTest extends WebTestCase
         self::assertSelectorExists('#trip-rows div.dropdown > ul.dropdown-menu.dropdown-menu-end');
         self::assertSelectorNotExists('#trip-rows summary button');
         self::assertSelectorExists('template[data-waybill-form-target="tripTemplate"] details:not([open]) input[name="trips[__i__][city]"]');
+        self::assertSelectorExists('template[data-waybill-form-target="tripTemplate"] select[name="trips[__i__][cityType]"] option[value="city"][selected]');
+        self::assertSelectorExists('select[name="trips[0][cityType]"] option[value="city"][selected]');
         self::assertSelectorExists('#trip-rows [data-role="trip-insertion"][hidden] button.dropdown-item[data-action="click->waybill-form#insert"]');
         self::assertSelectorTextContains('#trip-rows [data-role="trip-insertion"] button', 'Добавить поездку ниже');
         self::assertSelectorExists('#trip-rows details .wb-trip-footer button.btn.btn-sm.btn-outline-danger[data-bs-toggle="modal"][data-bs-target="#deleteModal"][data-bs-title="поездку"][data-waybill-delete-trip]');
@@ -3559,12 +3586,14 @@ final class WaybillControllerTest extends WebTestCase
         $input['trips'][0]['id'] = $crawler->filter('input[name="trips[0][id]"]')->attr('value');
         $input['refuelings'][0]['id'] = $crawler->filter('input[name="refuelings[0][id]"]')->attr('value');
         $input['trips'][0]['distance'] = 'not-a-number';
+        $input['trips'][0]['cityType'] = 'selo';
         $input['refuelings'][0]['quantity'] = '77';
         $this->client->request('POST', $editUrl, $input);
         self::assertResponseStatusCodeSame(422);
         self::assertSelectorTextContains('.form-alert', 'целое расстояние');
         self::assertSelectorExists('input[name="refuelings[0][quantity]"][value="77"]');
         self::assertSelectorExists('input[name="trips[0][enterprise]"][value="Склад"]');
+        self::assertSelectorExists('select[name="trips[0][cityType]"] option[value="selo"][selected]');
         self::assertSame(5, (int) $this->connection->fetchOne('SELECT distance FROM pg_temp.waybills_route_log'));
 
         $input['trips'][0]['distance'] = '6';
@@ -3572,6 +3601,7 @@ final class WaybillControllerTest extends WebTestCase
         self::assertResponseRedirects();
         self::assertSame($input['trips'][0]['id'], $this->connection->fetchOne('SELECT id FROM pg_temp.waybills_route_log'));
         self::assertSame(6, (int) $this->connection->fetchOne('SELECT distance FROM pg_temp.waybills_route_log'));
+        self::assertSame('selo', $this->connection->fetchOne("SELECT location->'city'->>'type' FROM pg_temp.waybills_route_log"));
         self::assertEquals('77', $this->connection->fetchOne('SELECT amount::text FROM pg_temp.waybills_fuel_operation'));
 
         unset($input['tripsSubmitted']);

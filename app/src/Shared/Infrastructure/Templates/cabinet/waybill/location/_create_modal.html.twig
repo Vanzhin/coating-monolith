@@ -19,12 +19,7 @@
                     </div>
                     <div data-location-create-modal-target="formPanel">
                         <div class="row g-3">
-                            <div class="col-md-6"><label class="form-label">Страна</label><input class="form-control" data-location-create-modal-target="country"></div>
-                            <div class="col-md-6"><label class="form-label">Тип населённого пункта</label><select class="form-select" data-location-create-modal-target="cityType"><option value="">Не указан</option>{% for type in settlementTypes %}<option value="{{ type.value }}">{{ type.label() }} ({{ type.abbreviation() }})</option>{% endfor %}</select></div>
-                            <div class="col-md-6"><label class="form-label">Населённый пункт</label><input class="form-control" data-location-create-modal-target="city"></div>
-                            <div class="col-md-6"><label class="form-label">Улица</label><input class="form-control" data-location-create-modal-target="street"></div>
-                            <div class="col-md-6"><label class="form-label">Дом</label><input class="form-control" data-location-create-modal-target="house"></div>
-                            <div class="col-md-6"><label class="form-label">Предприятие</label><input class="form-control" data-location-create-modal-target="enterprise"></div>
+                            {% include 'cabinet/waybill/location/_address_fields.html.twig' with {idPrefix: 'location-create', targetController: 'location-create-modal', styled: false, includeNames: false, newLocation: true, settlementTypes: settlementTypes} only %}
                         </div>
                     </div>
                 </div>

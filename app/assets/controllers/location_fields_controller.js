@@ -185,6 +185,6 @@ export default class extends Controller {
     hasLocation() {
         if (this.hasLocationIdTarget && this.locationIdTarget.value) return true;
 
-        return addressFields.some((field) => this[`${field}Target`].value.trim() !== '');
+        return addressFields.filter((field) => field !== 'cityType').some((field) => this[`${field}Target`].value.trim() !== '');
     }
 }

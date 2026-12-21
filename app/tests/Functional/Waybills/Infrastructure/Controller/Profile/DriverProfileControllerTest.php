@@ -7,6 +7,8 @@ namespace App\Tests\Functional\Waybills\Infrastructure\Controller\Profile;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000001;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000002;
+use App\Shared\Infrastructure\Database\Migrations\Version20261121000003;
+use App\Shared\Infrastructure\Database\Migrations\Version20261121000004;
 use App\Shared\Infrastructure\Database\Migrations\Version20261122000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261130000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261210000000;
@@ -41,7 +43,7 @@ final class DriverProfileControllerTest extends WebTestCase
         $connection->executeStatement('CREATE TEMPORARY TABLE user_user (ulid VARCHAR(26) PRIMARY KEY, email VARCHAR(255) NOT NULL UNIQUE, password VARCHAR(255), roles JSON NOT NULL, is_active BOOLEAN NOT NULL)');
         $connection->executeStatement('CREATE TEMPORARY TABLE user_channel (id UUID PRIMARY KEY, owner_id VARCHAR(26) NOT NULL REFERENCES user_user(ulid), type VARCHAR(100) NOT NULL, value TEXT NOT NULL, is_verified BOOLEAN NOT NULL, verified_at TIMESTAMP(0) WITHOUT TIME ZONE)');
         $connection->executeStatement('CREATE TEMPORARY TABLE notification (id UUID PRIMARY KEY, owner_id VARCHAR(26) NOT NULL, is_read BOOLEAN NOT NULL)');
-        foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261122000000::class, Version20261130000000::class, Version20261210000000::class, Version20261212000000::class] as $migrationClass) {
+        foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000003::class, Version20261121000004::class, Version20261122000000::class, Version20261130000000::class, Version20261210000000::class, Version20261212000000::class] as $migrationClass) {
             $migration = new $migrationClass($connection, new NullLogger());
             $migration->up(new Schema());
             foreach ($migration->getSql() as $query) {
@@ -124,6 +126,8 @@ final class DriverProfileControllerTest extends WebTestCase
         self::assertSelectorExists('#driver-route [data-route-destination-modal-target="baseCard"][hidden]');
         self::assertSelectorExists('#driver-route [data-route-destination-modal-target="baseFields"]:not([hidden]) input[name="base[country]"]');
         self::assertSelectorExists('#routeDestinationModal [data-route-destination-modal-target="distanceField"] input[name="distance"][required]');
+        self::assertSelectorExists('#routeDestinationModal select[name="cityType"] option[value="city"][selected]');
+        self::assertSelectorExists('#locationCreateModal select[data-location-create-modal-target="cityType"] option[value="city"][selected]');
         self::assertSelectorExists('input[name="licenseIssuedAt"][type="date"]');
         self::assertSelectorExists('input[name="licenseNumber"][data-controller="driver-license-mask"]');
         self::assertSelectorExists('input[name="snils"][inputmode="numeric"][data-controller="snils-mask"]');
@@ -132,9 +136,11 @@ final class DriverProfileControllerTest extends WebTestCase
         self::assertSelectorCount(1, '#driver-route .wb-field-body > input[type="hidden"][name="base[id]"][data-location-fields-target="locationId"]');
         self::assertSelectorExists('#driver-route [data-location-fields-target="selectedIndicator"][hidden]');
         self::assertSelectorExists('input[name="base[country]"][value="Россия"]');
+        self::assertSelectorExists('select[name="base[cityType]"] option[value="city"][selected]');
         $data = $this->data();
         $data['base']['country'] = 'Беларусь';
         $data['destinations'][0]['location']['country'] = '';
+        $data['destinations'][0]['location']['cityType'] = 'selo';
         $data['destinations'][0]['distance'] = 'не число';
         $this->post($data + ['action' => 'add']);
         self::assertResponseIsSuccessful();
@@ -143,11 +149,22 @@ final class DriverProfileControllerTest extends WebTestCase
         self::assertSelectorExists('input[name="base[country]"][value="Беларусь"]');
         self::assertSelectorExists('input[name="destinations[0][location][country]"][value=""]');
         self::assertSelectorExists('input[name="destinations[1][location][country]"][value="Россия"]');
+        self::assertSelectorExists('select[name="destinations[1][location][cityType]"] option[value="city"][selected]');
+        self::assertSelectorExists('select[name="destinations[0][location][cityType]"] option[value="selo"][selected]');
         self::assertSelectorExists('input[name="destinations[1][distance]"][type="text"][inputmode="numeric"]');
         self::assertSelectorExists('input[name="destinations[1][location][enterprise]"]');
         self::assertSelectorCount(1, '#driver-destinations .wb-field-body > input[type="hidden"][name="destinations[0][location][id]"][data-location-fields-target="locationId"]');
         self::assertSelectorExists('#driver-destinations button[type="submit"][name="action"][value="remove:1"][aria-label="Удалить направление"] .bi-trash');
         self::assertSelectorExists('input[name="destinations[0][distance]"][value="не число"]');
+        $this->post($data);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorExists('select[name="destinations[0][location][cityType]"] option[value="selo"][selected]');
+        $data['destinations'][0]['location']['cityType'] = '';
+        $data['base']['cityType'] = '';
+        $this->post($data);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorNotExists('select[name="destinations[0][location][cityType]"] option[selected]');
+        self::assertSelectorNotExists('select[name="base[cityType]"] option[selected]');
         $data['destinations'][1] = ['location' => ['city' => 'Вторая точка', 'enterprise' => ''], 'distance' => '1'];
         $this->post($data + ['action' => 'remove:1']);
         self::assertResponseIsSuccessful();

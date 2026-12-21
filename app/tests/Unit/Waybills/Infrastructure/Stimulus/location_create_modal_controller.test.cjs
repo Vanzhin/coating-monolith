@@ -20,6 +20,7 @@ function input() {
 function modalController() {
     const controller = new LocationCreateModalController();
     for (const field of ['country', 'city', 'cityType', 'street', 'house', 'enterprise', 'searchInput']) controller[`${field}Target`] = input();
+    controller.cityTypeTarget.dataset = { defaultCityType: 'city' };
     controller.errorBoxTarget = { textContent: '', classList: { add() {}, remove() {} } };
     controller.titleTarget = { textContent: '' };
     controller.searchPanelTarget = { hidden: true };
@@ -92,6 +93,7 @@ test('the existing create-only entry point remains available to other location f
     controller.open('Мытищи', { createUrlValue: '/quick' });
 
     assert.equal(controller.cityTarget.value, 'Мытищи');
+    assert.equal(controller.cityTypeTarget.value, 'city');
     assert.equal(controller.searchPanelTarget.hidden, true);
     assert.equal(controller.formPanelTarget.hidden, false);
     assert.equal(controller.backButtonTarget.hidden, true);

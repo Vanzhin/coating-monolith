@@ -162,6 +162,7 @@ function modal(values = {}) {
         controller[`${field}Target`] = { value: values[field] ?? '' };
         controller[`has${field.charAt(0).toUpperCase() + field.slice(1)}Target`] = true;
     }
+    controller.cityTypeTarget.dataset = { defaultCityType: 'city' };
     controller.titleTarget = { textContent: 'Новая точка' };
     controller.hasTitleTarget = true;
     controller.submitTarget = { textContent: 'Добавить точку' };
@@ -178,6 +179,7 @@ test('создание: поля сбрасываются, заголовок и
     controller.create();
 
     assert.equal(controller.countryTarget.value, 'Россия');
+    assert.equal(controller.cityTypeTarget.value, 'city');
     assert.equal(controller.cityTarget.value, '');
     assert.equal(controller.distanceTarget.value, '');
     assert.equal(controller.indexTarget.value, '');
@@ -185,6 +187,12 @@ test('создание: поля сбрасываются, заголовок и
     assert.equal(controller.submitTarget.textContent, 'Добавить точку');
     assert.equal(controller.selectedTarget.hidden, true);
     assert.deepEqual(shown, [controller.modalTarget]);
+});
+
+test('редактирование сохраняет отсутствие типа населённого пункта', () => {
+    const controller = modal();
+    controller.edit({ currentTarget: { dataset: { routeCity: 'Курган', routeCityType: '' } } });
+    assert.equal(controller.cityTypeTarget.value, '');
 });
 
 test('редактирование: поля заполнены адресом, индекс и расстояние из плашки', () => {

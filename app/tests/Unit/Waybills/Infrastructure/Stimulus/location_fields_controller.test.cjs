@@ -56,6 +56,13 @@ test('an empty location hides clear after connect', () => {
     assert.equal(controller.clearButtonTarget.hidden, true);
 });
 
+test('a default city type alone does not create a location', () => {
+    const controller = locationFields({ cityType: 'city' });
+    controller.connect();
+    assert.equal(controller.hasLocation(), false);
+    assert.equal(controller.clearButtonTarget.hidden, true);
+});
+
 test('country alone is a location and enables clear', () => {
     const controller = locationFields({ country: 'Россия' });
 

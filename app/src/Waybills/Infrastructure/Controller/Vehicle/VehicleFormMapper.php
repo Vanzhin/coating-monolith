@@ -9,6 +9,7 @@ use App\Shared\Infrastructure\Exception\AppException;
 use App\Waybills\Application\DTO\VehicleDTO;
 use App\Waybills\Application\UseCase\Command\CreateVehicle\CreateVehicleCommand;
 use App\Waybills\Application\UseCase\Command\UpdateVehicle\UpdateVehicleCommand;
+use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelType;
 use App\Waybills\Domain\Aggregate\Vehicle\VehicleType;
 use App\Waybills\Infrastructure\Mapper\LocationFormMapper;
@@ -27,7 +28,7 @@ final class VehicleFormMapper
         return [
             'model' => '', 'registrationNumber' => '', 'consumptionRate' => '', 'vehicleType' => '',
             'defaultFuelType' => FuelType::Ai95->value, 'initialAt' => '',
-            'initialLocationId' => '', 'initialCountry' => '', 'initialCity' => '', 'initialCityType' => '', 'initialStreet' => '', 'initialHouse' => '',
+            'initialLocationId' => '', 'initialCountry' => '', 'initialCity' => '', 'initialCityType' => SettlementType::City->value, 'initialStreet' => '', 'initialHouse' => '',
             'initialEnterprise' => '',
             'initialOdometer' => '', 'initialFuelRemaining' => '',
         ];
