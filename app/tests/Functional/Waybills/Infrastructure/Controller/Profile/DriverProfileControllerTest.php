@@ -240,7 +240,7 @@ final class DriverProfileControllerTest extends WebTestCase
         foreach ([['city' => 'База A', 'latitude' => 56.8, 'longitude' => 60.6], ['city' => 'База B', 'latitude' => 55.7, 'longitude' => 37.6]] as $location) {
             $this->client->request('POST', '/cabinet/waybill/locations/quick', server: ['CONTENT_TYPE' => 'application/json'], content: json_encode([
                 '_token' => $this->csrfToken('waybill_location_quick'),
-                'country' => 'Россия', 'cityType' => 'city', 'street' => '', 'house' => '', 'enterprise' => '', ...$location,
+                'country' => 'Россия', 'cityType' => 'city', 'street' => 'Транспортная', 'house' => '1', 'enterprise' => '', ...$location,
             ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
             self::assertResponseStatusCodeSame(201);
             $response = json_decode((string) $this->client->getResponse()->getContent(), true, flags: JSON_THROW_ON_ERROR);
@@ -249,14 +249,14 @@ final class DriverProfileControllerTest extends WebTestCase
 
         $data = $this->data();
         $data['destinations'] = [];
-        $data['base'] = ['id' => $locationIds[0], 'country' => 'Россия', 'city' => 'База A', 'cityType' => 'city', 'street' => '', 'house' => '', 'enterprise' => ''];
+        $data['base'] = ['id' => $locationIds[0], 'country' => 'Россия', 'city' => 'База A', 'cityType' => 'city', 'street' => 'Транспортная', 'house' => '1', 'enterprise' => ''];
         $this->post($data);
         self::assertResponseRedirects('/cabinet/waybills/profile');
         $crawler = $this->client->request('GET', '/cabinet/waybills/profile/edit');
         $signature = (string) $crawler->filter('input[name="snapshotSignature"]')->attr('value');
         self::assertNotSame('', $signature);
 
-        $data['base'] = ['id' => $locationIds[1], 'title' => 'Россия, г. База B', 'country' => 'Россия', 'city' => 'База B', 'cityType' => 'city', 'street' => '', 'house' => '', 'enterprise' => ''];
+        $data['base'] = ['id' => $locationIds[1], 'title' => 'Россия, г. База B, Транспортная, 1', 'country' => 'Россия', 'city' => 'База B', 'cityType' => 'city', 'street' => 'Транспортная', 'house' => '1', 'enterprise' => ''];
         $this->post($data + ['snapshotSignature' => $signature]);
         self::assertResponseRedirects('/cabinet/waybills/profile');
 
@@ -504,7 +504,7 @@ final class DriverProfileControllerTest extends WebTestCase
         self::assertSame(1, $initial['data']['count']);
         $snapshot = $initial['data']['signature'];
 
-        $point = ['_token' => $token, 'snapshotSignature' => $snapshot, 'index' => '', 'distance' => '15', 'country' => 'Россия', 'city' => 'Москва', 'street' => 'Новая', 'house' => '3', 'selection' => ['0']];
+        $point = ['_token' => $token, 'snapshotSignature' => $snapshot, 'index' => '', 'distance' => '15', 'country' => 'Россия', 'city' => 'Москва', 'cityType' => 'city', 'street' => 'Новая', 'house' => '3', 'selection' => ['0']];
         $this->client->request('POST', '/cabinet/waybills/profile/destinations', $point, server: $headers);
         self::assertResponseIsSuccessful();
         $added = json_decode((string) $this->client->getResponse()->getContent(), true, flags: JSON_THROW_ON_ERROR);
@@ -585,8 +585,8 @@ final class DriverProfileControllerTest extends WebTestCase
     public function test_deleting_a_destination_by_location_remaps_the_selected_indexes(): void
     {
         $data = $this->data();
-        $data['destinations'][] = ['location' => ['country' => 'Россия', 'city' => 'Москва', 'street' => 'Вторая'], 'distance' => '20'];
-        $data['destinations'][] = ['location' => ['country' => 'Россия', 'city' => 'Москва', 'street' => 'Третья'], 'distance' => '30'];
+        $data['destinations'][] = ['location' => ['country' => 'Россия', 'city' => 'Москва', 'cityType' => 'city', 'street' => 'Вторая', 'house' => '1'], 'distance' => '20'];
+        $data['destinations'][] = ['location' => ['country' => 'Россия', 'city' => 'Москва', 'cityType' => 'city', 'street' => 'Третья', 'house' => '1'], 'distance' => '30'];
         $this->post($data);
         self::assertResponseRedirects();
 
@@ -624,7 +624,7 @@ final class DriverProfileControllerTest extends WebTestCase
         $this->client->request('POST', '/cabinet/waybills/profile/destinations', [
             '_token' => $this->csrfToken('waybills_route_destination'),
             'snapshotSignature' => $initial['data']['signature'],
-            'distance' => '15', 'country' => 'Россия', 'city' => 'Москва', 'street' => 'Новая',
+            'distance' => '15', 'country' => 'Россия', 'city' => 'Москва', 'cityType' => 'city', 'street' => 'Новая', 'house' => '1',
         ], server: $headers);
         self::assertResponseIsSuccessful();
 
@@ -917,8 +917,8 @@ final class DriverProfileControllerTest extends WebTestCase
         return [
             'lastName' => 'Иванов', 'firstName' => 'Иван', 'middleName' => 'Иванович', 'licenseNumber' => '12 34 567890', 'licenseIssuedAt' => '2020-01-01',
             'snils' => '112-233-445 95',
-            'base' => ['country' => 'Россия', 'city' => 'Москва', 'street' => 'База', 'house' => '1'],
-            'destinations' => [['location' => ['country' => 'Россия', 'city' => 'Москва', 'street' => 'Склад', 'house' => '2', 'enterprise' => '  Предприятие  '], 'distance' => '10']],
+            'base' => ['country' => 'Россия', 'city' => 'Москва', 'cityType' => 'city', 'street' => 'База', 'house' => '1'],
+            'destinations' => [['location' => ['country' => 'Россия', 'city' => 'Москва', 'cityType' => 'city', 'street' => 'Склад', 'house' => '2', 'enterprise' => '  Предприятие  '], 'distance' => '10']],
         ];
     }
 

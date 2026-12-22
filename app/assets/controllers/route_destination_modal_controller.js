@@ -256,6 +256,7 @@ export default class extends Controller {
     }
 
     select(event) {
+        if (event.target && event.target.id !== 'route-search') return;
         const location = event.detail ?? {};
         this.fill({
             country: location.country ?? '',
@@ -271,6 +272,32 @@ export default class extends Controller {
         if (this.hasSelectedTarget) this.selectedTarget.hidden = false;
     }
 
+    searchChanged(event) {
+        if (event.target.name !== 'id' || event.target.value || !this.modalTarget.contains(event.target)) return;
+        this.setLocationProof('');
+        if (this.hasSelectedTarget) this.selectedTarget.hidden = true;
+    }
+
+    createFromSearch(event) {
+        if (event.target?.id !== 'route-search') return;
+        showToast('Укажите адрес в отдельных полях. Поисковый запрос не переносится в адрес.', 'info');
+        this.cityTarget.focus();
+    }
+
+    manualInput(event) {
+        if (!['country', 'cityType', 'city', 'street', 'house', 'enterprise'].some(field => this[`${field}Target`] === event.target)) return;
+        this.searchController()?.acceptManualInput();
+    }
+
+    searchController() {
+        const search = this.modalTarget?.querySelector?.('#route-search');
+        return search ? this.application?.getControllerForElementAndIdentifier(search, 'typeahead') : null;
+    }
+
+    preventBusyHide(event) {
+        if (this.busy && event.target === this.modalTarget) event.preventDefault();
+    }
+
     fill(values, title, submit, keepHint = false) {
         for (const [field, value] of Object.entries(values)) {
             const target = `has${field.charAt(0).toUpperCase() + field.slice(1)}Target`;
@@ -279,12 +306,18 @@ export default class extends Controller {
         if (title && this.hasTitleTarget) this.titleTarget.textContent = title;
         if (submit && this.hasSubmitTarget) this.submitTarget.textContent = submit;
         if (this.hasSelectedTarget && !keepHint) this.selectedTarget.hidden = true;
+        if (!keepHint) {
+            this.searchController()?.acceptManualInput();
+            const search = this.modalTarget?.querySelector?.('#route-search');
+            if (search) search.value = ['country', 'city', 'street', 'house', 'enterprise'].map(field => values[field] ?? '').filter(Boolean).join(', ');
+        }
         this.originalAddress = this.address();
         window.bootstrap?.Modal?.getOrCreateInstance(this.modalTarget)?.show();
     }
 
     async submit(event) {
         event.preventDefault();
+        if (this.searchController()?.ensureSelection() === false) return;
         if (this.draftValue) {
             this.saveDraft();
             return;
@@ -319,6 +352,7 @@ export default class extends Controller {
 
     async send(form, modal) {
         if (this.busy) return;
+        if (modal === this.modalTarget && this.searchController()?.ensureSelection() === false) return;
         const mainForm = this.hasListTarget ? this.listTarget.closest('form') : null;
         const selectionSignature = mainForm?.querySelector('input[name="destinationSnapshotSignature"]');
         if (selectionSignature && selectionSignature.value !== this.element.dataset.destinationCurrentSignature) {
@@ -332,8 +366,14 @@ export default class extends Controller {
         if (this.hasReceiptTarget) this.receiptTarget.value = mainForm?.querySelector('[data-role="locations-receipt"]')?.value ?? '';
         const selectionState = this.selectionState();
         const requestSignature = this.element.dataset.destinationCurrentSignature ?? '';
+        let controls = [];
         try {
             const data = this.formData(form);
+            if (modal === this.modalTarget) {
+                this.searchController()?.cancelSearch();
+                controls = Array.from(modal.querySelectorAll?.('input, select, textarea, button') ?? [], control => [control, control.disabled]);
+                for (const [control] of controls) control.disabled = true;
+            }
             if (modal?.id === 'deleteModal' && this.deleteLocationId) {
                 data.set('snapshotSignature', this.element.dataset.destinationCurrentSignature ?? '');
             }
@@ -359,6 +399,7 @@ export default class extends Controller {
             this.hideConflict();
             const requiresSelection = this.applyResult(payload.data, selectionChanged);
             this.useCurrentSnapshot();
+            this.busy = false;
             window.bootstrap?.Modal?.getOrCreateInstance(modal)?.hide();
             if (selectionChanged || requiresSelection) {
                 showToast('Список направлений изменился во время сохранения. Проверьте его и выберите направления заново.', 'warning');
@@ -368,6 +409,7 @@ export default class extends Controller {
         } catch (error) {
             await this.recover();
         } finally {
+            for (const [control, disabled] of controls) control.disabled = disabled;
             this.busy = false;
             if (fillButton) fillButton.disabled = wasDisabled;
         }

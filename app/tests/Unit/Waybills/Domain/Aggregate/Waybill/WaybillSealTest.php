@@ -15,6 +15,8 @@ use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
 use App\Waybills\Domain\Aggregate\Route\RouteLog;
 use App\Waybills\Domain\Aggregate\Route\RouteLogOrigin;
+use App\Waybills\Domain\Aggregate\Route\Settlement;
+use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelType;
 use App\Waybills\Domain\Aggregate\Vehicle\RegistrationNumber;
 use App\Waybills\Domain\Aggregate\Vehicle\Vehicle;
@@ -39,7 +41,7 @@ final class WaybillSealTest extends TestCase
         $vehicle->changeFuelTypes(FuelType::Ai92, FuelType::Ai92);
         $vehicle->setConsumptionRate(new PositiveNumber(10));
         $driver->changeDriverDetails($this->details('Новые реквизиты'));
-        $driver->changeBase(new Location('Новая база'));
+        $driver->changeBase($this->location('Новая база'));
 
         self::assertSame('Новая модель', $waybill->vehicleModel());
         self::assertSame(VehicleType::Passenger, $waybill->vehicleType());
@@ -47,7 +49,7 @@ final class WaybillSealTest extends TestCase
         self::assertSame([FuelType::Ai92], $waybill->vehicleFuelTypes());
         self::assertSame(10, $waybill->vehicleConsumptionRate()?->value());
         self::assertSame('Новые реквизиты', $waybill->driver()?->fullName->lastName->value);
-        self::assertSame('Новая база', $waybill->base()?->toString());
+        self::assertSame('Новая база', $waybill->base()?->city?->name);
 
         $vehicle->leave($driver);
         self::assertNull($waybill->driver());
@@ -56,7 +58,7 @@ final class WaybillSealTest extends TestCase
         $newDriver = $this->driver('second', 'Другой водитель', 'Другая база');
         $vehicle->enter($newDriver);
         self::assertSame('Другой водитель', $waybill->driver()->fullName->lastName->value);
-        self::assertSame('Другая база', $waybill->base()->toString());
+        self::assertSame('Другая база', $waybill->base()->city?->name);
     }
 
     public function test_approval_freezes_current_document_data_but_keeps_vehicle_reference(): void
@@ -81,7 +83,7 @@ final class WaybillSealTest extends TestCase
         $vehicle->changeFuelTypes(FuelType::Ai92, FuelType::Ai92);
         $vehicle->setConsumptionRate(new PositiveNumber(20));
         $currentDriver->changeDriverDetails(new DriverDetails(FullName::of('Изменённые', 'реквизиты'), '9876543210', new \DateTimeImmutable('2024-01-01'), '00000000100'));
-        $currentDriver->changeBase(new Location('Изменённая база'));
+        $currentDriver->changeBase($this->location('Изменённая база'));
         $vehicle->leave($currentDriver);
         $vehicle->enter($this->driver('third', 'Следующий водитель', 'Следующая база'));
 
@@ -99,7 +101,7 @@ final class WaybillSealTest extends TestCase
         self::assertSame('1234567890', $waybill->driver()->licenseNumber->value());
         self::assertSame('2020-01-01', $waybill->driver()->licenseIssuedAt->format('Y-m-d'));
         self::assertSame('11223344595', $waybill->driver()->snils->value());
-        self::assertSame('База при утверждении', $waybill->base()?->toString());
+        self::assertSame('База при утверждении', $waybill->base()?->city?->name);
     }
 
     public function test_absent_consumption_rate_remains_absent_after_approval(): void
@@ -157,7 +159,7 @@ final class WaybillSealTest extends TestCase
     /** @return array{Waybill, Vehicle, DriverProfile} */
     private function draft(): array
     {
-        $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), new Location('База'), 100, BigDecimal::of('30'), new PositiveNumber(8));
+        $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), $this->location('База'), 100, BigDecimal::of('30'), new PositiveNumber(8));
         $driver = $this->driver('first', 'Первый водитель', 'Первая база');
         $vehicle->enter($driver);
         $period = new DateTimeInterval(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31'));
@@ -167,17 +169,22 @@ final class WaybillSealTest extends TestCase
 
     private function complete(Waybill $waybill, Vehicle $vehicle): void
     {
-        $trip = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination(new Location('Назначение'), 3), RouteLogOrigin::Manual);
+        $trip = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination($this->location('Назначение'), 3), RouteLogOrigin::Manual);
         $waybill->revise($waybill->period(), 103, new Fuel(30, 25, new Refuelings(), 'АИ-95'), new Route($vehicle, $trip, $trip));
     }
 
     private function driver(string $owner, string $name, string $base): DriverProfile
     {
-        return new DriverProfile(Uuid::v7(), $owner, $this->details($name), new Location($base));
+        return new DriverProfile(Uuid::v7(), $owner, $this->details($name), $this->location($base));
     }
 
     private function details(string $name): DriverDetails
     {
         return new DriverDetails(FullName::of($name, 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595');
+    }
+
+    private function location(string $name): Location
+    {
+        return new Location('Россия', new Settlement($name, SettlementType::City), 'Ленина', '1');
     }
 }

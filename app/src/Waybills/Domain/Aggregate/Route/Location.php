@@ -17,6 +17,7 @@ final readonly class Location implements \JsonSerializable
     public string $street;
     public string $house;
     public ?string $enterprise;
+    private bool $reference;
 
     public function __construct(
         string $country = self::DEFAULT_COUNTRY,
@@ -27,15 +28,26 @@ final readonly class Location implements \JsonSerializable
         public ?float $latitude = null,
         public ?float $longitude = null,
         public ?Uuid $id = null,
-        private bool $reference = false,
     ) {
         $country = trim($country);
         $city = is_string($city) || null === $city ? Settlement::fromArray($city) : $city;
-        $street = trim($street);
+        $street = (new Street($street))->name;
         $house = trim($house);
-        if (!$reference && 1 === preg_match('/\A[\s\p{Z}]*\z/u', $country.(null === $city ? '' : $city->name).$street.$house)) {
-            throw new AppException('Укажите адрес точки маршрута.');
-        }
+        self::assertValidCoordinates($latitude, $longitude);
+
+        $enterprise = null === $enterprise ? null : trim($enterprise);
+        $this->country = $country;
+        $this->city = $city;
+        $this->street = $street;
+        $this->house = $house;
+        $this->enterprise = '' === $enterprise ? null : $enterprise;
+        $this->reference = false;
+        $this->name = self::formatName($country, $city, $street, $house);
+        $this->assertCompleteAddress();
+    }
+
+    private static function assertValidCoordinates(?float $latitude, ?float $longitude): void
+    {
         if ((null === $latitude) !== (null === $longitude)) {
             throw new AppException('Укажите и широту, и долготу.');
         }
@@ -48,14 +60,96 @@ final readonly class Location implements \JsonSerializable
         if (null !== $longitude && ($longitude < -180 || $longitude > 180)) {
             throw new AppException('Долгота должна находиться в диапазоне от -180 до 180 градусов.');
         }
+    }
 
-        $enterprise = null === $enterprise ? null : trim($enterprise);
-        $this->country = $country;
-        $this->city = $city;
-        $this->street = $street;
-        $this->house = $house;
-        $this->enterprise = '' === $enterprise ? null : $enterprise;
-        $this->name = implode(', ', array_filter([$country, $city?->toString(), $street, $house], static fn (?string $part): bool => null !== $part && '' !== $part));
+    public function assertCompleteAddress(): void
+    {
+        if (1 === preg_match('/\A[\s\p{Z}]*\z/u', $this->country)) {
+            throw new AppException('Укажите страну точки маршрута.');
+        }
+        if (null === $this->city || 1 === preg_match('/\A[\s\p{Z}]*\z/u', $this->city->name)) {
+            throw new AppException('Укажите населённый пункт точки маршрута.');
+        }
+        if (null === $this->city->type) {
+            throw new AppException('Укажите тип населённого пункта.');
+        }
+        new Street($this->street);
+        if (1 === preg_match('/\A[\s\p{Z}]*\z/u', $this->house)) {
+            throw new AppException('Укажите дом точки маршрута.');
+        }
+    }
+
+    /** Проверяет адрес для записи и возвращает нормализованную копию, не меняя снимок. */
+    public function validated(): self
+    {
+        $this->assertCompleteAddress();
+
+        return new self(
+            $this->country,
+            null === $this->city ? null : new Settlement($this->city->name, $this->city->type),
+            $this->street,
+            $this->house,
+            $this->enterprise,
+            $this->latitude,
+            $this->longitude,
+            $this->id,
+        );
+    }
+
+    private static function formatName(string $country, ?Settlement $city, string $street, string $house): string
+    {
+        return implode(', ', array_filter([$country, $city?->toString(), $street, $house], static fn (?string $part): bool => null !== $part && '' !== $part));
+    }
+
+    private static function restoreSettlement(mixed $data): ?Settlement
+    {
+        if (null === $data || '' === $data) {
+            return null;
+        }
+        if (is_string($data)) {
+            $data = ['name' => $data, 'type' => null];
+        }
+        if (!is_array($data) || !isset($data['name']) || !is_string($data['name'])) {
+            throw new AppException('Некорректные данные населённого пункта.');
+        }
+        $type = $data['type'] ?? null;
+        if (null !== $type && (!is_string($type) || null === SettlementType::tryFrom($type))) {
+            throw new AppException('Некорректный тип населённого пункта.');
+        }
+
+        // Конструктор Settlement обрезает пробелы и отклоняет пустое имя,
+        // поэтому для неизменного чтения исторического снимка его нельзя вызывать.
+        $class = new \ReflectionClass(Settlement::class);
+        $city = $class->newInstanceWithoutConstructor();
+        $class->getProperty('name')->setValue($city, $data['name']);
+        $class->getProperty('type')->setValue($city, null === $type ? null : SettlementType::from($type));
+
+        return $city;
+    }
+
+    /** Восстановление снимка не применяет правила создания нового адреса. */
+    private static function restore(string $country, ?Settlement $city, string $street, string $house, ?string $enterprise, ?float $latitude, ?float $longitude, ?Uuid $id, bool $reference = false): self
+    {
+        self::assertValidCoordinates($latitude, $longitude);
+        $class = new \ReflectionClass(self::class);
+        $location = $class->newInstanceWithoutConstructor();
+        $properties = [
+            'country' => $country,
+            'city' => $city,
+            'street' => $street,
+            'house' => $house,
+            'enterprise' => $enterprise,
+            'latitude' => $latitude,
+            'longitude' => $longitude,
+            'id' => $id,
+            'reference' => $reference,
+            'name' => self::formatName($country, $city, $street, $house),
+        ];
+        foreach ($properties as $name => $value) {
+            $class->getProperty($name)->setValue($location, $value);
+        }
+
+        return $location;
     }
 
     /**
@@ -65,7 +159,7 @@ final readonly class Location implements \JsonSerializable
      */
     public static function reference(Uuid $id): self
     {
-        return new self('', '', '', '', null, null, null, $id, true);
+        return self::restore('', null, '', '', null, null, null, $id, true);
     }
 
     public function isReference(): bool
@@ -101,13 +195,13 @@ final readonly class Location implements \JsonSerializable
             return $this;
         }
 
-        return new self($this->country, $this->city, $this->street, $this->house, $this->enterprise, $original->latitude, $original->longitude, $this->id, $this->reference);
+        return self::restore($this->country, $this->city, $this->street, $this->house, $this->enterprise, $original->latitude, $original->longitude, $this->id, $this->reference);
     }
 
     public function reconcileWithCatalog(self $catalog): self
     {
         if (!$this->equals($catalog)) {
-            return new self($this->country, $this->city, $this->street, $this->house, $this->enterprise);
+            return self::restore($this->country, $this->city, $this->street, $this->house, $this->enterprise, null, null, null, $this->reference);
         }
 
         return $this->withCoordinatesFromUnchangedAddress($catalog);
@@ -148,12 +242,14 @@ final readonly class Location implements \JsonSerializable
 
     public function withId(?Uuid $id): self
     {
-        return new self($this->country, $this->city, $this->street, $this->house, $this->enterprise, $this->latitude, $this->longitude, $id, $this->reference);
+        return self::restore($this->country, $this->city, $this->street, $this->house, $this->enterprise, $this->latitude, $this->longitude, $id, $this->reference);
     }
 
     public function withEnterprise(?string $enterprise): self
     {
-        return new self($this->country, $this->city, $this->street, $this->house, $enterprise, $this->latitude, $this->longitude, $this->id, $this->reference);
+        $enterprise = null === $enterprise ? null : trim($enterprise);
+
+        return self::restore($this->country, $this->city, $this->street, $this->house, '' === $enterprise ? null : $enterprise, $this->latitude, $this->longitude, $this->id, $this->reference);
     }
 
     public function toString(): string
@@ -203,9 +299,9 @@ final readonly class Location implements \JsonSerializable
             }
         }
 
-        return new self(
+        return self::restore(
             $data['country'],
-            Settlement::fromArray($data['city'] ?? null),
+            self::restoreSettlement($data['city'] ?? null),
             $data['street'],
             $data['house'],
             $enterprise,

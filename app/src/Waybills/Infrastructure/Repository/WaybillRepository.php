@@ -161,7 +161,7 @@ final readonly class WaybillRepository implements WaybillRepositoryInterface
                     $waybill->freezeDeparture($departure);
                 }
                 $reconciliation = $waybill->approve(Uuid::v7(), $vehicle, ...$refuelings);
-                $vehicle->approveRoute($waybill->route(), $lastApprovedLog, BigDecimal::of((string) $waybill->fuel()->remaining()));
+                $vehicle->approveRoute($waybill->route(), $lastApprovedLog, BigDecimal::of((string) $waybill->fuel()->remaining()), $waybill);
 
                 $this->em->persist($waybill);
                 $this->em->persist($reconciliation);

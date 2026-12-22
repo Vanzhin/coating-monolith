@@ -10,6 +10,8 @@ use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
+use App\Waybills\Domain\Aggregate\Route\Settlement;
+use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelType;
 use App\Waybills\Domain\Aggregate\Vehicle\RegistrationNumber;
 use App\Waybills\Domain\Aggregate\Vehicle\Vehicle;
@@ -67,8 +69,8 @@ final class VehicleMappingTest extends KernelTestCase
         self::assertSame([FuelType::Ai92, FuelType::Ai95, FuelType::Diesel], $loaded->getFuelTypes());
         self::assertSame(FuelType::Diesel, $loaded->getDefaultFuelType());
         self::assertSame('2026-01-02 03:04:05.123456+03:00', $loaded->initialAt()->format('Y-m-d H:i:s.uP'));
-        self::assertTrue($loaded->initialLocation()->equals(new Location('Россия', 'Москва', 'База', '1')));
-        self::assertTrue($loaded->currentLocation()->equals(new Location('Россия', 'Москва', 'База', '1')));
+        self::assertTrue($loaded->initialLocation()->equals(new Location('Россия', new Settlement('Москва', SettlementType::City), 'База', '1')));
+        self::assertTrue($loaded->currentLocation()->equals(new Location('Россия', new Settlement('Москва', SettlementType::City), 'База', '1')));
         self::assertSame(100, $loaded->initialOdometer());
         self::assertSame(100, $loaded->currentOdometer());
         self::assertSame('30.00000000000000000001', (string) $loaded->initialFuelRemaining());
@@ -103,7 +105,7 @@ final class VehicleMappingTest extends KernelTestCase
         return new DriverProfile(
             Uuid::v7(), 'owner',
             new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'),
-            new Location('База'),
+            new Location('Россия', new Settlement('Москва', SettlementType::City), 'База', '1'),
         );
     }
 
@@ -112,7 +114,7 @@ final class VehicleMappingTest extends KernelTestCase
         return new Vehicle(
             Uuid::v7(), 'Модель', new RegistrationNumber($registration),
             new \DateTimeImmutable('2026-01-02 03:04:05.123456+03:00'),
-            new Location('Россия', 'Москва', 'База', '1'), 100,
+            new Location('Россия', new Settlement('Москва', SettlementType::City), 'База', '1'), 100,
             BigDecimal::of('30.00000000000000000001'), new PositiveNumber(8.5), FuelType::Ai95,
             FuelType::Ai92, FuelType::Ai95,
         );

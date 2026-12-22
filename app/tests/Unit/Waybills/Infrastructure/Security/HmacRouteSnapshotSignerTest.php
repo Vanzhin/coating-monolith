@@ -7,6 +7,8 @@ namespace App\Tests\Unit\Waybills\Infrastructure\Security;
 use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\RouteSettings;
+use App\Waybills\Domain\Aggregate\Route\Settlement;
+use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Infrastructure\Security\HmacRouteSnapshotSigner;
 use PHPUnit\Framework\TestCase;
 
@@ -15,7 +17,7 @@ final class HmacRouteSnapshotSignerTest extends TestCase
     public function test_sign_is_deterministic_and_verify_accepts_it(): void
     {
         $signer = new HmacRouteSnapshotSigner('secret');
-        $settings = new RouteSettings(new Location('База'), new Destination(new Location('Точка'), 10));
+        $settings = new RouteSettings($this->location('База'), new Destination($this->location('Точка'), 10));
 
         $signature = $signer->sign('driver-1', $settings);
 
@@ -27,21 +29,26 @@ final class HmacRouteSnapshotSignerTest extends TestCase
     {
         $signer = new HmacRouteSnapshotSigner('secret');
         $settings = new RouteSettings(
-            new Location('База'),
-            new Destination(new Location('А'), 10),
-            new Destination(new Location('Б'), 20),
+            $this->location('База'),
+            new Destination($this->location('А'), 10),
+            new Destination($this->location('Б'), 20),
         );
         $signature = $signer->sign('driver-1', $settings);
 
         self::assertFalse($signer->verify('driver-2', $settings, $signature));
-        self::assertFalse($signer->verify('driver-1', new RouteSettings(new Location('Другая база'), ...$settings->destinations()), $signature));
+        self::assertFalse($signer->verify('driver-1', new RouteSettings($this->location('Другая база'), ...$settings->destinations()), $signature));
 
-        $changed = new RouteSettings($settings->base, new Destination(new Location('А'), 99), new Destination(new Location('Б'), 20));
+        $changed = new RouteSettings($settings->base, new Destination($this->location('А'), 99), new Destination($this->location('Б'), 20));
         self::assertFalse($signer->verify('driver-1', $changed, $signature));
 
-        $reordered = new RouteSettings($settings->base, new Destination(new Location('Б'), 20), new Destination(new Location('А'), 10));
+        $reordered = new RouteSettings($settings->base, new Destination($this->location('Б'), 20), new Destination($this->location('А'), 10));
         self::assertFalse($signer->verify('driver-1', $reordered, $signature));
 
         self::assertFalse($signer->verify('driver-1', $settings, 'tampered'));
+    }
+
+    private function location(string $city): Location
+    {
+        return new Location('Россия', new Settlement($city, SettlementType::City), 'Транспортная', '1');
     }
 }

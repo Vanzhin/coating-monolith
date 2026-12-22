@@ -14,6 +14,8 @@ export default class extends Controller {
     }
 
     select(event) {
+        if (event.target && event.target.closest('[data-controller~="location-fields"]') !== this.element) return;
+        this.searchController()?.acceptManualInput();
         const location = event.detail;
         this._restoringSelection = true;
         try {
@@ -71,6 +73,7 @@ export default class extends Controller {
 
     clear() {
         if (!this.cardValue) return;
+        this.searchController()?.acceptManualInput();
         for (const field of ['locationId', ...addressFields]) {
             const input = this[`${field}Target`];
             input.value = '';
@@ -88,6 +91,7 @@ export default class extends Controller {
 
     refresh(event) {
         if (event && !this._restoringSelection && this.isAddressField(event.target)) {
+            this.searchController()?.acceptManualInput();
             if (this.hasLocationIdTarget) {
                 this.locationIdTarget.value = '';
                 this.locationIdTarget.dispatchEvent(new Event('change', { bubbles: true }));
@@ -113,6 +117,20 @@ export default class extends Controller {
         }
         if (!this.cardValue || !this.hasClearButtonTarget) return;
         this.clearButtonTarget.hidden = !this.hasLocation();
+    }
+
+    searchController() {
+        return this.hasSearchInputTarget ? this.application?.getControllerForElementAndIdentifier(this.searchInputTarget, 'typeahead') : null;
+    }
+
+    showSearch(event) {
+        if (event.target !== this.searchInputTarget) return;
+        if (this.hasFallbackDetailsTarget) {
+            this.fallbackDetailsTarget.hidden = false;
+        }
+        for (let parent = this.searchInputTarget.parentElement; parent; parent = parent.parentElement) {
+            if (parent.tagName === 'DETAILS') parent.open = true;
+        }
     }
 
     clearCard() {

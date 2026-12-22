@@ -9,6 +9,7 @@ use App\Shared\Domain\Aggregate\ValueObject\PositiveNumber;
 use App\Shared\Domain\ValueObject\DateTimeInterval;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
+use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
 use App\Waybills\Domain\Aggregate\Route\RouteLog;
@@ -169,6 +170,11 @@ class Waybill extends Aggregate
             throw new AppException('Маршрут относится к другому автомобилю.');
         }
         $trips = null === $route ? [] : iterator_to_array($route->logs(), false);
+        if (null !== $route) {
+            $this->assertRouteAddresses($route, ...$trips);
+            $route = $this->normalizeNewRouteAddresses($route, ...$trips);
+            $trips = iterator_to_array($route->logs(), false);
+        }
         $distance = $this->assertTripsConsistent($period, $odometerEnd, ...$trips);
         $odometerEnd ??= $this->odometerStart + $distance;
         $this->assertCompleteTripDistance($odometerEnd, $distance);
@@ -222,6 +228,9 @@ class Waybill extends Aggregate
         }
         $this->supportedFuelType($this->fuel);
         $this->assertTripsComplete(...iterator_to_array($this->route->logs(), false));
+        if (null !== $this->approvedDeparture) {
+            $this->assertDepartureAddress($this->approvedDeparture);
+        }
         $this->assertRefuelingPeriods($this->period, $this->fuel, ...$this->absences);
         $this->assertRefuelingOperations($this->period, $this->fuel, $this->refuelingOperations(), ...$this->absences);
 
@@ -247,6 +256,14 @@ class Waybill extends Aggregate
     {
         if (!$this->locked) {
             throw new AppException('Путевой лист ещё не зафиксирован.');
+        }
+    }
+
+    public function assertApprovedRoute(Vehicle $vehicle, Route $route): void
+    {
+        $this->assertLocked();
+        if (!$this->isForVehicle($vehicle) || $this->route !== $route) {
+            throw new AppException('Маршрут не принадлежит утверждённому путевому листу автомобиля.');
         }
     }
 
@@ -410,11 +427,15 @@ class Waybill extends Aggregate
         $this->assertEditable();
         $this->assertTripsLoaded();
         $distance = $this->assertTripsConsistent($this->period, null, ...$trips);
+        $this->assertSubmittedTripChain(...$trips);
+        $last = [] === $trips ? null : $trips[array_key_last($trips)];
+        $route = new Route($this->vehicle, $trips[0] ?? null, $last);
+        $this->assertRouteAddresses($route, ...$trips);
+        $route = $this->normalizeNewRouteAddresses($route, ...$trips);
+        $trips = iterator_to_array($route->logs(), false);
         foreach ($trips as $trip) {
             $this->assertTripOutsideAbsences($trip, ...$this->absences);
         }
-        $last = [] === $trips ? null : $trips[array_key_last($trips)];
-        $route = new Route($this->vehicle, $trips[0] ?? null, $last);
         if (null !== $this->fuel) {
             $this->assertRefuelingPeriods($this->period, $this->fuel, ...$this->absences);
         }
@@ -423,6 +444,84 @@ class Waybill extends Aggregate
         $this->route = $route;
         $this->routePresent = true;
         $this->odometerEnd = $this->odometerStart + $distance;
+    }
+
+    private function assertRouteAddresses(Route $route, RouteLog ...$trips): void
+    {
+        $originals = [];
+        if (null !== $this->route) {
+            foreach ($this->route->logs() as $original) {
+                $originals[(string) $original->id] = $original;
+            }
+        }
+        foreach ($trips as $trip) {
+            $address = $trip->destination->location;
+            $original = $originals[(string) $trip->id] ?? null;
+            if ($address->isReference() || null === $original || !$address->hasSameIdentity($original->destination->location) || !$address->equals($original->destination->location)) {
+                $address->assertCompleteAddress();
+            }
+        }
+
+        $this->assertDepartureAddress($route->startLocation());
+    }
+
+    private function assertSubmittedTripChain(RouteLog ...$trips): void
+    {
+        $previous = null;
+        foreach ($trips as $trip) {
+            if (null !== $previous && $trip->previous !== $previous) {
+                throw new AppException('Поездки путевого листа должны образовывать последовательную цепочку.');
+            }
+            $previous = $trip;
+        }
+    }
+
+    private function normalizeNewRouteAddresses(Route $route, RouteLog ...$trips): Route
+    {
+        $originals = [];
+        foreach ($this->route?->logs() ?? [] as $original) {
+            $originals[(string) $original->id] = $original->destination->location;
+        }
+        $addresses = [];
+        $changed = false;
+        foreach ($trips as $trip) {
+            $address = $trip->destination->location;
+            $original = $originals[(string) $trip->id] ?? null;
+            if (null === $original || !$address->hasSameIdentity($original) || !$address->equals($original)) {
+                $normalized = $address->validated();
+                $changed = $changed || !$address->hasSameSnapshot($normalized);
+                $address = $normalized;
+            }
+            $addresses[] = $address;
+        }
+        if (!$changed) {
+            return $route;
+        }
+
+        $previous = $route->predecessor();
+        $first = null;
+        foreach ($trips as $index => $trip) {
+            $previous = new RouteLog(
+                $trip->id,
+                $trip->vehicle,
+                $previous,
+                $trip->date,
+                new Destination($addresses[$index], $trip->destination->distance),
+                $trip->origin,
+                null === $previous ? $trip->departure() : null,
+            );
+            $first ??= $previous;
+        }
+
+        return new Route($route->vehicle(), $first, $previous, $route->predecessor(), $route->startLocation());
+    }
+
+    private function assertDepartureAddress(Location $departure): void
+    {
+        $previousDeparture = $this->route?->startLocation() ?? $this->vehicle->currentLocation();
+        if ($departure->isReference() || !$departure->hasSameSnapshot($previousDeparture)) {
+            $departure->assertCompleteAddress();
+        }
     }
 
     public function restoreTrips(RouteLog ...$trips): void
@@ -549,6 +648,7 @@ class Waybill extends Aggregate
     public function freezeDeparture(Location $departure): void
     {
         $this->assertEditable();
+        $this->assertDepartureAddress($departure);
         $this->approvedDeparture = $departure;
     }
 

@@ -375,6 +375,63 @@ function setupSend() {
     return { controller, inputs, selectionList };
 }
 
+test('unselected route search cannot submit the previous address and preserves distance and input', async () => {
+    const { controller } = setupSend();
+    const search = { id: 'route-search', value: 'Новый поиск' };
+    const id = { name: 'id', value: '' };
+    controller.locationProofTarget = { value: 'proof-A' };
+    controller.hasLocationProofTarget = true;
+    controller.distanceTarget.value = '25';
+    controller.modalTarget.querySelector = () => search;
+    controller.modalTarget.contains = () => true;
+    let manual = false;
+    let focused = false;
+    controller.cityTarget.focus = () => { focused = true; };
+    controller.application = { getControllerForElementAndIdentifier: () => ({ ensureSelection: () => manual, acceptManualInput: () => { manual = true; } }) };
+    controller.searchChanged({ target: id });
+    let sent = false;
+    context.fetch = async () => { sent = true; };
+    await controller.send({ action: '/update' }, controller.modalTarget);
+    assert.equal(sent, false);
+    assert.equal(controller.locationProofTarget.value, '');
+    assert.equal(controller.cityTarget.value, 'Введённый город');
+    assert.equal(search.value, 'Новый поиск');
+    assert.equal(controller.distanceTarget.value, '25');
+    controller.createFromSearch({ target: search });
+    assert.equal(focused, true);
+    assert.equal(shown.length, 0);
+    assert.equal(controller.distanceTarget.value, '25');
+    assert.equal(search.value, 'Новый поиск');
+    controller.manualInput({ target: controller.cityTarget });
+    assert.equal(manual, true);
+});
+
+for (const outcome of ['success', 'error', 'network']) {
+    test(`route modal keeps controls locked during POST and restores them after ${outcome}`, async () => {
+        const { controller } = setupSend();
+        const enabled = { disabled: false };
+        const initiallyDisabled = { disabled: true };
+        controller.modalTarget.querySelectorAll = () => [enabled, initiallyDisabled];
+        let finish;
+        context.fetch = () => new Promise((resolve, reject) => { finish = outcome === 'network' ? () => reject(new Error('offline')) : () => resolve(outcome === 'success'
+            ? { ok: true, status: 200, json: async () => wrapped(result()) }
+            : { ok: false, status: 422, json: async () => ({ result: 'error', message: 'Ошибка' }) }); });
+        controller.recover = async () => {};
+        const request = controller.send({ action: '/update' }, controller.modalTarget);
+        assert.equal(enabled.disabled, true);
+        assert.equal(initiallyDisabled.disabled, true);
+        let prevented = false;
+        controller.preventBusyHide({ target: controller.modalTarget, preventDefault() { prevented = true; } });
+        assert.equal(prevented, true);
+        finish();
+        await request;
+        assert.equal(enabled.disabled, false);
+        assert.equal(initiallyDisabled.disabled, true);
+        assert.equal(controller.busy, false);
+        assert.equal(hidden.length, outcome === 'success' ? 1 : 0);
+    });
+}
+
 for (const [count, selectedCount, expected] of [[0, 0, 'Направления не выбраны'], [4, 0, 'Направления не выбраны'], [4, 2, 'Выбрано 2 из 4'], [1, 1, 'Все 1 направление'], [2, 2, 'Все 2 направления'], [5, 5, 'Все 5 направлений'], [11, 11, 'Все 11 направлений'], [21, 21, 'Все 21 направление'], [22, 22, 'Все 22 направления']]) {
     test(`асинхронный счётчик: ${selectedCount} из ${count}`, () => {
         const { controller } = setupSend();

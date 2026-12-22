@@ -30,7 +30,11 @@ final class DriverProfileFormMapper
             'licenseNumber' => $profile->driverDetails?->licenseNumber->formatted() ?? '',
             'licenseIssuedAt' => $profile->driverDetails?->licenseIssuedAt->format('Y-m-d') ?? '',
             'snils' => $profile->driverDetails?->snils->formatted() ?? '',
-            'base' => null === $profile->routeSettings ? $this->locationMapper->present(new Location()) : $this->locationMapper->present($profile->routeSettings->base),
+            'base' => null === $profile->routeSettings ? [
+                'id' => null, 'title' => Location::DEFAULT_COUNTRY, 'country' => Location::DEFAULT_COUNTRY,
+                'city' => null, 'cityType' => null, 'street' => '', 'house' => '',
+                'enterprise' => null, 'latitude' => null, 'longitude' => null,
+            ] : $this->locationMapper->present($profile->routeSettings->base),
             'destinations' => array_map(fn (Destination $destination) => [
                 'location' => $this->locationMapper->present($destination->location),
                 'distance' => $destination->distance,

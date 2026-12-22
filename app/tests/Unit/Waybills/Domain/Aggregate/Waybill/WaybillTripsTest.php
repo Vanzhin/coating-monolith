@@ -14,6 +14,8 @@ use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
 use App\Waybills\Domain\Aggregate\Route\RouteLog;
 use App\Waybills\Domain\Aggregate\Route\RouteLogOrigin;
+use App\Waybills\Domain\Aggregate\Route\Settlement;
+use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Domain\Aggregate\Vehicle\RegistrationNumber;
 use App\Waybills\Domain\Aggregate\Vehicle\Vehicle;
 use App\Waybills\Domain\Aggregate\Waybill\Fuel\Fuel;
@@ -102,12 +104,12 @@ final class WaybillTripsTest extends TestCase
         $first = $this->trip($vehicle, null, '2026-01-10 10:00:00+03:00', 'Б');
         $next = $this->trip($vehicle, $first, '2026-01-10 12:00:00+03:00', 'В', 4);
         $draft->setTrips($first, $next);
-        $replacement = new RouteLog($first->id, $vehicle, null, $first->date, new Destination(new Location('Г'), 1), RouteLogOrigin::Manual);
+        $replacement = new RouteLog($first->id, $vehicle, null, $first->date, new Destination($this->location('Г'), 1), RouteLogOrigin::Manual);
         $unchangedNext = $next->withPrevious($replacement);
 
         $draft->setTrips($replacement, $unchangedNext);
 
-        self::assertTrue($unchangedNext->departure()->samePlace(new Location('Г')));
+        self::assertTrue($unchangedNext->departure()->samePlace($this->location('Г')));
         self::assertSame(4, $unchangedNext->distanceInKilometers());
         self::assertSame([$replacement, $unchangedNext], $draft->trips());
     }
@@ -189,7 +191,7 @@ final class WaybillTripsTest extends TestCase
     {
         $vehicle = $this->vehicle();
         $draft = $this->draft($vehicle);
-        $destination = new Destination(new Location('Б'), 2, '  Склад  ');
+        $destination = new Destination($this->location('Б'), 2, '  Склад  ');
         $driver = new DriverProfile(
             Uuid::v7(), 'owner',
             new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'),
@@ -202,10 +204,11 @@ final class WaybillTripsTest extends TestCase
         $draft->revise($draft->period(), 104, new Fuel(30, 25, new Refuelings(), 'АИ-95'), $route);
         $logs = iterator_to_array($draft->route()->logs(), false);
 
-        self::assertSame($destination, $logs[0]->destination);
+        self::assertEquals($destination, $logs[0]->destination);
+        self::assertSame($driver->getDestinations()[0], $logs[0]->destination);
         self::assertSame('Склад', $logs[0]->destination->enterprise);
         self::assertSame(2, $logs[0]->distanceInKilometers());
-        self::assertSame($destination->location, $logs[1]->departure());
+        self::assertSame($logs[0]->destination->location, $logs[1]->departure());
         self::assertSame($first, $logs[1]->previous);
         self::assertSame(4, $draft->route()->distance());
     }
@@ -483,7 +486,7 @@ final class WaybillTripsTest extends TestCase
     {
         return new Vehicle(
             Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'),
-            new \DateTimeImmutable('2025-01-01 00:00:00+00:00'), new Location('А'), 100, BigDecimal::of('30'),
+            new \DateTimeImmutable('2025-01-01 00:00:00+00:00'), $this->location('А'), 100, BigDecimal::of('30'),
         );
     }
 
@@ -510,6 +513,11 @@ final class WaybillTripsTest extends TestCase
         int $distance = 1,
         RouteLogOrigin $origin = RouteLogOrigin::Manual,
     ): RouteLog {
-        return new RouteLog(Uuid::v7(), $vehicle, $previous, new \DateTimeImmutable($date), new Destination(new Location($destination), $distance), $origin);
+        return new RouteLog(Uuid::v7(), $vehicle, $previous, new \DateTimeImmutable($date), new Destination($this->location($destination), $distance), $origin);
+    }
+
+    private function location(string $name): Location
+    {
+        return new Location('Россия', new Settlement($name, SettlementType::City), 'Ленина', '1');
     }
 }

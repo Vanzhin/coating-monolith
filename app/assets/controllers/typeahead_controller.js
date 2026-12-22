@@ -12,7 +12,8 @@ import { Controller } from '@hotwired/stimulus';
  * connect/disconnect по кругу (страница виснет). Hidden-поля вставляем рядом с инпутом, а выпадайку
  * вешаем на document.body с position:fixed (её не режут overflow-контейнеры формы).
  *
- * Настройка через data-typeahead-*-value: endpoint, hidden-name, main-field, aux-fields [{field,label}],
+ * Настройка через data-typeahead-*-value: endpoint, hidden-name, main-field, display-field,
+ * vertical-results, aux-fields [{field,label,requiresDisplay}],
  * create-url, create-modal (идентификатор Stimulus-контроллера модалки), allow-create, counterparty-name,
  * existing {id,title}, page-size, min-length.
  */
@@ -22,8 +23,13 @@ export default class extends Controller {
         hiddenName: { type: String, default: '' },
         mainField: { type: String, default: 'title' },
         auxFields: { type: Array, default: [] },
+        displayField: { type: String, default: '' },
+        verticalResults: { type: Boolean, default: false },
         createUrl: { type: String, default: '' },
         createModal: { type: String, default: '' },
+        createEvent: { type: Boolean, default: false },
+        createLabel: { type: String, default: '' },
+        requireSelection: { type: Boolean, default: false },
         allowCreate: { type: Boolean, default: true },
         counterpartyName: { type: String, default: '' },
         existing: { type: Object, default: {} },
@@ -49,6 +55,7 @@ export default class extends Controller {
         this._page = 1;
         this._hasMore = false;
         this._loadingMore = false;
+        this._pendingSelection = false;
 
         // hidden с id — рядом с инпутом (тот же родитель → уходит в форму). Элемент НЕ переносим.
         this._hidden = Array.from(this.element.parentElement.querySelectorAll('input[type="hidden"]')).find(input => input.name === this.hiddenNameValue);
@@ -112,6 +119,13 @@ export default class extends Controller {
         this.element.addEventListener('input', this._onInput);
         this.element.addEventListener('keydown', this._onKeydown);
         this.element.addEventListener('blur', this._onBlur);
+        this._form = this.element.form;
+        this._onFormSubmit = (event) => {
+            if (this.ensureSelection()) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+        };
+        this._form?.addEventListener('submit', this._onFormSubmit, true);
         this._menu.addEventListener('scroll', this._onScroll);
         document.addEventListener('pointerdown', this._onDocPointer);
     }
@@ -120,6 +134,7 @@ export default class extends Controller {
         this._seq += 1;
         if (this._debounce) clearTimeout(this._debounce);
         document.removeEventListener('pointerdown', this._onDocPointer);
+        this._form?.removeEventListener('submit', this._onFormSubmit, true);
         if (this.parentFieldValue) document.removeEventListener('change', this._onParentChange);
         this._detachReposition();
         if (this._menu) this._menu.remove();
@@ -127,6 +142,7 @@ export default class extends Controller {
 
     _onInput() {
         this._seq += 1;
+        if (this.requireSelectionValue) this._pendingSelection = true;
         if (this.element.dataset) delete this.element.dataset.manualAddress;
         this._hidden.value = ''; // правка инвалидирует выбор, пока не выбрана новая строка
         this._hiddenTitle.value = '';
@@ -188,15 +204,17 @@ export default class extends Controller {
             const btn = document.createElement('button');
             btn.type = 'button';
             btn.className = 'dropdown-item typeahead-item';
+            if (this.verticalResultsValue) btn.className += ' flex-column align-items-start gap-0';
             const main = document.createElement('span');
-            main.className = 'ta-main';
-            main.textContent = it[this.mainFieldValue] ?? '';
+            main.className = this.verticalResultsValue ? 'ta-main text-break' : 'ta-main';
+            const display = this.displayFieldValue && it[this.displayFieldValue];
+            main.textContent = display || it[this.mainFieldValue] || '';
             btn.appendChild(main);
             this.auxFieldsValue.forEach(a => {
                 const val = it[a.field];
-                if (val) {
+                if (val && (!a.requiresDisplay || display)) {
                     const aux = document.createElement('span');
-                    aux.className = 'ta-aux';
+                    aux.className = this.verticalResultsValue ? 'ta-aux text-wrap text-break' : 'ta-aux';
                     aux.textContent = (a.label ? a.label + ' ' : '') + val;
                     btn.appendChild(aux);
                 }
@@ -208,12 +226,12 @@ export default class extends Controller {
 
         if (!append) {
             const exact = this._items.some(it => String(it[this.mainFieldValue] ?? '').toLocaleLowerCase() === q.toLocaleLowerCase());
-            if (this.allowCreateValue && (this.createUrlValue || this.createModalValue) && !exact) {
+            if (this.allowCreateValue && (this.createUrlValue || this.createModalValue || this.createEventValue) && !exact) {
                 const c = document.createElement('button');
                 c.type = 'button';
                 c.className = 'dropdown-item typeahead-item text-primary';
                 const span = document.createElement('span');
-                span.textContent = `+ Создать «${q}»`;
+                span.textContent = this.createLabelValue || `+ Создать «${q}»`;
                 c.appendChild(span);
                 c.addEventListener('mousedown', e => { e.preventDefault(); this._create(q); });
                 this._menu.appendChild(c);
@@ -239,6 +257,7 @@ export default class extends Controller {
 
     _choose(item) {
         if (!item) return;
+        this._pendingSelection = false;
         this.element.value = item[this.mainFieldValue] ?? '';
         this._hidden.value = item.id;
         this._hiddenTitle.value = item[this.mainFieldValue] ?? '';
@@ -253,6 +272,10 @@ export default class extends Controller {
         if ('' === trimmed) return;
         this._hide();
 
+        if (this.createEventValue) {
+            this.element.dispatchEvent(new CustomEvent('typeahead:create', { detail: { query: trimmed }, bubbles: true }));
+            return;
+        }
         if (this.createModalValue) {
             this._openCreateModal(trimmed);
             return;
@@ -310,6 +333,25 @@ export default class extends Controller {
     // Колбэк из модалки создания: подставить созданную сущность ({id, title, …}).
     addCreated(created) {
         this._choose(created);
+    }
+
+    // Ручная правка адреса подтверждает переход к отдельным полям, не сбрасывая их значения.
+    acceptManualInput() {
+        this._pendingSelection = false;
+        this._hide();
+        this._clearHint();
+    }
+
+    cancelSearch() {
+        this._hide();
+    }
+
+    ensureSelection() {
+        if (!this._pendingSelection) return true;
+        this._hint.classList.remove('d-none');
+        this.element.dispatchEvent(new CustomEvent('typeahead:invalid', { bubbles: true }));
+        this.element.focus();
+        return false;
     }
 
     _emitChange() {

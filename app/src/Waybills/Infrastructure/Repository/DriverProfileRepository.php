@@ -69,6 +69,10 @@ final class DriverProfileRepository extends ServiceEntityRepository implements D
             if ($connection->isTransactionActive()) {
                 $connection->rollBack();
             }
+            if ($manager->isOpen()) {
+                // После rollback UnitOfWork не знает, что ранее выполненный flush отменён.
+                $manager->clear();
+            }
             throw $exception;
         }
     }

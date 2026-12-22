@@ -3,19 +3,30 @@ import { Controller } from '@hotwired/stimulus';
 export default class extends Controller {
     static targets = ['country', 'city', 'cityType', 'street', 'house', 'enterprise', 'errorBox', 'title', 'searchPanel', 'formPanel', 'searchInput', 'createButton', 'backButton', 'submitButton'];
 
-    open(prefillCity, requester) {
+    connect() {
+        this._modalElement = this.element.querySelector('#locationCreateModal');
+        this._onHidden = () => { this._generation = (this._generation || 0) + 1; };
+        this._modalElement?.addEventListener('hidden.bs.modal', this._onHidden);
+    }
+
+    disconnect() {
+        this._generation = (this._generation || 0) + 1;
+        this._modalElement?.removeEventListener('hidden.bs.modal', this._onHidden);
+    }
+
+    open(_query, requester) {
+        this._generation = (this._generation || 0) + 1;
         this._requester = requester || null;
-        this._createDraftStarted = true;
-        this._resetForm(prefillCity);
+        this._resetForm();
         this._showCreatePanel(false);
         this._modal().show();
         setTimeout(() => this.cityTarget.focus(), 200);
     }
 
     openPicker(requester) {
+        this._generation = (this._generation || 0) + 1;
         this._requester = requester;
-        this._createDraftStarted = false;
-        this._resetForm('');
+        this._resetForm();
         this.searchInputTarget.value = '';
         this.searchInputTarget.dispatchEvent(new Event('input', { bubbles: true }));
         this._showSearchPanel();
@@ -23,35 +34,40 @@ export default class extends Controller {
         setTimeout(() => this.searchInputTarget.focus(), 200);
     }
 
-    showCreate() {
-        if (!this._createDraftStarted) {
-            this.cityTarget.value = this.searchInputTarget.value.trim();
-            this._createDraftStarted = true;
-        }
+    showCreate(event) {
+        if (event?.type === 'typeahead:create' && event.target !== this.searchInputTarget) return;
+        this.application?.getControllerForElementAndIdentifier(this.searchInputTarget, 'typeahead')?.cancelSearch();
         this._showCreatePanel(true);
         this.cityTarget.focus();
     }
 
     showSearch() {
+        // Возврат к поиску создаёт новое состояние: ответ сохранения старой формы больше не применим.
+        this._generation = (this._generation || 0) + 1;
         this._showSearchPanel();
         this.searchInputTarget.focus();
     }
 
     selectLocation(event) {
-        if (!this._requester || this.searchPanelTarget.hidden) return;
+        if (!this._requester || this.searchPanelTarget.hidden || event.target !== this.searchInputTarget) return;
         this._requester.addCreated(event.detail);
         this._modal().hide();
     }
 
     async submit() {
+        if (this._submitting) return;
         this._hideError();
         if (!this._requester || !this._requester.createUrlValue) {
             this._showError('Не удалось определить адрес создания.');
             return;
         }
         const body = { _token: this.element?.dataset?.quickToken ?? '' };
+        const requester = this._requester;
+        const generation = this._generation;
         for (const field of ['country', 'city', 'cityType', 'street', 'house', 'enterprise']) body[field] = this[`${field}Target`].value.trim();
 
+        this._submitting = true;
+        this.submitButtonTarget.disabled = true;
         try {
             const response = await fetch(this._requester.createUrlValue, {
                 method: 'POST', credentials: 'same-origin',
@@ -59,21 +75,30 @@ export default class extends Controller {
                 body: JSON.stringify(body),
             });
             const json = await response.json();
+            if (generation !== this._generation || requester.element?.isConnected === false) return;
             if (response.status === 201) {
-                this._requester.addCreated(json.data ?? json);
+                if (['country', 'city', 'cityType', 'street', 'house', 'enterprise'].some(field => this[`${field}Target`].value.trim() !== body[field])) {
+                    this._showError('Данные изменились во время сохранения. Найдите созданную точку или повторите ввод.');
+                    return;
+                }
+                requester.addCreated(json.data ?? json);
                 this._modal().hide();
                 return;
             }
             this._showError(json.message || 'Не удалось создать точку маршрута.');
         } catch (error) {
+            if (generation !== this._generation) return;
             this._showError('Сетевая ошибка. Попробуйте ещё раз.');
+        } finally {
+            this._submitting = false;
+            this.submitButtonTarget.disabled = false;
         }
     }
 
-    _resetForm(prefillCity) {
+    _resetForm() {
         this._hideError();
         this.countryTarget.value = 'Россия';
-        this.cityTarget.value = (prefillCity || '').trim();
+        this.cityTarget.value = '';
         this.cityTypeTarget.value = this.cityTypeTarget.dataset.defaultCityType;
         for (const target of ['street', 'house', 'enterprise']) this[`${target}Target`].value = '';
     }

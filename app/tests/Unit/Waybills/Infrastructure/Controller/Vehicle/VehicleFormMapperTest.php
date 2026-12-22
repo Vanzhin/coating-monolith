@@ -7,6 +7,7 @@ namespace App\Tests\Unit\Waybills\Infrastructure\Controller\Vehicle;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Waybills\Application\DTO\VehicleDTO;
 use App\Waybills\Domain\Aggregate\Route\Location;
+use App\Waybills\Domain\Aggregate\Route\Settlement;
 use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelType;
 use App\Waybills\Domain\Aggregate\Vehicle\VehicleType;
@@ -19,7 +20,7 @@ final class VehicleFormMapperTest extends TestCase
 {
     public function test_displays_saved_registration_number_in_uppercase(): void
     {
-        $vehicle = new VehicleDTO('id', 'Модель', 'a123bc77', [], null, null, null, new Location('Россия', 'База'));
+        $vehicle = new VehicleDTO('id', 'Модель', 'a123bc77', [], null, null, null, new Location('Россия', new Settlement('База', SettlementType::City), 'Транспортная', '1'));
 
         self::assertSame('A123BC77', (new VehicleFormMapper(new LocationFormMapper()))->vehicleInput($vehicle)['registrationNumber']);
     }
@@ -40,7 +41,7 @@ final class VehicleFormMapperTest extends TestCase
         self::assertSame('A123BC77', $command->registrationNumber);
         self::assertSame('2026-01-02 10:30', $command->initialAt->format('Y-m-d H:i'));
         self::assertSame('Москва', $command->initialLocation->city?->name);
-        self::assertSame(SettlementType::City, $command->initialLocation->city?->type);
+        self::assertSame(SettlementType::City, $command->initialLocation->city->type);
         self::assertSame(123, $command->initialOdometer);
         self::assertSame('30.00000000000000000001', (string) $command->initialFuelRemaining);
         self::assertSame(8.5, $command->consumptionRate?->value());

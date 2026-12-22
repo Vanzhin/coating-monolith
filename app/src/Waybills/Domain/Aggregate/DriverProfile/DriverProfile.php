@@ -25,6 +25,10 @@ class DriverProfile extends Aggregate
         if ('' === trim($ownerId)) {
             throw new AppException('Укажите владельца карточки водителя.');
         }
+        $base = $base->validated();
+        foreach ($destinations as $index => $destination) {
+            $destinations[$index] = new Destination($destination->location->validated(), $destination->distance);
+        }
         $this->routeSettings = new RouteSettings($base, ...$destinations);
     }
 
@@ -35,12 +39,47 @@ class DriverProfile extends Aggregate
 
     public function changeBase(Location $base): void
     {
-        $this->routeSettings = new RouteSettings($base, ...$this->routeSettings->destinations());
+        $this->changeRouteSettings($base, ...$this->routeSettings->destinations());
     }
 
     public function replaceDestinations(Destination ...$destinations): void
     {
-        $this->routeSettings = new RouteSettings($this->routeSettings->base, ...$destinations);
+        $this->changeRouteSettings($this->routeSettings->base, ...$destinations);
+    }
+
+    public function changeRouteSettings(Location $base, Destination ...$destinations): void
+    {
+        $base = $this->unchangedOrValidated($base, $this->routeSettings->base);
+        $previous = array_map(static fn (Destination $destination): Location => $destination->location, $this->routeSettings->destinations());
+        foreach ($destinations as $destinationIndex => $destination) {
+            $address = $destination->location;
+            $matched = false;
+            foreach ($previous as $index => $original) {
+                if (!$address->isReference() && $address->hasSameIdentity($original) && $address->equals($original)) {
+                    unset($previous[$index]);
+                    $matched = true;
+                    break;
+                }
+            }
+            if (!$matched) {
+                $destinations[$destinationIndex] = new Destination($address->validated(), $destination->distance);
+            }
+        }
+        $this->routeSettings = new RouteSettings($base, ...$destinations);
+    }
+
+    private function unchangedOrValidated(Location $address, Location ...$previous): Location
+    {
+        if ($address->isReference()) {
+            return $address->validated();
+        }
+        foreach ($previous as $original) {
+            if ($address->hasSameIdentity($original) && $address->equals($original)) {
+                return $address;
+            }
+        }
+
+        return $address->validated();
     }
 
     public function isOwnedBy(string $ownerId): bool

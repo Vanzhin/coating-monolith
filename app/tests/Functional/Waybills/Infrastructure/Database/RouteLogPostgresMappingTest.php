@@ -22,6 +22,8 @@ use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\RouteLog;
 use App\Waybills\Domain\Aggregate\Route\RouteLogOrigin;
+use App\Waybills\Domain\Aggregate\Route\Settlement;
+use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Domain\Aggregate\Vehicle\RegistrationNumber;
 use App\Waybills\Domain\Aggregate\Vehicle\Vehicle;
 use Brick\Math\BigDecimal;
@@ -105,8 +107,8 @@ final class RouteLogPostgresMappingTest extends KernelTestCase
         $vehicle = $this->vehicle();
         $firstDate = new \DateTimeImmutable('2026-10-01 12:00:00.123456+03:00');
         $secondDate = new \DateTimeImmutable('2026-10-02 14:15:16.987654-04:00');
-        $first = $this->trip($vehicle, null, $firstDate, new Location('Россия', 'Москва', 'Лесная', '1'), 1, 'Склад', RouteLogOrigin::Manual);
-        $second = $this->trip($vehicle, $first, $secondDate, new Location('Россия', 'Тверь', 'Мира', '12'), 2, null, RouteLogOrigin::Automatic);
+        $first = $this->trip($vehicle, null, $firstDate, self::address('Москва', 'Лесная', '1'), 1, 'Склад', RouteLogOrigin::Manual);
+        $second = $this->trip($vehicle, $first, $secondDate, self::address('Тверь', 'Мира', '12'), 2, null, RouteLogOrigin::Automatic);
         $this->em->persist($vehicle);
         $this->em->persist($first);
         $this->em->persist($second);
@@ -145,7 +147,7 @@ final class RouteLogPostgresMappingTest extends KernelTestCase
     {
         $vehicle = $this->vehicle();
         $date = new \DateTimeImmutable('2026-10-01 12:00:00.123456+03:00');
-        $trip = $this->trip($vehicle, null, $date, new Location('Россия', 'Москва', 'Лесная', '1'), 1, 'Склад', RouteLogOrigin::Manual);
+        $trip = $this->trip($vehicle, null, $date, self::address('Москва', 'Лесная', '1'), 1, 'Склад', RouteLogOrigin::Manual);
         $this->em->persist($vehicle);
         $this->em->persist($trip);
         $this->em->flush();
@@ -193,7 +195,7 @@ final class RouteLogPostgresMappingTest extends KernelTestCase
         $previous = null;
         $ids = [];
         for ($i = 1; $i <= 8; ++$i) {
-            $previous = $this->trip($vehicle, $previous, new \DateTimeImmutable("2026-10-{$i} 12:00:00+00:00"), new Location('Россия', 'Город '.$i), 1, null, RouteLogOrigin::Manual);
+            $previous = $this->trip($vehicle, $previous, new \DateTimeImmutable("2026-10-{$i} 12:00:00+00:00"), self::address('Город '.$i), 1, null, RouteLogOrigin::Manual);
             $this->em->persist($previous);
             $ids[] = (string) $previous->id;
         }
@@ -243,7 +245,7 @@ final class RouteLogPostgresMappingTest extends KernelTestCase
             '2026-10-03 12:00:00+00:00',
         ];
         foreach ($dates as $index => $date) {
-            $previous = $this->trip($vehicle, $previous, new \DateTimeImmutable($date), new Location('Россия', 'Точка '.($index + 1)), 1, null, RouteLogOrigin::Manual);
+            $previous = $this->trip($vehicle, $previous, new \DateTimeImmutable($date), self::address('Точка '.($index + 1)), 1, null, RouteLogOrigin::Manual);
             $this->em->persist($previous);
             $ids[] = (string) $previous->id;
         }
@@ -289,8 +291,8 @@ final class RouteLogPostgresMappingTest extends KernelTestCase
     public function test_fetch_join_loads_a_predecessor_already_referenced_as_a_ghost(): void
     {
         $vehicle = $this->vehicle();
-        $first = $this->trip($vehicle, null, new \DateTimeImmutable('2026-10-01'), new Location('Россия', 'Москва'), 1, null, RouteLogOrigin::Manual);
-        $second = $this->trip($vehicle, $first, new \DateTimeImmutable('2026-10-02'), new Location('Россия', 'Тверь'), 2, null, RouteLogOrigin::Manual);
+        $first = $this->trip($vehicle, null, new \DateTimeImmutable('2026-10-01'), self::address('Москва'), 1, null, RouteLogOrigin::Manual);
+        $second = $this->trip($vehicle, $first, new \DateTimeImmutable('2026-10-02'), self::address('Тверь'), 2, null, RouteLogOrigin::Manual);
         $this->em->persist($vehicle);
         $this->em->persist($first);
         $this->em->persist($second);
@@ -313,8 +315,8 @@ final class RouteLogPostgresMappingTest extends KernelTestCase
     public function test_with_previous_copy_cannot_replace_a_managed_entity(): void
     {
         $vehicle = $this->vehicle();
-        $first = $this->trip($vehicle, null, new \DateTimeImmutable('2026-10-01'), new Location('Россия', 'Москва'), 1, null, RouteLogOrigin::Manual);
-        $second = $this->trip($vehicle, $first, new \DateTimeImmutable('2026-10-02'), new Location('Россия', 'Тверь'), 2, null, RouteLogOrigin::Automatic);
+        $first = $this->trip($vehicle, null, new \DateTimeImmutable('2026-10-01'), self::address('Москва'), 1, null, RouteLogOrigin::Manual);
+        $second = $this->trip($vehicle, $first, new \DateTimeImmutable('2026-10-02'), self::address('Тверь'), 2, null, RouteLogOrigin::Automatic);
         $this->em->persist($vehicle);
         $this->em->persist($first);
         $this->em->persist($second);
@@ -366,9 +368,14 @@ final class RouteLogPostgresMappingTest extends KernelTestCase
         }
     }
 
+    private static function address(string $city, string $street = 'Транспортная', string $house = '1'): Location
+    {
+        return new Location('Россия', new Settlement($city, SettlementType::City), $street, $house);
+    }
+
     private function vehicle(): Vehicle
     {
-        return new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('a123bc77'), new \DateTimeImmutable('2026-01-01'), new Location('Россия', 'База'), 100, BigDecimal::of('20'));
+        return new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('a123bc77'), new \DateTimeImmutable('2026-01-01'), new Location('Россия', new Settlement('База', SettlementType::City), 'Транспортная', '1'), 100, BigDecimal::of('20'));
     }
 
     private function trip(Vehicle $vehicle, ?RouteLog $previous, \DateTimeImmutable $date, Location $location, int $distance, ?string $enterprise, RouteLogOrigin $origin): RouteLog

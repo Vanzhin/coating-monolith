@@ -14,6 +14,8 @@ use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
 use App\Waybills\Domain\Aggregate\Route\RouteLog;
 use App\Waybills\Domain\Aggregate\Route\RouteLogOrigin;
+use App\Waybills\Domain\Aggregate\Route\Settlement;
+use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Domain\Aggregate\Vehicle\RegistrationNumber;
 use App\Waybills\Domain\Aggregate\Vehicle\Vehicle;
 use App\Waybills\Domain\Aggregate\Waybill\Fuel\Fuel;
@@ -132,8 +134,8 @@ final class RouteTest extends TestCase
         $outward = $this->linked(null, '2026-01-01', 'Б', 14, RouteLogOrigin::Automatic);
         $return = $this->linked($outward, '2026-01-01', 'А', 14, RouteLogOrigin::Automatic);
         $route = new Route($this->vehicle(), $outward, $return);
-        $edited = new RouteLog($outward->id, $this->vehicle(), null, $outward->date, new Destination(new Location('Б'), 16), RouteLogOrigin::Manual);
-        $editedReturn = new RouteLog($return->id, $this->vehicle(), $edited, $return->date, new Destination(new Location('А'), 16), RouteLogOrigin::Manual);
+        $edited = new RouteLog($outward->id, $this->vehicle(), null, $outward->date, new Destination($this->location('Б'), 16), RouteLogOrigin::Manual);
+        $editedReturn = new RouteLog($return->id, $this->vehicle(), $edited, $return->date, new Destination($this->location('А'), 16), RouteLogOrigin::Manual);
 
         $updated = iterator_to_array($route->replaceSegment($outward, $return, $edited, $editedReturn)->logs(), false);
 
@@ -424,8 +426,8 @@ final class RouteTest extends TestCase
 
     public function test_route_rejects_predecessor_from_another_vehicle(): void
     {
-        $otherVehicle = new Vehicle(Uuid::v7(), 'Другая модель', new RegistrationNumber('B123BC77'), new \DateTimeImmutable('2025-01-01'), new Location('А'), 0, BigDecimal::zero());
-        $otherTrip = new RouteLog(Uuid::v7(), $otherVehicle, null, new \DateTimeImmutable('2026-01-01'), new Destination(new Location('Б'), 1), RouteLogOrigin::Manual);
+        $otherVehicle = new Vehicle(Uuid::v7(), 'Другая модель', new RegistrationNumber('B123BC77'), new \DateTimeImmutable('2025-01-01'), $this->location('А'), 0, BigDecimal::zero());
+        $otherTrip = new RouteLog(Uuid::v7(), $otherVehicle, null, new \DateTimeImmutable('2026-01-01'), new Destination($this->location('Б'), 1), RouteLogOrigin::Manual);
 
         $this->expectException(AppException::class);
         new Route($this->vehicle(), predecessor: $otherTrip);
@@ -488,7 +490,7 @@ final class RouteTest extends TestCase
     public function test_automatic_insertion_accepts_an_unchanged_manual_departure_snapshot(): void
     {
         foreach ([Uuid::v7(), null] as $id) {
-            $original = new Location('Россия', 'Москва', 'Лесная', '1', 'Склад', 55.7, 37.6, $id);
+            $original = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Лесная', '1', 'Склад', 55.7, 37.6, $id);
             $first = new RouteLog(Uuid::v7(), $this->vehicle(), null, new \DateTimeImmutable('2026-01-01'), new Destination($original, 1), RouteLogOrigin::Manual);
             $manual = $this->linked($first, '2026-01-03', 'Г');
             $route = new Route($this->vehicle(), $first, $manual);
@@ -584,8 +586,8 @@ final class RouteTest extends TestCase
     public function test_automatic_next_trip_still_uses_physical_place_comparison(): void
     {
         $id = Uuid::v7();
-        $original = new Location('Россия', 'Москва', enterprise: 'Склад', id: $id);
-        $changed = new Location('Россия', 'Москва', enterprise: 'Офис', id: $id);
+        $original = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Ленина', '1', enterprise: 'Склад', id: $id);
+        $changed = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Ленина', '1', enterprise: 'Офис', id: $id);
         $first = new RouteLog(Uuid::v7(), $this->vehicle(), null, new \DateTimeImmutable('2026-01-01'), new Destination($original, 1), RouteLogOrigin::Manual);
         $next = $this->linked($first, '2026-01-03', 'Г', origin: RouteLogOrigin::Automatic);
         $route = new Route($this->vehicle(), $first, $next);
@@ -606,7 +608,7 @@ final class RouteTest extends TestCase
     private function vehicle(): Vehicle
     {
         if (null === $this->linkedVehicle) {
-            $base = new Location('А');
+            $base = $this->location('А');
             $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), $base, 0, BigDecimal::zero());
             $driver = new DriverProfile(Uuid::v7(), 'owner', new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), $base);
             $vehicle->enter($driver);
@@ -618,7 +620,12 @@ final class RouteTest extends TestCase
 
     private function linked(?RouteLog $previous, string $date, string $to, int $distance = 1, RouteLogOrigin $origin = RouteLogOrigin::Manual): RouteLog
     {
-        return new RouteLog(Uuid::v7(), $this->vehicle(), $previous, new \DateTimeImmutable($date), new Destination(new Location($to), $distance), $origin);
+        return new RouteLog(Uuid::v7(), $this->vehicle(), $previous, new \DateTimeImmutable($date), new Destination($this->location($to), $distance), $origin);
+    }
+
+    private function location(string $name): Location
+    {
+        return new Location('Россия', new Settlement($name, SettlementType::City), 'Ленина', '1');
     }
 
     private function draft(string $from, string $to): Waybill

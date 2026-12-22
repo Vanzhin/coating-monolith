@@ -13,6 +13,7 @@ use Twig\TwigFunction;
 
 final class LocationAddressFieldsTemplateTest extends TestCase
 {
+    /** @param array<string, mixed> $options */
     private function renderFields(array $options): Crawler
     {
         $twig = new Environment(new FilesystemLoader(__DIR__.'/../../../../src/Shared/Infrastructure/Templates'), ['strict_variables' => true]);
@@ -68,6 +69,22 @@ final class LocationAddressFieldsTemplateTest extends TestCase
         self::assertCount(1, $fields->filter('select[name="base[cityType]"] option[value="city"][selected]'));
     }
 
+    public function test_all_search_contexts_use_the_same_location_picker(): void
+    {
+        $twig = new Environment(new FilesystemLoader(__DIR__.'/../../../../src/Shared/Infrastructure/Templates'), ['strict_variables' => true]);
+        $twig->addFunction(new TwigFunction('path', static fn (string $route): string => '/'.$route));
+        $twig->addFunction(new TwigFunction('csrf_token', static fn (string $id): string => $id));
+        $context = ['settlementTypes' => SettlementType::cases(), 'location' => [], 'name' => 'base', 'key' => 'base'];
+        foreach (['_fields', '_create_modal', '_route_destination_modal'] as $template) {
+            $fields = new Crawler($twig->render('cabinet/waybill/location/'.$template.'.html.twig', $context));
+            self::assertCount(1, $fields->filter('input[data-controller="typeahead"][data-typeahead-create-url-value][data-typeahead-display-field-value="searchAddress"][data-typeahead-vertical-results-value="true"][data-typeahead-aux-fields-value]'), $template);
+        }
+        $fields = new Crawler($twig->render('cabinet/waybill/location/_fields.html.twig', $context + ['card' => true]));
+        self::assertCount(1, $fields->filter('input[data-controller="typeahead"][data-typeahead-create-modal-value="location-create-modal"]'));
+        self::assertCount(1, $fields->filter('input[name="base[id]"][data-location-fields-target="locationId"]'));
+    }
+
+    /** @param '_fields'|'_create_modal'|'_edit_modal'|'_route_destination_modal' $template */
     private function targetFor(string $template): string
     {
         return match ($template) {

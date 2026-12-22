@@ -7,7 +7,6 @@ namespace App\Waybills\Domain\Aggregate\Location;
 use App\Shared\Domain\Aggregate\Aggregate;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Waybills\Domain\Aggregate\Route\Location as LocationSnapshot;
-use App\Waybills\Domain\Aggregate\Route\Settlement;
 use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use Symfony\Component\Uid\Uuid;
 
@@ -33,22 +32,32 @@ class Location extends Aggregate
         if ('' === trim($ownerId)) {
             throw new AppException('Укажите владельца точки маршрута.');
         }
-        $this->apply($address);
+        $this->apply($address->validated());
         $this->createdAt = $now;
         $this->updatedAt = $now;
     }
 
     public function change(LocationSnapshot $address, \DateTimeImmutable $now): void
     {
+        if ($address->isReference() || !$address->equals($this->snapshot())) {
+            $address = $address->validated();
+        }
         $this->apply($address);
         $this->updatedAt = $now;
     }
 
     public function snapshot(): LocationSnapshot
     {
-        $city = '' === $this->city ? null : new Settlement($this->city, $this->cityType);
-
-        return new LocationSnapshot($this->country, $city, $this->street, $this->house, $this->enterprise, $this->latitude, $this->longitude, $this->id);
+        return LocationSnapshot::fromArray([
+            'id' => (string) $this->id,
+            'country' => $this->country,
+            'city' => '' === $this->city ? null : ['name' => $this->city, 'type' => $this->cityType?->value],
+            'street' => $this->street,
+            'house' => $this->house,
+            'enterprise' => $this->enterprise,
+            'latitude' => $this->latitude,
+            'longitude' => $this->longitude,
+        ]);
     }
 
     public function isOwnedBy(string $ownerId): bool

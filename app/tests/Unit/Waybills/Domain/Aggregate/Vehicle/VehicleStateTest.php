@@ -10,6 +10,8 @@ use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
 use App\Waybills\Domain\Aggregate\Route\RouteLog;
 use App\Waybills\Domain\Aggregate\Route\RouteLogOrigin;
+use App\Waybills\Domain\Aggregate\Route\Settlement;
+use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Domain\Aggregate\Vehicle\RegistrationNumber;
 use App\Waybills\Domain\Aggregate\Vehicle\Vehicle;
 use App\Waybills\Domain\Aggregate\Vehicle\VehicleType;
@@ -23,14 +25,14 @@ final class VehicleStateTest extends TestCase
 {
     public function test_initial_state_is_also_current_state(): void
     {
-        $location = new Location('А');
+        $location = $this->location('А');
         $initialAt = new \DateTimeImmutable('2025-12-31 17:45:12.123456+03:00');
         $vehicle = $this->vehicle(100, '20.25', $location, $initialAt);
 
         self::assertSame($initialAt, $vehicle->initialAt());
         self::assertSame('2025-12-31 17:45:12.123456+03:00', $vehicle->initialAt()->format('Y-m-d H:i:s.uP'));
-        self::assertSame($location, $vehicle->initialLocation());
-        self::assertSame($location, $vehicle->currentLocation());
+        self::assertTrue($location->hasSameSnapshot($vehicle->initialLocation()));
+        self::assertSame($vehicle->initialLocation(), $vehicle->currentLocation());
         self::assertSame(100, $vehicle->initialOdometer());
         self::assertSame(100, $vehicle->currentOdometer());
         self::assertSame('20.25', (string) $vehicle->initialFuelRemaining());
@@ -39,7 +41,7 @@ final class VehicleStateTest extends TestCase
 
     public function test_new_vehicle_requires_a_type_and_legacy_vehicle_may_stay_without_one(): void
     {
-        $location = new Location('А');
+        $location = $this->location('А');
         $created = Vehicle::create(
             Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'),
             $location, 0, BigDecimal::zero(), VehicleType::Truck,
@@ -76,7 +78,7 @@ final class VehicleStateTest extends TestCase
 
         self::assertSame(105, $vehicle->currentOdometer());
         self::assertSame('17.5', (string) $vehicle->fuelRemaining());
-        self::assertSame('В', $vehicle->currentLocation()->country);
+        self::assertSame('В', $vehicle->currentLocation()->city?->name);
         self::assertSame($initialLocation, $vehicle->initialLocation());
 
         $third = $this->log($vehicle, $second, '2026-02-01', 'А', 4);
@@ -85,7 +87,7 @@ final class VehicleStateTest extends TestCase
         self::assertSame(100, $vehicle->initialOdometer());
         self::assertSame('20', (string) $vehicle->initialFuelRemaining());
         self::assertSame($initialLocation, $vehicle->initialLocation());
-        self::assertSame('А', $vehicle->currentLocation()->country);
+        self::assertSame('А', $vehicle->currentLocation()->city?->name);
         self::assertSame(109, $vehicle->currentOdometer());
         self::assertSame('0', (string) $vehicle->fuelRemaining());
     }
@@ -98,7 +100,7 @@ final class VehicleStateTest extends TestCase
 
         $vehicle->approveRoute(new Route($vehicle, $first, $second), null, BigDecimal::of('15'));
 
-        self::assertSame('В', $vehicle->currentLocation()->country);
+        self::assertSame('В', $vehicle->currentLocation()->city?->name);
         self::assertSame(105, $vehicle->currentOdometer());
     }
 
@@ -267,11 +269,16 @@ final class VehicleStateTest extends TestCase
 
     private function vehicle(int|float $odometer, int|string $fuel, ?Location $location = null, ?\DateTimeImmutable $initialAt = null): Vehicle
     {
-        return new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), $initialAt ?? new \DateTimeImmutable('2025-01-01 00:00:00+00:00'), $location ?? new Location('А'), $odometer, BigDecimal::of($fuel));
+        return new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), $initialAt ?? new \DateTimeImmutable('2025-01-01 00:00:00+00:00'), $location ?? $this->location('А'), $odometer, BigDecimal::of($fuel));
     }
 
     private function log(Vehicle $vehicle, ?RouteLog $previous, string $date, string $destination, int $distance): RouteLog
     {
-        return new RouteLog(Uuid::v7(), $vehicle, $previous, new \DateTimeImmutable($date), new Destination(new Location($destination), $distance), RouteLogOrigin::Manual);
+        return new RouteLog(Uuid::v7(), $vehicle, $previous, new \DateTimeImmutable($date), new Destination($this->location($destination), $distance), RouteLogOrigin::Manual);
+    }
+
+    private function location(string $name): Location
+    {
+        return new Location('Россия', new Settlement($name, SettlementType::City), 'Ленина', '1');
     }
 }

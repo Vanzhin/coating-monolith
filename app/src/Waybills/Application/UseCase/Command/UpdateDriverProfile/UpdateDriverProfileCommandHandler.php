@@ -48,10 +48,8 @@ final readonly class UpdateDriverProfileCommandHandler implements CommandHandler
         }
         $seen = $this->locations->seenLocations(...$command->locationProofs);
         $route = $this->locations->synchronizeSettings($command->routeSettings, $currentSettings, $seen);
+        $profile->changeRouteSettings($route->base, ...$route->destinations());
         $profile->changeDriverDetails($command->driverDetails);
-        $profile->replaceDestinations();
-        $profile->changeBase($route->base);
-        $profile->replaceDestinations(...$route->destinations());
         $this->profiles->add($profile);
     }
 }

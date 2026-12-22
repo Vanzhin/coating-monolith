@@ -13,6 +13,8 @@ use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
 use App\Waybills\Domain\Aggregate\Route\RouteLog;
 use App\Waybills\Domain\Aggregate\Route\RouteLogOrigin;
+use App\Waybills\Domain\Aggregate\Route\Settlement;
+use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Domain\Aggregate\Vehicle\RegistrationNumber;
 use App\Waybills\Domain\Aggregate\Vehicle\Vehicle;
 use Brick\Math\BigDecimal;
@@ -95,7 +97,7 @@ final class VehicleDriverTest extends TestCase
         $vehicle = $this->vehicle();
         $first = $this->driver($vehicle);
         $vehicle->enter($first);
-        $trip = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-02'), new Destination(new Location('Россия', 'Новое место'), 5), RouteLogOrigin::Manual);
+        $trip = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-02'), new Destination($this->location('Новое место'), 5), RouteLogOrigin::Manual);
         $vehicle->approveRoute(new Route($vehicle, $trip, $trip), null, BigDecimal::of('30'));
 
         $vehicle->leave($first);
@@ -104,14 +106,14 @@ final class VehicleDriverTest extends TestCase
 
         self::assertSame($second, $vehicle->driver());
         self::assertSame('Новое место', $vehicle->currentLocation()->city?->name);
-        self::assertSame('База', $vehicle->initialLocation()->country);
+        self::assertSame('База', $vehicle->initialLocation()->city?->name);
     }
 
     private function vehicle(): Vehicle
     {
         return new Vehicle(
             Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'),
-            new \DateTimeImmutable('2025-01-01'), new Location('База'), 100, BigDecimal::of('30'),
+            new \DateTimeImmutable('2025-01-01'), $this->location('База'), 100, BigDecimal::of('30'),
         );
     }
 
@@ -120,7 +122,12 @@ final class VehicleDriverTest extends TestCase
         return new DriverProfile(
             Uuid::v7(), 'owner',
             new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'),
-            new Location('База'),
+            $this->location('База'),
         );
+    }
+
+    private function location(string $name): Location
+    {
+        return new Location('Россия', new Settlement($name, SettlementType::City), 'Ленина', '1');
     }
 }

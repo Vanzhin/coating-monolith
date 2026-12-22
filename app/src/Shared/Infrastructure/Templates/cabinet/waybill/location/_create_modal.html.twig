@@ -1,4 +1,4 @@
-<div data-controller="location-create-modal" data-quick-token="{{ csrf_token('waybill_location_quick') }}" data-action="typeahead:selected->location-create-modal#selectLocation">
+<div data-controller="location-create-modal" data-quick-token="{{ csrf_token('waybill_location_quick') }}" data-action="typeahead:selected->location-create-modal#selectLocation typeahead:create->location-create-modal#showCreate">
     <div class="modal fade wb-modal" id="locationCreateModal" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-lg">
             <div class="modal-content">
@@ -6,15 +6,7 @@
                 <div class="modal-body">
                     <div class="alert alert-danger d-none" data-location-create-modal-target="errorBox"></div>
                     <div data-location-create-modal-target="searchPanel" hidden>
-                        <label class="form-label" for="locationPickerSearch">Найти в справочнике</label>
-                        <input id="locationPickerSearch" type="text" class="form-control" placeholder="Начните вводить адрес…"
-                               data-controller="typeahead"
-                               data-location-create-modal-target="searchInput"
-                               data-typeahead-endpoint-value="{{ path('app_cabinet_waybill_location_suggest') }}"
-                               data-typeahead-hidden-name-value="locationPickerId"
-                               data-typeahead-allow-create-value="false"
-                               data-typeahead-min-length-value="1"
-                               data-typeahead-aux-fields-value="{{ [{field: 'enterprise', label: 'Предприятие:'}]|json_encode|e('html_attr') }}">
+                        {% include 'cabinet/waybill/location/_search.html.twig' with {searchId: 'locationPickerSearch', target: 'location-create-modal', hiddenName: 'locationPickerId', createEvent: true, requireSelection: false} only %}
                         <div class="form-text">Выберите существующую точку или создайте новую.</div>
                     </div>
                     <div data-location-create-modal-target="formPanel">

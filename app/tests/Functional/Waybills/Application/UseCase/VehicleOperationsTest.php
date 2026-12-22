@@ -17,6 +17,8 @@ use App\Waybills\Application\UseCase\Command\CreateVehicle\CreateVehicleCommand;
 use App\Waybills\Application\UseCase\Command\UpdateVehicle\UpdateVehicleCommand;
 use App\Waybills\Application\UseCase\Query\GetPagedVehicles\GetPagedVehiclesQuery;
 use App\Waybills\Domain\Aggregate\Route\Location;
+use App\Waybills\Domain\Aggregate\Route\Settlement;
+use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelType;
 use App\Waybills\Domain\Aggregate\Vehicle\VehicleType;
 use App\Waybills\Domain\Repository\VehicleFilter;
@@ -130,7 +132,7 @@ final class VehicleOperationsTest extends KernelTestCase
     {
         return new CreateVehicleCommand(
             $model, $number, new \DateTimeImmutable('2026-01-01'),
-            new Location('Россия', 'База'), 100, BigDecimal::of(10), $rate, FuelType::Ai95, VehicleType::Passenger, FuelType::Ai95,
+            new Location('Россия', new Settlement('База', SettlementType::City), 'Транспортная', '1'), 100, BigDecimal::of(10), $rate, FuelType::Ai95, VehicleType::Passenger, FuelType::Ai95,
         );
     }
 

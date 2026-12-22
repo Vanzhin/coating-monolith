@@ -7,6 +7,8 @@ namespace App\Tests\Unit\Waybills\Domain\Service;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
+use App\Waybills\Domain\Aggregate\Route\Settlement;
+use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Domain\Service\RouteFillOption;
 use App\Waybills\Domain\Service\RouteFillSolution;
 use App\Waybills\Domain\Service\WaybillRouteCombinationFinder;
@@ -189,7 +191,7 @@ final class WaybillRouteCombinationFinderTest extends TestCase
     private function distinctDestinations(array $distances): array
     {
         return array_map(
-            static fn (int $index, int $distance): Destination => new Destination(new Location(street: 'Направление '.$index), $distance),
+            static fn (int $index, int $distance): Destination => new Destination(new Location('Россия', new Settlement('Москва', SettlementType::City), 'Направление '.$index, '1'), $distance),
             array_keys($distances),
             $distances,
         );
@@ -279,7 +281,7 @@ final class WaybillRouteCombinationFinderTest extends TestCase
      */
     private function destinations(array $distances): array
     {
-        return array_map(static fn (int $distance): Destination => new Destination(new Location((string) $distance), $distance), $distances);
+        return array_map(static fn (int $distance): Destination => new Destination(new Location('Россия', new Settlement('Москва', SettlementType::City), 'Ленина', (string) $distance), $distance), $distances);
     }
 
     private function bruteForce(int $remaining, int $availableDayCount, Destination ...$destinations): RouteFillSolution

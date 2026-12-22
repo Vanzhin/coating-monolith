@@ -65,9 +65,9 @@ final class CurrentLocationMigrationTest extends KernelTestCase
 
     public function test_vehicle_without_approved_trips_takes_its_initial_location(): void
     {
-        $initial = new Location('Россия', 'База', 'Складская', '1', latitude: 56.8, longitude: 60.6, id: Uuid::v7());
+        $initial = $this->historicalLocation('Россия', 'База', 'Складская', '1', latitude: 56.8, longitude: 60.6, id: Uuid::v7());
         $vehicleId = $this->insertVehicle($initial);
-        $this->insertTrip($vehicleId, null, '2026-01-10', new Location('Россия', 'Черновик'), draft: true);
+        $this->insertTrip($vehicleId, null, '2026-01-10', $this->historicalLocation('Россия', 'Черновик'), draft: true);
 
         $this->applyMigration();
 
@@ -76,11 +76,11 @@ final class CurrentLocationMigrationTest extends KernelTestCase
 
     public function test_last_approved_trip_wins_over_a_later_draft(): void
     {
-        $initial = new Location('Россия', 'База');
+        $initial = $this->historicalLocation('Россия', 'База');
         $vehicleId = $this->insertVehicle($initial);
-        $approved = new Location('Россия', 'Курган', 'Пичугина', '6 к 2', latitude: 55.44, longitude: 65.34, id: Uuid::v7());
+        $approved = $this->historicalLocation('Россия', 'Курган', 'Пичугина', '6 к 2', latitude: 55.44, longitude: 65.34, id: Uuid::v7());
         $approvedTrip = $this->insertTrip($vehicleId, null, '2026-01-10', $approved);
-        $this->insertTrip($vehicleId, $approvedTrip, '2026-01-11', new Location('Россия', 'Черновик'), draft: true);
+        $this->insertTrip($vehicleId, $approvedTrip, '2026-01-11', $this->historicalLocation('Россия', 'Черновик'), draft: true);
 
         $this->applyMigration();
 
@@ -89,10 +89,10 @@ final class CurrentLocationMigrationTest extends KernelTestCase
 
     public function test_several_trips_on_the_same_day_follow_the_chain_not_the_date(): void
     {
-        $vehicleId = $this->insertVehicle(new Location('Россия', 'База'));
-        $first = $this->insertTrip($vehicleId, null, '2026-01-10', new Location('Россия', 'Первая'));
-        $middle = $this->insertTrip($vehicleId, $first, '2026-01-10', new Location('Россия', 'Средняя'));
-        $last = new Location('Россия', 'Последняя');
+        $vehicleId = $this->insertVehicle($this->historicalLocation('Россия', 'База'));
+        $first = $this->insertTrip($vehicleId, null, '2026-01-10', $this->historicalLocation('Россия', 'Первая'));
+        $middle = $this->insertTrip($vehicleId, $first, '2026-01-10', $this->historicalLocation('Россия', 'Средняя'));
+        $last = $this->historicalLocation('Россия', 'Последняя');
         $this->insertTrip($vehicleId, $middle, '2026-01-10', $last);
 
         $this->applyMigration();
@@ -102,8 +102,8 @@ final class CurrentLocationMigrationTest extends KernelTestCase
 
     public function test_migrated_point_keeps_the_complete_location_snapshot(): void
     {
-        $vehicleId = $this->insertVehicle(new Location('Россия', 'База'));
-        $point = new Location('Россия', 'Екатеринбург', 'Ирбитская', '8', 'Склад', latitude: 56.8, longitude: 60.6, id: Uuid::v7());
+        $vehicleId = $this->insertVehicle($this->historicalLocation('Россия', 'База'));
+        $point = $this->historicalLocation('Россия', 'Екатеринбург', 'Ирбитская', '8', 'Склад', latitude: 56.8, longitude: 60.6, id: Uuid::v7());
         $this->insertTrip($vehicleId, null, '2026-01-10', $point);
 
         $this->applyMigration();
@@ -113,8 +113,8 @@ final class CurrentLocationMigrationTest extends KernelTestCase
 
     public function test_repeated_migration_keeps_the_backfilled_point(): void
     {
-        $vehicleId = $this->insertVehicle(new Location('Россия', 'База'));
-        $point = new Location('Россия', 'Курган');
+        $vehicleId = $this->insertVehicle($this->historicalLocation('Россия', 'База'));
+        $point = $this->historicalLocation('Россия', 'Курган');
         $this->insertTrip($vehicleId, null, '2026-01-10', $point);
 
         $this->applyMigration();
@@ -125,9 +125,9 @@ final class CurrentLocationMigrationTest extends KernelTestCase
 
     public function test_approved_trip_pointing_to_a_draft_stops_the_migration_without_changes(): void
     {
-        $vehicleId = $this->insertVehicle(new Location('Россия', 'База'));
-        $draft = $this->insertTrip($vehicleId, null, '2026-01-10', new Location('Россия', 'Черновик'), draft: true);
-        $this->insertTrip($vehicleId, $draft, '2026-01-11', new Location('Россия', 'Утверждённая'));
+        $vehicleId = $this->insertVehicle($this->historicalLocation('Россия', 'База'));
+        $draft = $this->insertTrip($vehicleId, null, '2026-01-10', $this->historicalLocation('Россия', 'Черновик'), draft: true);
+        $this->insertTrip($vehicleId, $draft, '2026-01-11', $this->historicalLocation('Россия', 'Утверждённая'));
 
         $before = $this->connection->fetchAssociative('SELECT initial_at, initial_location::text FROM waybills_vehicle WHERE id = ?', [$vehicleId]);
 
@@ -145,9 +145,9 @@ final class CurrentLocationMigrationTest extends KernelTestCase
 
     public function test_cycle_of_approved_trips_stops_the_migration(): void
     {
-        $vehicleId = $this->insertVehicle(new Location('Россия', 'База'));
-        $first = $this->insertTrip($vehicleId, null, '2026-01-10', new Location('Россия', 'Первая'));
-        $second = $this->insertTrip($vehicleId, $first, '2026-01-11', new Location('Россия', 'Вторая'));
+        $vehicleId = $this->insertVehicle($this->historicalLocation('Россия', 'База'));
+        $first = $this->insertTrip($vehicleId, null, '2026-01-10', $this->historicalLocation('Россия', 'Первая'));
+        $second = $this->insertTrip($vehicleId, $first, '2026-01-11', $this->historicalLocation('Россия', 'Вторая'));
         $this->connection->executeStatement('UPDATE waybills_route_log SET previous_id = ? WHERE id = ?', [$second, $first]);
 
         try {
@@ -159,6 +159,15 @@ final class CurrentLocationMigrationTest extends KernelTestCase
         }
 
         self::assertFalse($this->hasCurrentLocationColumn());
+    }
+
+    private function historicalLocation(string $country, string $city, string $street = '', string $house = '', ?string $enterprise = null, ?float $latitude = null, ?float $longitude = null, ?Uuid $id = null): Location
+    {
+        return Location::fromArray([
+            'country' => $country, 'city' => $city, 'street' => $street, 'house' => $house,
+            'enterprise' => $enterprise, 'latitude' => $latitude, 'longitude' => $longitude,
+            'id' => null === $id ? null : (string) $id,
+        ]);
     }
 
     private function applyMigration(): void

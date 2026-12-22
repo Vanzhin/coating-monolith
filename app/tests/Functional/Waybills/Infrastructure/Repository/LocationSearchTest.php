@@ -1,0 +1,254 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Functional\Waybills\Infrastructure\Repository;
+
+use App\Shared\Domain\Aggregate\ValueObject\Email;
+use App\Shared\Domain\Repository\Pager;
+use App\Shared\Domain\Security\AuthUserInterface;
+use App\Waybills\Application\UseCase\Query\GetPagedLocations\GetPagedLocationsQuery;
+use App\Waybills\Application\UseCase\Query\GetPagedLocations\GetPagedLocationsQueryHandler;
+use App\Waybills\Domain\Aggregate\Location\Location;
+use App\Waybills\Domain\Aggregate\Route\Location as Address;
+use App\Waybills\Domain\Aggregate\Route\Settlement;
+use App\Waybills\Domain\Aggregate\Route\SettlementType;
+use App\Waybills\Domain\Repository\LocationFilter;
+use App\Waybills\Domain\Repository\LocationRepositoryInterface;
+use Doctrine\ORM\EntityManagerInterface;
+use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+use Symfony\Component\Security\Core\Authentication\Token\PreAuthenticatedToken;
+use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
+use Symfony\Component\Uid\Uuid;
+
+final class LocationSearchTest extends KernelTestCase
+{
+    private EntityManagerInterface $em;
+    private LocationRepositoryInterface $repository;
+    private string $owner;
+
+    protected function setUp(): void
+    {
+        self::bootKernel();
+        $this->em = static::getContainer()->get(EntityManagerInterface::class);
+        $this->repository = static::getContainer()->get(LocationRepositoryInterface::class);
+        $this->em->getConnection()->beginTransaction();
+        $this->em->getConnection()->executeStatement('CREATE EXTENSION IF NOT EXISTS pg_trgm');
+        $this->em->getConnection()->executeStatement('CREATE TEMPORARY TABLE waybills_location (id UUID PRIMARY KEY, owner_id TEXT NOT NULL, country TEXT NOT NULL, city TEXT NOT NULL, city_type TEXT, street TEXT NOT NULL, house TEXT NOT NULL, enterprise TEXT, latitude DOUBLE PRECISION, longitude DOUBLE PRECISION, created_at TIMESTAMPTZ NOT NULL, updated_at TIMESTAMPTZ NOT NULL) ON COMMIT DROP');
+        $this->owner = (string) Uuid::v7();
+    }
+
+    protected function tearDown(): void
+    {
+        if ($this->em->getConnection()->isTransactionActive()) {
+            $this->em->getConnection()->rollBack();
+        }
+        parent::tearDown();
+    }
+
+    public function test_full_address_title_coordinates_and_type(): void
+    {
+        $location = $this->add('Екатеринбург', '8 Марта', '98', 'Завод Ω', 56.12345, 60.54321);
+        $urban = $this->add('Екатеринбург', '8 Марта', '98', 'Другой', type: SettlementType::UrbanSettlement);
+        $this->em->clear();
+
+        foreach (['8 марта 98', '98 МАРТА, 8', 'екатеринбург 98 марта', $location->snapshot()->title(), '56.12345', '60.54321', 'завод Ω'] as $search) {
+            self::assertContains($location->getId(), $this->ids($search), $search);
+        }
+        self::assertSame([$location->getId()], $this->ids('г. Екатеринбург 8 марта'));
+        self::assertSame([$location->getId()], $this->ids('город Екатеринбург 8 марта'));
+        self::assertSame([$urban->getId()], $this->ids('пгт Екатеринбург 8 марта'));
+        self::assertSame([$urban->getId()], $this->ids('посёлок городского типа Екатеринбург 8 марта'));
+        $loaded = $this->repository->findOneById($location->getId());
+        self::assertNotNull($loaded);
+        self::assertSame(56.12345, $loaded->snapshot()->latitude);
+        self::assertSame(60.54321, $loaded->snapshot()->longitude);
+    }
+
+    public function test_fuzzy_ranking_numbers_and_stable_pages(): void
+    {
+        $fuzzy = $this->add('Екатеринбугр', '8 Марта', '98');
+        $exact = $this->add('Екатеринбург', '8 Марта', '98');
+        $this->add('Екатеринбург', '8 Марта', '99');
+        $this->em->clear();
+
+        self::assertSame([$exact->getId(), $fuzzy->getId()], $this->ids('Екатеринбург 98'));
+        self::assertSame([$fuzzy->getId(), $exact->getId()], $this->ids('Екатеринбугр 98'));
+        $first = $this->repository->findByFilter(new LocationFilter($this->owner, 'Екатеринбург 98', Pager::fromPage(1, 1)));
+        $second = $this->repository->findByFilter(new LocationFilter($this->owner, 'Екатеринбург 98', Pager::fromPage(2, 1)));
+        self::assertSame(2, $first->total);
+        self::assertSame(2, $second->total);
+        self::assertSame($exact->getId(), $first->items[0]->getId());
+        self::assertSame($fuzzy->getId(), $second->items[0]->getId());
+        self::assertSame([$exact->getId(), $fuzzy->getId()], $this->ids('Екатеринбург 98'));
+        self::assertSame([], $this->ids('Екатеринбург 97'));
+        self::assertSame([], $this->ids('Ек 97'));
+    }
+
+    public function test_fuzzy_rejects_similar_but_different_places_and_keeps_long_transposition(): void
+    {
+        $krasnodar = $this->add('Краснодар', 'Советская', '20');
+        $this->add('Красноярск', 'Советская', '20');
+        $this->add('Краснодар', 'Соседская', '20');
+        $ekaterinburg = $this->add('Екатеринбург', 'Транспортная', '20');
+        $ivanovo = $this->add('Иваново', 'Заводская', '30');
+        $this->add('Ивановка', 'Заводская', '30');
+        $this->em->clear();
+
+        self::assertSame([$krasnodar->getId()], $this->ids('Краснодар Советская 20'));
+        self::assertSame([$ekaterinburg->getId()], $this->ids('Екатеринбугр Транспортная 20'));
+        self::assertSame([$ivanovo->getId()], $this->ids('Иваново Заводская 30'));
+        self::assertSame([], $this->ids('Красноярсок Соседская 20'));
+    }
+
+    public function test_copied_urban_title_with_numbers_special_characters_and_coordinates(): void
+    {
+        $location = $this->add('Берёзовский', '50 лет Октября', '12/3', 'Завод 100%_\\Альфа', -56.12345, 60.54321, SettlementType::UrbanSettlement);
+        $this->add('Берёзовский', '50 лет Октября', '12/4', 'Завод 100XXАльфа', 56.12345, 60.54321, SettlementType::UrbanSettlement);
+        $this->em->clear();
+
+        self::assertSame([$location->getId()], $this->ids($location->snapshot()->title()));
+        self::assertSame([$location->getId()], $this->ids($location->snapshot()->title().' -56.12345 60.54321'));
+        self::assertSame([$location->getId()], $this->ids('100%_\\Альфа'));
+        self::assertSame([], $this->ids('100%_\\Бета'));
+        self::assertSame([], $this->ids('Берёзовский 50 октября 12 9'));
+    }
+
+    public function test_numeric_tokens_match_complete_digit_fragments_across_pages(): void
+    {
+        $this->add('Казань', 'Марта', '98');
+        $plain = $this->add('Казань', '8 Марта', '98');
+        $hyphen = $this->add('Казань', '8 Марта', '98-1');
+        $letter = $this->add('Казань', '8 Марта', '98А');
+        $slash = $this->add('Казань', 'Ленина', '12/3', latitude: 56.12345, longitude: -60.54321);
+        $this->em->clear();
+
+        $ids = $this->ids('8 марта 98');
+        self::assertCount(3, $ids);
+        self::assertEqualsCanonicalizing([$plain->getId(), $hyphen->getId(), $letter->getId()], $ids);
+        foreach ($ids as $index => $id) {
+            $page = $this->repository->findByFilter(new LocationFilter($this->owner, '8 марта 98', Pager::fromPage($index + 1, 1)));
+            self::assertSame(3, $page->total);
+            self::assertSame($id, $page->items[0]->getId());
+        }
+        self::assertSame([$hyphen->getId()], $this->ids('8 марта 98 1'));
+        self::assertSame([$slash->getId()], $this->ids('Ленина 12 3'));
+        self::assertSame([$slash->getId()], $this->ids('56.12345 -60.54321'));
+        self::assertSame([], $this->ids('56.1234'));
+        self::assertSame([], $this->ids('Ленина 2'));
+    }
+
+    public function test_without_search_or_pager_preserves_address_order(): void
+    {
+        $last = $this->add('Тула', 'Мира', '1');
+        $third = $this->add('Казань', 'Мира', '2');
+        $second = $this->add('Казань', 'Мира', '1');
+        $first = $this->add('Казань', 'Ленина', '1');
+        $this->add('Астрахань', 'Мира', '1', owner: (string) Uuid::v7());
+        $this->em->clear();
+
+        $result = $this->repository->findByFilter(new LocationFilter($this->owner));
+        self::assertSame(4, $result->total);
+        self::assertSame([$first->getId(), $second->getId(), $third->getId(), $last->getId()], array_map(static fn (Location $item): string => $item->getId(), $result->items));
+    }
+
+    public function test_empty_search_escaping_and_same_record(): void
+    {
+        $special = $this->add('Казань', 'Заводская', '1', 'ООО 100%_\\Маркер');
+        $other = $this->add('Омск', 'Мартовская', '98', 'Завод');
+        $this->em->clear();
+        self::assertCount(2, $this->ids(''));
+        self::assertCount(2, $this->ids('   '));
+        self::assertSame([$special->getId()], $this->ids('100%_\\Маркер'));
+        self::assertSame([], $this->ids('100%_\\Несуществующий'));
+        self::assertSame([], $this->ids('Казань 98'));
+        self::assertSame([$other->getId()], $this->ids('98 мартовская'));
+        self::assertSame([], $this->ids(str_repeat('слово ', 13)));
+    }
+
+    public function test_pagination_uses_id_as_stable_tie_breaker(): void
+    {
+        $expected = [];
+        for ($i = 0; $i < 13; ++$i) {
+            $expected[] = $this->add('Казань', 'Одинаковая', '1')->getId();
+        }
+        sort($expected);
+        $this->em->clear();
+        $actual = [];
+        for ($page = 1; $page <= 3; ++$page) {
+            $result = $this->repository->findByFilter(new LocationFilter($this->owner, 'одинаковая', Pager::fromPage($page, 5)));
+            self::assertSame(13, $result->total);
+            array_push($actual, ...array_map(static fn (Location $item): string => $item->getId(), $result->items));
+        }
+        self::assertSame($expected, $actual);
+    }
+
+    public function test_handler_always_scopes_both_admins_to_their_own_locations(): void
+    {
+        $otherOwner = (string) Uuid::v7();
+        $first = $this->add('Казань', 'Общая', '1');
+        $second = $this->add('Казань', 'Общая', '2', owner: $otherOwner);
+        $this->em->clear();
+        $handler = static::getContainer()->get(GetPagedLocationsQueryHandler::class);
+
+        $this->authenticateAs($this->owner);
+        $result = $handler(new GetPagedLocationsQuery(new LocationFilter($otherOwner, 'Казань')));
+        self::assertSame([$first->getId()], array_map(static fn (Location $item): string => $item->getId(), $result->items));
+        $this->authenticateAs($otherOwner);
+        $result = $handler(new GetPagedLocationsQuery(new LocationFilter($this->owner, 'Казань')));
+        self::assertSame([$second->getId()], array_map(static fn (Location $item): string => $item->getId(), $result->items));
+    }
+
+    private function add(string $city, string $street, string $house, ?string $enterprise = null, ?float $latitude = null, ?float $longitude = null, SettlementType $type = SettlementType::City, ?string $owner = null): Location
+    {
+        $location = new Location(Uuid::v7(), $owner ?? $this->owner, new Address('Россия', new Settlement($city, $type), $street, $house, $enterprise, $latitude, $longitude), new \DateTimeImmutable());
+        $this->repository->add($location);
+
+        return $location;
+    }
+
+    /** @return list<string> */
+    private function ids(string $search): array
+    {
+        return array_map(static fn (Location $item): string => $item->getId(), $this->repository->findByFilter(new LocationFilter($this->owner, $search))->items);
+    }
+
+    private function authenticateAs(string $id): void
+    {
+        $user = new class($id) implements AuthUserInterface {
+            public function __construct(private string $id)
+            {
+            }
+
+            public function getUlid(): string
+            {
+                return $this->id;
+            }
+
+            public function getEmail(): Email
+            {
+                return new Email('test@example.com');
+            }
+
+            public function getRoles(): array
+            {
+                return ['ROLE_ADMIN'];
+            }
+
+            public function getPassword(): ?string
+            {
+                return null;
+            }
+
+            public function getUserIdentifier(): string
+            {
+                return $this->id;
+            }
+
+            public function eraseCredentials(): void
+            {
+            }
+        };
+        static::getContainer()->get(TokenStorageInterface::class)->setToken(new PreAuthenticatedToken($user, 'test', $user->getRoles()));
+    }
+}

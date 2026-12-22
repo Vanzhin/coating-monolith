@@ -285,7 +285,7 @@ final class FuelOperationTest extends TestCase
     {
         return new Vehicle(
             Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'),
-            new \DateTimeImmutable('2025-01-01 00:00:00+00:00'), new Location('А'), 100, BigDecimal::of('30'),
+            new \DateTimeImmutable('2025-01-01 00:00:00+00:00'), new Location('Россия', \App\Waybills\Domain\Aggregate\Route\Settlement::fromArray(['name' => 'Москва', 'type' => 'city']), 'Ленина', '1'), 100, BigDecimal::of('30'),
         );
     }
 

@@ -10,6 +10,8 @@ use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\RouteSettings;
+use App\Waybills\Domain\Aggregate\Route\Settlement;
+use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Infrastructure\Database\DBAL\DriverDetailsType;
 use App\Waybills\Infrastructure\Database\DBAL\RouteSettingsType;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
@@ -95,9 +97,9 @@ final class DriverProfileTypesTest extends TestCase
         $type = new RouteSettingsType();
         $platform = new PostgreSQLPlatform();
         $route = new RouteSettings(
-            new Location('База'),
-            new Destination(new Location('Клиент'), 10, 'Предприятие'),
-            new Destination(new Location('Другой клиент'), 1),
+            new Location('Россия', new Settlement('База', SettlementType::City), 'Транспортная', '1'),
+            new Destination(new Location('Россия', new Settlement('Клиент', SettlementType::City), 'Транспортная', '1'), 10, 'Предприятие'),
+            new Destination(new Location('Россия', new Settlement('Другой клиент', SettlementType::City), 'Транспортная', '1'), 1),
         );
 
         $json = $type->convertToDatabaseValue($route, $platform);

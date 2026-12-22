@@ -1,5 +1,5 @@
 <div class="modal fade wb-modal" id="routeDestinationModal" tabindex="-1" aria-labelledby="routeDestinationModalLabel" aria-hidden="true" data-route-destination-modal-target="modal"
-     data-action="typeahead:selected->route-destination-modal#select">
+     data-action="typeahead:selected->route-destination-modal#select typeahead:create->route-destination-modal#createFromSearch input->route-destination-modal#manualInput change->route-destination-modal#searchChanged hide.bs.modal->route-destination-modal#preventBusyHide">
     <div class="modal-dialog modal-lg modal-dialog-centered"><div class="modal-content">
         <form method="post" action="{{ path('app_cabinet_waybills_profile_destination_add') }}" data-action="submit->route-destination-modal#submit">
             <div class="modal-header"><h5 class="modal-title" id="routeDestinationModalLabel" data-route-destination-modal-target="title">Новая точка</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button></div>
@@ -10,17 +10,8 @@
                 <input type="hidden" name="locationProof" value="" data-route-destination-modal-target="locationProof">
                 <input type="hidden" name="waybillId" value="{{ creating|default(true) ? '' : waybill.getId() }}">
                 <input type="hidden" name="receipt" value="" data-route-destination-modal-target="receipt">
-                <div class="wb-field mb-3">
-                    <div class="wb-field-body">
-                        <label class="wb-field-label" for="route-search">Найти в справочнике</label>
-                        <input id="route-search" class="wb-field-control" placeholder="Начните вводить адрес…" autocomplete="off"
-                               data-controller="typeahead"
-                               data-typeahead-endpoint-value="{{ path('app_cabinet_waybill_location_suggest') }}"
-                               data-typeahead-hidden-name-value="id"
-                               data-typeahead-min-length-value="1"
-                               data-typeahead-allow-create-value="false">
-                    </div>
-                    <i class="bi bi-search wb-field-ic" aria-hidden="true"></i>
+                <div class="mb-3">
+                    {% include 'cabinet/waybill/location/_search.html.twig' with {searchId: 'route-search', styled: true, hiddenName: 'id', createEvent: true} only %}
                 </div>
                 <div class="wb-hint" data-route-destination-modal-target="selected" hidden>Точка выбрана из справочника — проверьте адрес.</div>
                 <div class="alert alert-warning d-none" data-route-destination-modal-target="conflictBox">

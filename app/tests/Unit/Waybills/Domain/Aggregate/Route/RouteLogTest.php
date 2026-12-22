@@ -11,6 +11,8 @@ use App\Waybills\Domain\Aggregate\Route\Route;
 use App\Waybills\Domain\Aggregate\Route\RouteLog;
 use App\Waybills\Domain\Aggregate\Route\RouteLogOrigin;
 use App\Waybills\Domain\Aggregate\Route\RouteSettings;
+use App\Waybills\Domain\Aggregate\Route\Settlement;
+use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Domain\Aggregate\Vehicle\RegistrationNumber;
 use App\Waybills\Domain\Aggregate\Vehicle\Vehicle;
 use Brick\Math\BigDecimal;
@@ -24,10 +26,10 @@ final class RouteLogTest extends TestCase
     {
         $date = new \DateTimeImmutable('2026-01-01');
         $vehicle = $this->vehicle();
-        $destination = new Destination(new Location('Б'), 1, '  Склад  ');
+        $destination = new Destination($this->location('Б'), 1, '  Склад  ');
         $settings = new RouteSettings($vehicle->initialLocation(), $destination);
         $log = new RouteLog(Uuid::v7(), $vehicle, null, $date, $settings->destinations()[0], RouteLogOrigin::Manual);
-        $next = new RouteLog(Uuid::v7(), $vehicle, $log, $date, new Destination(new Location('В'), 2), RouteLogOrigin::Manual);
+        $next = new RouteLog(Uuid::v7(), $vehicle, $log, $date, new Destination($this->location('В'), 2), RouteLogOrigin::Manual);
 
         self::assertSame($date, $log->date);
         self::assertSame($vehicle->initialLocation(), $log->departure());
@@ -47,7 +49,7 @@ final class RouteLogTest extends TestCase
 
     public function test_id_cannot_be_changed_from_outside(): void
     {
-        $log = new RouteLog(Uuid::v7(), $this->vehicle(), null, new \DateTimeImmutable('2026-01-01'), new Destination(new Location('Б'), 1), RouteLogOrigin::Manual);
+        $log = new RouteLog(Uuid::v7(), $this->vehicle(), null, new \DateTimeImmutable('2026-01-01'), new Destination($this->location('Б'), 1), RouteLogOrigin::Manual);
         $writeFromOutside = static function (object $object, string $property, mixed $value): void {
             $object->{$property} = $value;
         };
@@ -59,14 +61,14 @@ final class RouteLogTest extends TestCase
     public function test_rejects_trip_to_same_location(): void
     {
         $this->expectException(AppException::class);
-        new RouteLog(Uuid::v7(), $this->vehicle(), null, new \DateTimeImmutable('2026-01-01'), new Destination(new Location(' А '), 1), RouteLogOrigin::Manual);
+        new RouteLog(Uuid::v7(), $this->vehicle(), null, new \DateTimeImmutable('2026-01-01'), new Destination($this->location(' А '), 1), RouteLogOrigin::Manual);
     }
 
     #[DataProvider('invalidDistances')]
     public function test_rejects_non_positive_distance(int $distance): void
     {
         $this->expectException(AppException::class);
-        new RouteLog(Uuid::v7(), $this->vehicle(), null, new \DateTimeImmutable('2026-01-01'), new Destination(new Location('Б'), $distance), RouteLogOrigin::Automatic);
+        new RouteLog(Uuid::v7(), $this->vehicle(), null, new \DateTimeImmutable('2026-01-01'), new Destination($this->location('Б'), $distance), RouteLogOrigin::Automatic);
     }
 
     /** @return iterable<string, array{int}> */
@@ -79,14 +81,14 @@ final class RouteLogTest extends TestCase
     public function test_rejects_fractional_distance(): void
     {
         $this->expectException(\TypeError::class);
-        new RouteLog(Uuid::v7(), $this->vehicle(), null, new \DateTimeImmutable('2026-01-01'), new Destination(new Location('Б'), 1.5), RouteLogOrigin::Manual); // @phpstan-ignore-line
+        new RouteLog(Uuid::v7(), $this->vehicle(), null, new \DateTimeImmutable('2026-01-01'), new Destination($this->location('Б'), 1.5), RouteLogOrigin::Manual); // @phpstan-ignore-line
     }
 
     public function test_allows_trip_on_first_day_of_vehicle_history(): void
     {
         $vehicle = $this->vehicle('2026-01-01 12:00:00');
 
-        $log = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-01 00:00:00'), new Destination(new Location('Б'), 1), RouteLogOrigin::Manual);
+        $log = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-01 00:00:00'), new Destination($this->location('Б'), 1), RouteLogOrigin::Manual);
 
         self::assertSame('2026-01-01', $log->date->format('Y-m-d'));
     }
@@ -97,17 +99,17 @@ final class RouteLogTest extends TestCase
 
         $this->expectException(AppException::class);
         $this->expectExceptionMessage('Дата поездки не может быть раньше начала истории автомобиля.');
-        new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-01 23:59:59'), new Destination(new Location('Б'), 1), RouteLogOrigin::Manual);
+        new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-01 23:59:59'), new Destination($this->location('Б'), 1), RouteLogOrigin::Manual);
     }
 
     public function test_allows_later_displayed_day_even_when_instant_is_earlier_than_predecessor(): void
     {
         $vehicle = $this->vehicle();
-        $previous = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-10 23:30:00+00:00'), new Destination(new Location('Б'), 1), RouteLogOrigin::Manual);
+        $previous = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-10 23:30:00+00:00'), new Destination($this->location('Б'), 1), RouteLogOrigin::Manual);
         $date = new \DateTimeImmutable('2026-01-11 00:30:00+03:00');
         self::assertLessThan($previous->date->format('U.u'), $date->format('U.u'));
 
-        $next = new RouteLog(Uuid::v7(), $vehicle, $previous, $date, new Destination(new Location('В'), 1), RouteLogOrigin::Manual);
+        $next = new RouteLog(Uuid::v7(), $vehicle, $previous, $date, new Destination($this->location('В'), 1), RouteLogOrigin::Manual);
 
         self::assertSame($date, $next->date);
         self::assertSame($previous, $next->previous);
@@ -116,20 +118,20 @@ final class RouteLogTest extends TestCase
     public function test_rejects_earlier_displayed_day_even_when_instant_is_later_than_predecessor(): void
     {
         $vehicle = $this->vehicle();
-        $previous = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-11 00:30:00+03:00'), new Destination(new Location('Б'), 1), RouteLogOrigin::Manual);
+        $previous = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-11 00:30:00+03:00'), new Destination($this->location('Б'), 1), RouteLogOrigin::Manual);
         $date = new \DateTimeImmutable('2026-01-10 23:30:00+00:00');
         self::assertGreaterThan($previous->date->format('U.u'), $date->format('U.u'));
 
         $this->expectException(AppException::class);
         $this->expectExceptionMessage('Дата поездки не может быть раньше предыдущей.');
-        new RouteLog(Uuid::v7(), $vehicle, $previous, $date, new Destination(new Location('В'), 1), RouteLogOrigin::Manual);
+        new RouteLog(Uuid::v7(), $vehicle, $previous, $date, new Destination($this->location('В'), 1), RouteLogOrigin::Manual);
     }
 
     public function test_with_previous_keeps_destination_and_original_unchanged(): void
     {
         $vehicle = $this->vehicle();
-        $first = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-01'), new Destination(new Location('Б'), 1), RouteLogOrigin::Manual);
-        $destination = new Destination(new Location('В'), 2, 'Предприятие');
+        $first = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-01'), new Destination($this->location('Б'), 1), RouteLogOrigin::Manual);
+        $destination = new Destination($this->location('В'), 2, 'Предприятие');
         $original = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-02'), $destination, RouteLogOrigin::Manual);
         $changed = $original->withPrevious($first);
 
@@ -146,9 +148,9 @@ final class RouteLogTest extends TestCase
     public function test_assert_departure_unchanged_accepts_an_equivalent_snapshot(): void
     {
         $vehicle = $this->vehicle();
-        $location = new Location('Россия', 'Москва', 'Лесная', '1', 'Склад', 55.7, 37.6, Uuid::v7());
+        $location = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Лесная', '1', 'Склад', 55.7, 37.6, Uuid::v7());
         $previous = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-01'), new Destination($location, 1), RouteLogOrigin::Automatic);
-        $manual = new RouteLog(Uuid::v7(), $vehicle, $previous, new \DateTimeImmutable('2026-01-02'), new Destination(new Location('Б'), 1), RouteLogOrigin::Manual);
+        $manual = new RouteLog(Uuid::v7(), $vehicle, $previous, new \DateTimeImmutable('2026-01-02'), new Destination($this->location('Б'), 1), RouteLogOrigin::Manual);
         $expected = Location::fromArray($location->jsonSerialize());
 
         $manual->assertDepartureUnchanged($expected);
@@ -161,10 +163,10 @@ final class RouteLogTest extends TestCase
     {
         $vehicle = $this->vehicle();
         $id = Uuid::v7();
-        $location = new Location('Россия', 'Москва', enterprise: 'Склад', id: $id);
+        $location = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Ленина', '1', enterprise: 'Склад', id: $id);
         $previous = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-01'), new Destination($location, 1), RouteLogOrigin::Automatic);
-        $manual = new RouteLog(Uuid::v7(), $vehicle, $previous, new \DateTimeImmutable('2026-01-02'), new Destination(new Location('Б'), 1), RouteLogOrigin::Manual);
-        $expected = new Location('Россия', 'Москва', enterprise: 'Офис', id: $id);
+        $manual = new RouteLog(Uuid::v7(), $vehicle, $previous, new \DateTimeImmutable('2026-01-02'), new Destination($this->location('Б'), 1), RouteLogOrigin::Manual);
+        $expected = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Ленина', '1', enterprise: 'Офис', id: $id);
         self::assertTrue($manual->departure()->samePlace($expected));
 
         $this->expectException(AppException::class);
@@ -175,17 +177,22 @@ final class RouteLogTest extends TestCase
     public function test_first_trip_departure_stays_initial_after_approvals_move_the_current_location(): void
     {
         $vehicle = $this->vehicle();
-        $first = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-01'), new Destination(new Location('Б'), 1), RouteLogOrigin::Manual);
+        $first = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-01'), new Destination($this->location('Б'), 1), RouteLogOrigin::Manual);
         $vehicle->approveRoute(new Route($vehicle, $first, $first), null, BigDecimal::of('20'));
-        self::assertSame('Б', $vehicle->currentLocation()->country);
+        self::assertSame('Б', $vehicle->currentLocation()->city?->name);
 
-        $historical = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-02'), new Destination(new Location('В'), 1), RouteLogOrigin::Manual);
+        $historical = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-02'), new Destination($this->location('В'), 1), RouteLogOrigin::Manual);
 
         self::assertSame($vehicle->initialLocation(), $historical->departure());
     }
 
     private function vehicle(string $initialAt = '2025-01-01'): Vehicle
     {
-        return new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable($initialAt), new Location('А'), 100, BigDecimal::of('20'));
+        return new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable($initialAt), $this->location('А'), 100, BigDecimal::of('20'));
+    }
+
+    private function location(string $name): Location
+    {
+        return new Location('Россия', new Settlement($name, SettlementType::City), 'Ленина', '1');
     }
 }

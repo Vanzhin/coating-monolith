@@ -12,6 +12,8 @@ use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
 use App\Waybills\Domain\Aggregate\Route\RouteLog;
 use App\Waybills\Domain\Aggregate\Route\RouteLogOrigin;
+use App\Waybills\Domain\Aggregate\Route\Settlement;
+use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelType;
 use App\Waybills\Domain\Aggregate\Vehicle\RegistrationNumber;
 use App\Waybills\Domain\Aggregate\Vehicle\Vehicle;
@@ -62,7 +64,7 @@ final class VehicleRepositoryTest extends KernelTestCase
         self::assertSame('42.75', (string) $loaded->fuelRemaining());
         self::assertSame('База', $loaded->currentLocation()->city?->name);
 
-        $trip = new RouteLog(Uuid::v7(), $loaded, null, new \DateTimeImmutable('2026-11-02'), new Destination(new Location('Россия', 'Назначение'), 44), RouteLogOrigin::Manual);
+        $trip = new RouteLog(Uuid::v7(), $loaded, null, new \DateTimeImmutable('2026-11-02'), new Destination(new Location('Россия', new Settlement('Назначение', SettlementType::City), 'Транспортная', '1'), 44), RouteLogOrigin::Manual);
         $loaded->approveRoute(new Route($loaded, $trip, $trip), null, BigDecimal::of(10));
         $loaded->setConsumptionRate(null);
         $this->repository->add($loaded);
@@ -122,11 +124,11 @@ final class VehicleRepositoryTest extends KernelTestCase
     public function test_other_unique_constraints_are_not_translated(): void
     {
         $id = Uuid::v7();
-        $this->repository->add(new Vehicle($id, 'Первый', new RegistrationNumber('M128KK77'), new \DateTimeImmutable('2026-01-01'), new Location('База'), 0, BigDecimal::zero()));
+        $this->repository->add(new Vehicle($id, 'Первый', new RegistrationNumber('M128KK77'), new \DateTimeImmutable('2026-01-01'), new Location('Россия', new Settlement('База', SettlementType::City), 'Транспортная', '1'), 0, BigDecimal::zero()));
         $this->em->clear();
 
         $this->expectException(UniqueConstraintViolationException::class);
-        $this->repository->add(new Vehicle($id, 'Второй', new RegistrationNumber('H129MM77'), new \DateTimeImmutable('2026-01-01'), new Location('База'), 0, BigDecimal::zero()));
+        $this->repository->add(new Vehicle($id, 'Второй', new RegistrationNumber('H129MM77'), new \DateTimeImmutable('2026-01-01'), new Location('Россия', new Settlement('База', SettlementType::City), 'Транспортная', '1'), 0, BigDecimal::zero()));
     }
 
     public function test_vehicle_can_be_loaded_for_update_inside_transaction(): void
@@ -160,6 +162,6 @@ final class VehicleRepositoryTest extends KernelTestCase
 
     private function vehicle(string $registration, string $model = 'Модель', int $odometer = 0, string $fuel = '0', ?PositiveNumber $rate = null, ?\DateTimeImmutable $initialAt = null): Vehicle
     {
-        return new Vehicle(Uuid::v7(), $model, new RegistrationNumber($registration), $initialAt ?? new \DateTimeImmutable('2026-01-01'), new Location('Россия', 'База'), $odometer, BigDecimal::of($fuel), $rate, FuelType::Ai95, FuelType::Ai95, FuelType::Ai98);
+        return new Vehicle(Uuid::v7(), $model, new RegistrationNumber($registration), $initialAt ?? new \DateTimeImmutable('2026-01-01'), new Location('Россия', new Settlement('База', SettlementType::City), 'Транспортная', '1'), $odometer, BigDecimal::of($fuel), $rate, FuelType::Ai95, FuelType::Ai95, FuelType::Ai98);
     }
 }
