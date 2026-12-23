@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Shared\Infrastructure\Http;
 
+use App\Shared\Infrastructure\Http\Audit\HttpAttemptSequence;
 use App\Shared\Infrastructure\Http\Audit\HttpRequestSnapshot;
 use App\Shared\Infrastructure\Http\Audit\RequestSnapshotStore;
 use Symfony\Component\HttpClient\DecoratorTrait;
@@ -12,10 +13,8 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
 use Symfony\Contracts\HttpClient\ResponseInterface;
 
 /**
- * Внешний слой аудируемого клиента: снимает ЗАПРОС (метод, заголовки, тело — редактировано
- * и обрезано), кладёт снимок в RequestSnapshotStore по correlation_id и штампует id в опцию
- * user_data, чтобы AuditingRetryStrategy (внутри ретрая) смогла связать ответ каждой попытки
- * с этим запросом. user_data зарезервирован под аудит у аудируемого клиента.
+ * Внешний слой задаёт общую корреляцию для всех повторов через user_data.
+ * Снимок запроса нужен только для полного аудита через AuditingRetryStrategy.
  */
 final class CorrelatingHttpClient implements HttpClientInterface
 {
@@ -27,14 +26,21 @@ final class CorrelatingHttpClient implements HttpClientInterface
         private readonly HttpHeaderRedactor $redactor,
         private readonly RequestSnapshotStore $store,
         private readonly int $bodyMaxBytes,
+        private readonly bool $metadataOnly = false,
     ) {
         $this->client = $client;
     }
 
     /** @param array<string, mixed> $options */
-    public function request(string $method, string $url, array $options = []): ResponseInterface
+    public function request(string $method, string $url, #[\SensitiveParameter] array $options = []): ResponseInterface
     {
         $correlationId = Uuid::v4()->toRfc4122();
+        if ($this->metadataOnly) {
+            $options['user_data'] = new HttpAttemptSequence($correlationId);
+
+            return $this->client->request($method, $url, $options);
+        }
+
         $body = BodyCapper::cap($this->extractBody($options), $this->bodyMaxBytes);
 
         $this->store->put(new HttpRequestSnapshot(

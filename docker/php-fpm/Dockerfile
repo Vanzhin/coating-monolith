@@ -37,7 +37,7 @@ RUN apt-get update && apt-get install --no-install-recommends --no-install-sugge
 # расширения на PHP 8.5 уже в ядре, и подбирает совместимые pecl-версии (apcu/redis/memcached/amqp).
 # Ручной docker-php-ext-install+pecl ломался на 8.5/trixie: pdo стал частью ядра → пустой modules/*.
 COPY --from=mlocati/php-extension-installer:latest /usr/bin/install-php-extensions /usr/local/bin/
-RUN install-php-extensions intl opcache zip pdo_pgsql bcmath sockets gd apcu redis memcached amqp
+RUN install-php-extensions intl opcache zip pdo_pgsql bcmath sockets gd apcu redis-6.4.0 memcached amqp
 
 COPY docker/php-fpm/php.ini /usr/local/etc/php/php.ini
 COPY docker/php-fpm/app.conf /usr/local/etc/php-fpm.d/zz-app.conf

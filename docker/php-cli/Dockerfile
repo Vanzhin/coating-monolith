@@ -13,7 +13,7 @@ COPY --from=mlocati/php-extension-installer:latest /usr/bin/install-php-extensio
 
 RUN apk add --update zip unzip grep wget bash git openssh poppler-utils acl su-exec
 
-RUN install-php-extensions redis gd intl pcntl pdo_pgsql pdo_mysql sockets zip amqp opcache bz2 gmp @composer
+RUN install-php-extensions redis-6.4.0 gd intl pcntl pdo_pgsql pdo_mysql sockets zip amqp opcache bz2 gmp @composer
 RUN rm  -rf /tmp/* /var/cache/apk/*
 
 # Copy application code

@@ -1,0 +1,41 @@
+{
+    "suggestions": [
+        {
+            "value": "г Тестоград, ул Примерная",
+            "unrestricted_value": "Россия, г Тестоград, р-н Пробный, ул Примерная",
+            "data": {
+                "country": "Россия",
+                "region": "Тестоград",
+                "region_type": "г",
+                "city": "Тестоград",
+                "city_type": "г",
+                "city_area": "Макетный",
+                "city_district": "Пробный",
+                "city_district_type": "р-н",
+                "city_district_type_full": "район",
+                "street": "Примерная",
+                "street_type": "ул",
+                "house": null,
+                "house_type": null,
+                "fias_level": "7",
+                "divisions": null
+            }
+        },
+        {
+            "value": "г Тестоград, ул Примерная, д 2А",
+            "unrestricted_value": "000000, Россия, г Тестоград, р-н Пробный, ул Примерная, д 2А",
+            "data": {
+                "country": "Россия",
+                "city": "Тестоград",
+                "city_type": "г",
+                "city_district": "Пробный",
+                "city_district_type": "р-н",
+                "street": "Примерная",
+                "street_type": "ул",
+                "house": "2А",
+                "house_type": "д",
+                "fias_level": "8"
+            }
+        }
+    ]
+}

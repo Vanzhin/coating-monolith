@@ -1,0 +1,42 @@
+{
+    "suggestions": [
+        {
+            "value": "г Тестоград, п Макетный, ул Примерная, д 2А, к 002, кв 12/3, ком 4",
+            "unrestricted_value": "000000, Россия, Тестовая обл, Пробный р-н, г Тестоград, п Макетный, ул Примерная, д 2А, к 002, кв 12/3, ком 4",
+            "data": {
+                "postal_code": "000000",
+                "country": "Россия",
+                "region": "Тестовая",
+                "region_type": "обл",
+                "region_type_full": "область",
+                "area": "Пробный",
+                "area_type": "р-н",
+                "area_type_full": "район",
+                "city": "Тестоград",
+                "city_type": "г",
+                "city_type_full": "город",
+                "settlement": "Макетный",
+                "settlement_type": "п",
+                "settlement_type_full": "посёлок",
+                "street": "Примерная",
+                "street_type": "ул",
+                "street_type_full": "улица",
+                "house": "2А",
+                "house_type": "д",
+                "house_type_full": "дом",
+                "block": "002",
+                "block_type": "к",
+                "block_type_full": "корпус",
+                "flat": "12/3",
+                "flat_type": "кв",
+                "flat_type_full": "квартира",
+                "room": "4",
+                "room_type": "ком",
+                "room_type_full": "комната",
+                "fias_id": "00000000-0000-4000-8000-000000000009",
+                "fias_level": "9",
+                "divisions": null
+            }
+        }
+    ]
+}

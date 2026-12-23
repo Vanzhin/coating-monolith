@@ -1,0 +1,6 @@
+{
+    "suggestions": [
+        {"value": "г Тестоград", "unrestricted_value": "Россия, г Тестоград", "data": {"city": "Тестоград"}},
+        {"value": null, "unrestricted_value": "Россия, г Макетбург", "data": {"city": "Макетбург"}}
+    ]
+}
