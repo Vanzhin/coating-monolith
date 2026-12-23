@@ -1,0 +1,16 @@
+{
+    "suggestions": [
+        {
+            "value": "Тестландия, г Макетбург",
+            "unrestricted_value": "Тестландия, г Макетбург",
+            "data": {
+                "country": "Тестландия",
+                "city": "Макетбург",
+                "street": null,
+                "house": null,
+                "fias_id": "123456789",
+                "fias_level": "-1"
+            }
+        }
+    ]
+}
