@@ -10,6 +10,8 @@ use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
 use App\Waybills\Domain\Aggregate\Route\RouteLog;
 use App\Waybills\Domain\Aggregate\Route\RouteLogOrigin;
+use App\Waybills\Domain\Aggregate\Route\Settlement;
+use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Domain\Aggregate\Vehicle\RegistrationNumber;
 use App\Waybills\Domain\Aggregate\Vehicle\Vehicle;
 use Brick\Math\BigDecimal;
@@ -306,11 +308,16 @@ final class LinkedRouteTest extends TestCase
 
     private function vehicle(): Vehicle
     {
-        return new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01 00:00:00+00:00'), new Location('А'), 100, BigDecimal::of('20'));
+        return new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01 00:00:00+00:00'), $this->location('А'), 100, BigDecimal::of('20'));
     }
 
     private function log(Vehicle $vehicle, ?RouteLog $previous, string $date, string $destination, int $distance = 1): RouteLog
     {
-        return new RouteLog(Uuid::v7(), $vehicle, $previous, new \DateTimeImmutable($date), new Destination(new Location($destination), $distance), RouteLogOrigin::Manual);
+        return new RouteLog(Uuid::v7(), $vehicle, $previous, new \DateTimeImmutable($date), new Destination($this->location($destination), $distance), RouteLogOrigin::Manual);
+    }
+
+    private function location(string $name): Location
+    {
+        return new Location('Россия', new Settlement($name, SettlementType::City), 'Ленина', '1');
     }
 }

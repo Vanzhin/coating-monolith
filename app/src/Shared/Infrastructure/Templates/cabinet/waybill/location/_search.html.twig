@@ -1,0 +1,19 @@
+{% set styled = styled|default(false) %}
+<div class="{{ styled ? 'wb-field' }}">
+    <div class="{{ styled ? 'wb-field-body' }}">
+        <label class="{{ styled ? 'wb-field-label' : 'form-label' }}" for="{{ searchId }}">{{ label|default('Найти в справочнике') }}</label>
+        <input id="{{ searchId }}" type="text" class="{{ styled ? 'wb-field-control' : 'form-control' }}" placeholder="Начните вводить адрес…"
+               data-controller="typeahead" {% if target|default('') %}data-{{ target }}-target="searchInput"{% endif %}
+               data-typeahead-endpoint-value="{{ path('app_cabinet_waybill_location_suggest') }}"
+               data-typeahead-create-url-value="{{ path('app_cabinet_waybill_location_quick') }}"
+               {% if createEvent|default(false) %}data-typeahead-create-event-value="true"{% else %}data-typeahead-create-modal-value="location-create-modal"{% endif %}
+               data-typeahead-hidden-name-value="{{ hiddenName }}" data-typeahead-min-length-value="1"
+               {% if requireSelection is not defined or requireSelection %}data-typeahead-require-selection-value="true"{% endif %} data-typeahead-create-label-value="+ Создать точку"
+               data-typeahead-display-field-value="searchAddress" data-typeahead-vertical-results-value="true"
+               data-typeahead-aux-fields-value="{{ [{field: 'searchDetails', requiresDisplay: true}]|json_encode|e('html_attr') }}"
+               {% if existingId|default('') %}data-typeahead-existing-value="{{ {id: existingId, title: existingTitle|default('')}|json_encode|e('html_attr') }}"{% elseif existingTitle|default('') %}value="{{ existingTitle|e('html_attr') }}"{% endif %}>
+        {% if hiddenTarget|default('') %}<input type="hidden" name="{{ hiddenName }}" value="{{ existingId|default('') }}" data-{{ hiddenTarget }}-target="locationId">{% endif %}
+    </div>
+    {% if styled %}<i class="bi bi-search wb-field-ic" aria-hidden="true"></i>{% endif %}
+    {% if selectedIndicator|default(false) %}<span class="wb-check" data-location-fields-target="selectedIndicator" title="Адрес выбран из справочника" {% if not existingId|default('') %}hidden{% endif %}><i class="bi bi-check-lg" aria-hidden="true"></i><span class="visually-hidden">Адрес выбран из справочника</span></span>{% endif %}
+</div>

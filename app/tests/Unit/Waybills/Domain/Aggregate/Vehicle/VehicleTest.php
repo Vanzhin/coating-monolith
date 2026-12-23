@@ -7,6 +7,8 @@ namespace App\Tests\Unit\Waybills\Domain\Aggregate\Vehicle;
 use App\Shared\Domain\Aggregate\ValueObject\PositiveNumber;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Waybills\Domain\Aggregate\Route\Location;
+use App\Waybills\Domain\Aggregate\Route\Settlement;
+use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelType;
 use App\Waybills\Domain\Aggregate\Vehicle\RegistrationNumber;
 use App\Waybills\Domain\Aggregate\Vehicle\Vehicle;
@@ -22,7 +24,7 @@ final class VehicleTest extends TestCase
         $id = Uuid::v7();
         $number = new RegistrationNumber('X960TA777');
         $rate = new PositiveNumber(8.5);
-        $vehicle = new Vehicle($id, '  Skoda Octavia  ', $number, new \DateTimeImmutable('2026-01-01'), new Location('База'), 0, BigDecimal::zero(), $rate, FuelType::Ai95, FuelType::Ai95, FuelType::Ai98);
+        $vehicle = new Vehicle($id, '  Skoda Octavia  ', $number, new \DateTimeImmutable('2026-01-01'), $this->location(), 0, BigDecimal::zero(), $rate, FuelType::Ai95, FuelType::Ai95, FuelType::Ai98);
 
         self::assertSame((string) $id, $vehicle->getId());
         self::assertSame('Skoda Octavia', $vehicle->getModel());
@@ -72,7 +74,7 @@ final class VehicleTest extends TestCase
     {
         $this->expectException(AppException::class);
         $this->expectExceptionMessage('марку и модель');
-        new Vehicle(Uuid::v7(), '  ', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2026-01-01'), new Location('База'), 0, BigDecimal::zero());
+        new Vehicle(Uuid::v7(), '  ', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2026-01-01'), $this->location(), 0, BigDecimal::zero());
     }
 
     public function test_failed_model_change_preserves_previous_value(): void
@@ -89,7 +91,7 @@ final class VehicleTest extends TestCase
     public function test_consumption_rate_cannot_be_infinite(): void
     {
         $this->expectException(AppException::class);
-        new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2026-01-01'), new Location('База'), 0, BigDecimal::zero(), new PositiveNumber(INF));
+        new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2026-01-01'), $this->location(), 0, BigDecimal::zero(), new PositiveNumber(INF));
     }
 
     public function test_consumption_rate_cannot_be_nan_when_changed(): void
@@ -111,6 +113,11 @@ final class VehicleTest extends TestCase
 
     private function vehicle(): Vehicle
     {
-        return new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2026-01-01'), new Location('База'), 0, BigDecimal::zero());
+        return new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2026-01-01'), $this->location(), 0, BigDecimal::zero());
+    }
+
+    private function location(): Location
+    {
+        return new Location('Россия', new Settlement('Москва', SettlementType::City), 'Ленина', '1');
     }
 }

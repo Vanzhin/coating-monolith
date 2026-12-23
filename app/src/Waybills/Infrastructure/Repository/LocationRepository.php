@@ -6,6 +6,7 @@ namespace App\Waybills\Infrastructure\Repository;
 
 use App\Shared\Domain\Repository\PaginationResult;
 use App\Waybills\Domain\Aggregate\Location\Location;
+use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Domain\Repository\LocationFilter;
 use App\Waybills\Domain\Repository\LocationRepositoryInterface;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
@@ -15,6 +16,11 @@ use Doctrine\Persistence\ManagerRegistry;
 /** @extends ServiceEntityRepository<Location> */
 final class LocationRepository extends ServiceEntityRepository implements LocationRepositoryInterface
 {
+    private const MAX_SEARCH_TOKENS = 12;
+    private const MAX_TOKEN_LENGTH = 80;
+    // Ниже 0.55 попадают, например, Краснодар/Красноярск и Советская/Соседская.
+    private const FUZZY_THRESHOLD = 0.55;
+
     public function __construct(ManagerRegistry $registry)
     {
         parent::__construct($registry, Location::class);
@@ -48,23 +54,69 @@ final class LocationRepository extends ServiceEntityRepository implements Locati
         if (null !== $filter->ownerId) {
             $builder->andWhere('owner_id = :ownerId')->setParameter('ownerId', $filter->ownerId);
         }
-        if (null !== $filter->search && '' !== trim($filter->search)) {
-            $search = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], trim($filter->search));
-            $conditions = array_map(
-                static fn (string $field): string => "$field ILIKE :search",
-                ['country', 'city', 'city_type', 'street', 'house', 'enterprise', 'latitude::text', 'longitude::text'],
-            );
-            $builder->andWhere('('.implode(' OR ', $conditions).')')
-                ->setParameter('search', '%'.$search.'%');
+        $search = trim($filter->search ?? '');
+        if ('' !== $search) {
+            if (strlen($search) > 4096) {
+                return new PaginationResult([], 0);
+            }
+            $urbanLabel = preg_quote(SettlementType::UrbanSettlement->label(), '/');
+            $search = preg_replace('/'.$urbanLabel.'/iu', SettlementType::UrbanSettlement->abbreviation(), $search) ?? $search;
+            preg_match_all('/(?<![\p{L}\p{N}])[\p{L}]\.(?![0-9])|(?<![\p{L}\p{N}])-\d+(?:\.\d+)?|[\p{L}\p{N}%_\\\\]+(?:\.\d+)?/u', $search, $matches);
+            $tokens = $matches[0];
+            if ([] === $tokens || count($tokens) > self::MAX_SEARCH_TOKENS) {
+                return new PaginationResult([], 0);
+            }
+
+            $text = "concat_ws(' ', country, city, city_type, street, house, enterprise, latitude::text, longitude::text)";
+            $fuzzyText = "concat_ws(' ', country, city, street, enterprise)";
+            $scores = [];
+            foreach ($tokens as $index => $token) {
+                if (mb_strlen($token) > self::MAX_TOKEN_LENGTH) {
+                    return new PaginationResult([], 0);
+                }
+                $type = null;
+                foreach (SettlementType::cases() as $settlementType) {
+                    if (in_array(mb_strtolower($token), [mb_strtolower($settlementType->abbreviation()), mb_strtolower($settlementType->label())], true)) {
+                        $type = $settlementType;
+                        break;
+                    }
+                }
+                if (null !== $type) {
+                    $builder->andWhere("(city_type = :matchedType$index OR $text ILIKE :typeToken$index)")
+                        ->setParameter("matchedType$index", $type->value)
+                        ->setParameter("typeToken$index", '%'.$token.'%');
+                    continue;
+                }
+                if (1 === preg_match('/^-?[0-9]+(?:\.[0-9]+)?$/D', $token)) {
+                    // Цифры не должны совпадать внутри другого числа, но литера и разделитель допустимы.
+                    $exact = "$text ~ :token$index";
+                    $builder->setParameter("token$index", '(^|[^[:digit:]])'.str_replace('.', '\\.', $token).'([^[:digit:]]|$)');
+                } else {
+                    $escaped = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $token);
+                    $exact = "$text ILIKE :token$index";
+                    $builder->setParameter("token$index", '%'.$escaped.'%');
+                }
+                $condition = $exact;
+                if (mb_strlen($token) >= 5 && 1 === preg_match('/^\p{L}+$/u', $token)) {
+                    $fuzzy = "EXISTS (SELECT 1 FROM regexp_split_to_table(lower($fuzzyText), '[^[:alnum:]]+') AS word WHERE similarity(word, lower(:fuzzy$index)) >= ".self::FUZZY_THRESHOLD.')';
+                    $condition = "($exact OR $fuzzy)";
+                    $builder->setParameter("fuzzy$index", $token);
+                }
+                $builder->andWhere($condition);
+                $scores[] = "(CASE WHEN $exact THEN 0 ELSE 1 END)";
+            }
+            if ([] !== $scores) {
+                $builder->orderBy(implode(' + ', $scores), 'ASC');
+            }
         }
 
         $countBuilder = clone $builder;
-        $total = (int) $countBuilder->select('COUNT(*)')->executeQuery()->fetchOne();
+        $total = (int) $countBuilder->select('COUNT(*)')->resetOrderBy()->executeQuery()->fetchOne();
         if (0 === $total) {
             return new PaginationResult([], 0);
         }
 
-        $builder->orderBy('city', 'ASC')->addOrderBy('street', 'ASC')->addOrderBy('house', 'ASC')->addOrderBy('id', 'ASC');
+        $builder->addOrderBy('city', 'ASC')->addOrderBy('street', 'ASC')->addOrderBy('house', 'ASC')->addOrderBy('id', 'ASC');
         if (null !== $filter->pager) {
             $builder->setFirstResult($filter->pager->getOffset())->setMaxResults($filter->pager->getLimit());
         }
@@ -73,9 +125,19 @@ final class LocationRepository extends ServiceEntityRepository implements Locati
             return new PaginationResult([], $total);
         }
 
-        $locations = $this->findBy(['id' => $ids], ['city' => 'ASC', 'street' => 'ASC', 'house' => 'ASC', 'id' => 'ASC']);
+        $locations = [];
+        foreach ($this->findBy(['id' => $ids]) as $location) {
+            $locations[$location->getId()] = $location;
+        }
 
-        return new PaginationResult(array_values($locations), $total);
+        $ordered = [];
+        foreach ($ids as $id) {
+            if (isset($locations[$id])) {
+                $ordered[] = $locations[$id];
+            }
+        }
+
+        return new PaginationResult($ordered, $total);
     }
 
     public function add(Location $location): void

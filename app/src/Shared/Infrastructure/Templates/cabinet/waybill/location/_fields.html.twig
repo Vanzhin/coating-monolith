@@ -6,29 +6,14 @@
 {% set linkedLocation = linked|default(false) %}
 {% set linkedFieldName = linkedField|default('') %}
 {% set existingTitle = location.title|default([location.country|default(''), location.city|default(''), location.street|default(''), location.house|default(''), location.enterprise|default('')]|filter(value => value)|join(', ')) %}
-<div class="col-12" data-controller="location-fields" data-action="typeahead:selected->location-fields#select input->location-fields#refresh change->location-fields#refresh{% if locationCard %} change->waybill-form#refreshTripLocations{% endif %}" {% if locationCard %}data-location-fields-card-value="true"{% endif %}>
+<div class="col-12" data-controller="location-fields" data-action="typeahead:selected->location-fields#select typeahead:invalid->location-fields#showSearch input->location-fields#refresh change->location-fields#refresh{% if locationCard %} change->waybill-form#refreshTripLocations{% endif %}" {% if locationCard %}data-location-fields-card-value="true"{% endif %}>
     {% if linkedFieldName is not empty %}<input type="hidden" name="{{ linkedFieldName }}" value="{{ linkedLocation ? '1' : '0' }}" data-location-fields-target="linked">{% endif %}
     {% if proofName is defined and proofName is not empty %}<input type="hidden" name="{{ proofName }}" value="{{ proofValue|default('') }}" data-location-fields-target="locationProof">{% endif %}
     {% if locationCard %}
         <details data-location-fields-target="fallbackDetails" open>
             <summary class="wb-trip-manual"><i class="bi bi-chevron-down" aria-hidden="true"></i> Поиск и ручной ввод</summary>
         <div>
-            <div class="wb-field">
-                <div class="wb-field-body">
-                    <label class="wb-field-label" for="location-search-{{ key }}">Куда</label>
-                    <input id="location-search-{{ key }}" type="text" class="wb-field-control" placeholder="Начните вводить адрес…"
-                           data-controller="typeahead" data-location-fields-target="searchInput"
-                           data-typeahead-endpoint-value="{{ path('app_cabinet_waybill_location_suggest') }}"
-                           data-typeahead-create-url-value="{{ path('app_cabinet_waybill_location_quick') }}"
-                           data-typeahead-create-modal-value="location-create-modal"
-                           data-typeahead-hidden-name-value="{{ name }}[{{ idField }}]"
-                           data-typeahead-min-length-value="1"
-                           data-typeahead-aux-fields-value="{{ [{field: 'enterprise', label: 'Предприятие:'}]|json_encode|e('html_attr') }}"
-                           {% if locationId %}data-typeahead-existing-value="{{ {id: locationId, title: existingTitle}|json_encode|e('html_attr') }}"{% elseif existingTitle %}value="{{ existingTitle|e('html_attr') }}"{% endif %}>
-                    <input type="hidden" name="{{ name }}[{{ idField }}]" value="{{ locationId }}" data-location-fields-target="locationId">
-                </div>
-                <i class="bi bi-search wb-field-ic" aria-hidden="true"></i>
-            </div>
+            {% include 'cabinet/waybill/location/_search.html.twig' with {searchId: 'location-search-' ~ key, label: 'Куда', styled: true, target: 'location-fields', hiddenTarget: 'location-fields', hiddenName: name ~ '[' ~ idField ~ ']', existingId: locationId, existingTitle: existingTitle} only %}
             <button type="button" class="wb-trip-manual wb-trip-clear" data-action="click->location-fields#clear" data-location-fields-target="clearButton" hidden><i class="bi bi-trash me-1"></i>Очистить адрес</button>
             <span class="wb-manual-note" data-location-fields-target="manualIndicator" {% if locationId or existingTitle is empty %}hidden{% endif %}>Введён вручную</span>
         </div>
@@ -40,56 +25,10 @@
     <div class="row g-2{% if locationCard %} mt-2{% endif %}">
         {% if not locationCard %}
             <div class="col-12">
-                <div class="{{ styledFields ? 'wb-field' }}">
-                    {% if styledFields %}<i class="bi bi-search wb-field-ic" aria-hidden="true"></i>{% endif %}
-                    <div class="{{ styledFields ? 'wb-field-body' }}">
-                        <label class="{{ styledFields ? 'wb-field-label' : 'form-label' }}" for="location-search-{{ key }}">Найти в справочнике</label>
-                        <input id="location-search-{{ key }}" type="text" class="{{ styledFields ? 'wb-field-control' : 'form-control' }}" placeholder="Начните вводить адрес…"
-                               data-controller="typeahead"
-                               data-typeahead-endpoint-value="{{ path('app_cabinet_waybill_location_suggest') }}"
-                               data-typeahead-create-url-value="{{ path('app_cabinet_waybill_location_quick') }}"
-                               data-typeahead-create-modal-value="location-create-modal"
-                               data-typeahead-hidden-name-value="{% if flatPrefix is defined %}{{ flatPrefix }}LocationId{% else %}{{ name }}[{{ idField }}]{% endif %}"
-                               data-typeahead-min-length-value="1"
-                               data-typeahead-aux-fields-value="{{ [{field: 'enterprise', label: 'Предприятие:'}]|json_encode|e('html_attr') }}"
-                               {% if locationId %}data-typeahead-existing-value="{{ {id: locationId, title: existingTitle}|json_encode|e('html_attr') }}"{% endif %}>
-                        <input type="hidden" name="{% if flatPrefix is defined %}{{ flatPrefix }}LocationId{% else %}{{ name }}[{{ idField }}]{% endif %}" value="{{ locationId }}" data-location-fields-target="locationId">
-                    </div>
-                    {% if styledFields %}
-                        <span class="wb-check" data-location-fields-target="selectedIndicator" title="Адрес выбран из справочника" {% if not locationId %}hidden{% endif %}>
-                            <i class="bi bi-check-lg" aria-hidden="true"></i><span class="visually-hidden">Адрес выбран из справочника</span>
-                        </span>
-                    {% endif %}
-                </div>
+                {% include 'cabinet/waybill/location/_search.html.twig' with {searchId: 'location-search-' ~ key, styled: styledFields, target: 'location-fields', selectedIndicator: styledFields, hiddenTarget: 'location-fields', hiddenName: flatPrefix is defined ? flatPrefix ~ 'LocationId' : name ~ '[' ~ idField ~ ']', existingId: locationId, existingTitle: locationId ? existingTitle : ''} only %}
             </div>
         {% endif %}
-        <div class="col-md-6"><div class="{{ styledFields ? 'wb-field' }}"><div class="{{ styledFields ? 'wb-field-body' }}">
-            <label class="{{ styledFields ? 'wb-field-label' : 'form-label' }}" for="location-country-{{ key }}">Страна</label>
-            <input class="{{ styledFields ? 'wb-field-control' : 'form-control' }}" id="location-country-{{ key }}" name="{% if flatPrefix is defined %}{{ flatPrefix }}Country{% else %}{{ name }}[country]{% endif %}" value="{{ location.country|default('') }}" data-location-fields-target="country" {% if inputAction %}data-action="{{ inputAction }}"{% endif %}>
-        </div></div></div>
-        <div class="col-md-6"><div class="{{ styledFields ? 'wb-field' }}"><div class="{{ styledFields ? 'wb-field-body' }}">
-            <label class="{{ styledFields ? 'wb-field-label' : 'form-label' }}" for="location-city-type-{{ key }}">Тип населённого пункта</label>
-            <select class="{{ styledFields ? 'wb-field-control' : 'form-select' }}" id="location-city-type-{{ key }}" name="{% if flatPrefix is defined %}{{ flatPrefix }}CityType{% else %}{{ name }}[cityType]{% endif %}" data-location-fields-target="cityType" {% if inputAction %}data-action="{{ inputAction }}"{% endif %}>
-                <option value="">Не указан</option>
-                {% for type in settlementTypes %}<option value="{{ type.value }}" {% if location.cityType|default('') == type.value %}selected{% endif %}>{{ type.label() }} ({{ type.abbreviation() }})</option>{% endfor %}
-            </select>
-        </div></div></div>
-        <div class="col-md-6"><div class="{{ styledFields ? 'wb-field' }}"><div class="{{ styledFields ? 'wb-field-body' }}">
-            <label class="{{ styledFields ? 'wb-field-label' : 'form-label' }}" for="location-city-{{ key }}">Населённый пункт</label>
-            <input class="{{ styledFields ? 'wb-field-control' : 'form-control' }}" id="location-city-{{ key }}" name="{% if flatPrefix is defined %}{{ flatPrefix }}City{% else %}{{ name }}[city]{% endif %}" value="{{ location.city|default('') }}" data-location-fields-target="city" {% if inputAction %}data-action="{{ inputAction }}"{% endif %}>
-        </div></div></div>
-        <div class="col-md-6"><div class="{{ styledFields ? 'wb-field' }}"><div class="{{ styledFields ? 'wb-field-body' }}">
-            <label class="{{ styledFields ? 'wb-field-label' : 'form-label' }}" for="location-street-{{ key }}">Улица</label>
-            <input class="{{ styledFields ? 'wb-field-control' : 'form-control' }}" id="location-street-{{ key }}" name="{% if flatPrefix is defined %}{{ flatPrefix }}Street{% else %}{{ name }}[street]{% endif %}" value="{{ location.street|default('') }}" data-location-fields-target="street" {% if inputAction %}data-action="{{ inputAction }}"{% endif %}>
-        </div></div></div>
-        <div class="col-md-6"><div class="{{ styledFields ? 'wb-field' }}"><div class="{{ styledFields ? 'wb-field-body' }}">
-            <label class="{{ styledFields ? 'wb-field-label' : 'form-label' }}" for="location-house-{{ key }}">Дом</label>
-            <input class="{{ styledFields ? 'wb-field-control' : 'form-control' }}" id="location-house-{{ key }}" name="{% if flatPrefix is defined %}{{ flatPrefix }}House{% else %}{{ name }}[house]{% endif %}" value="{{ location.house|default('') }}" data-location-fields-target="house" {% if inputAction %}data-action="{{ inputAction }}"{% endif %}>
-        </div></div></div>
-        <div class="col-md-6"><div class="{{ styledFields ? 'wb-field' }}"><div class="{{ styledFields ? 'wb-field-body' }}">
-            <label class="{{ styledFields ? 'wb-field-label' : 'form-label' }}" for="location-enterprise-{{ key }}">Предприятие</label>
-            <input class="{{ styledFields ? 'wb-field-control' : 'form-control' }}" id="location-enterprise-{{ key }}" name="{% if flatPrefix is defined %}{{ flatPrefix }}Enterprise{% else %}{{ name }}[enterprise]{% endif %}" value="{{ location.enterprise|default('') }}" data-location-fields-target="enterprise" {% if inputAction %}data-action="{{ inputAction }}"{% endif %}>
-        </div></div></div>
+        {% include 'cabinet/waybill/location/_address_fields.html.twig' with {values: location, idPrefix: 'location', idSuffix: '-' ~ key, namePrefix: flatPrefix is defined ? flatPrefix : name, flatNames: flatPrefix is defined, targetController: 'location-fields', styled: styledFields, inputAction: inputAction, newLocation: (newLocation|default(false)) or location.cityType is not defined, settlementTypes: settlementTypes} only %}
     </div>
     {% if locationCard %}</details></details>{% endif %}
 </div>

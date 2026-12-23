@@ -18,6 +18,7 @@ function element(tagName) {
         getAttribute(name) { return this.attributes[name] ?? null; },
         addEventListener() {},
         dispatchEvent() {},
+        focus() { this.focused = true; },
         remove() {},
         appendChild(child) {
             child.parentElement = this;
@@ -77,6 +78,8 @@ function connectedTypeahead(hiddenName, id, title) {
     controller.endpointValue = '/suggest';
     controller.mainFieldValue = 'title';
     controller.auxFieldsValue = [];
+    controller.displayFieldValue = '';
+    controller.verticalResultsValue = false;
     controller.allowCreateValue = false;
     controller.minLengthValue = 3;
     controller.connect();
@@ -99,6 +102,110 @@ test('manual address text does not trigger the unsaved-selection hint and typing
     controller._onInput();
 
     assert.equal(controller.element.dataset.manualAddress, undefined);
+});
+
+test('vertical results show the configured address and details while selection keeps the full title', () => {
+    const controller = connectedTypeahead('locationId', '', '');
+    controller.displayFieldValue = 'searchAddress';
+    controller.verticalResultsValue = true;
+    controller.auxFieldsValue = [{ field: 'searchDetails', requiresDisplay: true }];
+    controller._show = () => {};
+    const items = [
+        { id: '1', title: 'Россия, Москва, Лесная, 1, Склад', searchAddress: 'Лесная, 1', searchDetails: 'Москва, Склад' },
+        { id: '2', title: 'Россия, Курган, Мира, 2', searchAddress: 'Мира, 2', searchDetails: 'Курган' },
+        { id: '3', title: 'Россия, Омск, Ленина, 3, Завод', searchDetails: 'Омск, Завод' },
+        { id: '4', title: 'Старый ответ, Склад' },
+    ];
+    controller._render(items, 'адрес', false);
+    const rows = controller._menu.children;
+    assert.match(rows[0].className, /flex-column align-items-start gap-0/);
+    assert.equal(rows[0].children[0].textContent, 'Лесная, 1');
+    assert.equal(rows[0].children[1].textContent, 'Москва, Склад');
+    assert.match(rows[0].children[1].className, /text-wrap/);
+    assert.equal(rows[1].children[0].textContent, 'Мира, 2');
+    assert.equal(rows[1].children[1].textContent, 'Курган');
+    assert.equal(rows[2].children[0].textContent, items[2].title);
+    assert.equal(rows[2].children.length, 1);
+    assert.equal(rows[3].children[0].textContent, items[3].title);
+    assert.equal(rows[3].children.length, 1);
+    controller._choose(items[0]);
+    assert.equal(controller.element.value, items[0].title);
+    assert.equal(controller._hiddenTitle.value, items[0].title);
+    assert.equal(controller._hidden.value, '1');
+    controller.disconnect();
+});
+
+test('ordinary typeaheads keep their existing result and auxiliary layout', () => {
+    const controller = connectedTypeahead('organizationId', '', '');
+    controller.auxFieldsValue = [{ field: 'inn', label: 'ИНН:' }];
+    controller._show = () => {};
+    controller._render([{ id: '1', title: 'Организация', searchAddress: 'Другое', inn: '123' }], 'орг', false);
+    const row = controller._menu.children[0];
+    assert.equal(row.className, 'dropdown-item typeahead-item');
+    assert.equal(row.children[0].textContent, 'Организация');
+    assert.equal(row.children[1].className, 'ta-aux');
+    assert.equal(row.children[1].textContent, 'ИНН: 123');
+    controller.disconnect();
+});
+
+test('all location search contexts include the configured shared picker', () => {
+    const directory = path.resolve(__dirname, '../../../../../src/Shared/Infrastructure/Templates/cabinet/waybill/location');
+    const picker = fs.readFileSync(path.join(directory, '_search.html.twig'), 'utf8');
+    assert.match(picker, /data-typeahead-display-field-value="searchAddress"/);
+    assert.match(picker, /data-typeahead-vertical-results-value="true"/);
+    assert.match(picker, /field: 'searchDetails'/);
+    for (const file of ['_fields.html.twig', '_create_modal.html.twig', '_route_destination_modal.html.twig']) {
+        const template = fs.readFileSync(path.join(directory, file), 'utf8');
+        assert.match(template, /location\/_search\.html\.twig/, file);
+    }
+});
+
+test('create event mode sends the query to its own picker without creating an address', () => {
+    const controller = connectedTypeahead('locationId', '', '');
+    controller.createEventValue = true;
+    let emitted;
+    controller.element.dispatchEvent = event => { emitted = event; };
+    controller._create('  Москва, Лесная  ');
+    assert.equal(emitted.type, 'typeahead:create');
+    assert.equal(emitted.detail.query, 'Москва, Лесная');
+    assert.equal(controller._hidden.value, '');
+    controller.disconnect();
+});
+
+test('location A then unselected query B blocks POST without losing either query or fields', () => {
+    const controller = connectedTypeahead('base[id]', '', '');
+    controller.requireSelectionValue = true;
+    controller._loadingState = () => {};
+    const address = { city: 'Москва', street: 'Лесная' };
+    controller._choose({ id: 'A', title: 'Адрес A' });
+    controller.element.value = 'Поиск B';
+    controller._onInput();
+    let prevented = false;
+    let stopped = false;
+    controller._onFormSubmit({ preventDefault() { prevented = true; }, stopImmediatePropagation() { stopped = true; } });
+    assert.equal(prevented, true);
+    assert.equal(stopped, true);
+    assert.equal(controller._hidden.value, '');
+    assert.equal(controller.element.value, 'Поиск B');
+    assert.deepEqual(address, { city: 'Москва', street: 'Лесная' });
+    controller.acceptManualInput();
+    assert.equal(controller.ensureSelection(), true);
+    controller._choose({ id: 'B', title: 'Адрес B' });
+    assert.equal(controller._hidden.value, 'B');
+    controller.disconnect();
+});
+
+test('configured create label does not expose the search query, default stays unchanged', () => {
+    for (const [label, expected] of [['+ Создать точку', '+ Создать точку'], ['', '+ Создать «Москва»']]) {
+        const controller = connectedTypeahead('locationId', '', '');
+        controller.allowCreateValue = true;
+        controller.createEventValue = true;
+        controller.createLabelValue = label;
+        controller._show = () => {};
+        controller._render([], 'Москва', false);
+        assert.equal(controller._menu.children[0].children[0].textContent, expected);
+        controller.disconnect();
+    }
 });
 
 test('nested location title keeps the UUID intact in real PHP POST parsing', () => {
@@ -269,6 +376,23 @@ test('closing the picker invalidates a previous request and cancels a pending se
         controller._hide();
         assert.equal(controller._debounce, null);
     });
+});
+
+test('manual field edits invalidate an in-flight search without changing the input or selection', async () => {
+    const controller = connectedTypeahead('locationId', 'A', 'Адрес A');
+    const pending = deferred();
+    const rendered = [];
+    controller._render = (...args) => rendered.push(args);
+    fetchImplementation = () => pending.promise;
+    const request = controller._fetch('Старый', 1, false);
+    controller.element.value = 'Ручной адрес';
+    controller.acceptManualInput();
+    pending.resolve(searchResponse('Старый'));
+    await request;
+    assert.deepEqual(rendered, []);
+    assert.equal(controller.element.value, 'Ручной адрес');
+    assert.equal(controller._hidden.value, 'A');
+    controller.disconnect();
 });
 
 test('only the latest completed query renders its results', async () => {

@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Waybills\Infrastructure\Security;
 
 use App\Waybills\Domain\Aggregate\Route\Location;
+use App\Waybills\Domain\Aggregate\Route\Settlement;
+use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Infrastructure\Security\HmacLocationSnapshotSigner;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Uid\Uuid;
@@ -14,8 +16,8 @@ final class HmacLocationSnapshotSignerTest extends TestCase
     public function test_sign_is_deterministic_and_verify_returns_the_seen_map(): void
     {
         $signer = new HmacLocationSnapshotSigner('secret');
-        $first = new Location('Россия', 'Москва', 'Тверская', '1', null, null, null, Uuid::v7());
-        $second = new Location('Россия', 'Москва', 'Тверская', '2', null, null, null, Uuid::v7());
+        $first = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Тверская', '1', null, null, null, Uuid::v7());
+        $second = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Тверская', '2', null, null, null, Uuid::v7());
 
         $receipt = $signer->sign('context', $first, $second);
 
@@ -29,7 +31,7 @@ final class HmacLocationSnapshotSignerTest extends TestCase
     public function test_verify_rejects_another_context_changed_data_and_tampered_receipt(): void
     {
         $signer = new HmacLocationSnapshotSigner('secret');
-        $location = new Location('Россия', 'Москва', 'Тверская', '1', null, null, null, Uuid::v7());
+        $location = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Тверская', '1', null, null, null, Uuid::v7());
         $receipt = $signer->sign('context', $location);
 
         self::assertNull($signer->verify('other-context', $receipt));
@@ -40,11 +42,11 @@ final class HmacLocationSnapshotSignerTest extends TestCase
     public function test_refresh_replaces_only_the_saved_location(): void
     {
         $signer = new HmacLocationSnapshotSigner('secret');
-        $edited = new Location('Россия', 'Москва', 'Тверская', '1', null, null, null, Uuid::v7());
-        $other = new Location('Россия', 'Москва', 'Тверская', '2', null, null, null, Uuid::v7());
+        $edited = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Тверская', '1', null, null, null, Uuid::v7());
+        $other = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Тверская', '2', null, null, null, Uuid::v7());
         $receipt = $signer->sign('context', $edited, $other);
 
-        $updated = new Location('Россия', 'Москва', 'Новая', '9', null, null, null, $edited->id);
+        $updated = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Новая', '9', null, null, null, $edited->id);
         $refreshed = $signer->refresh('context', $receipt, $updated);
 
         self::assertNotNull($refreshed);
@@ -58,7 +60,7 @@ final class HmacLocationSnapshotSignerTest extends TestCase
     public function test_verify_accepts_a_payload_whose_length_is_a_multiple_of_four(): void
     {
         $signer = new HmacLocationSnapshotSigner('secret');
-        $location = new Location('Россия', 'Москва', 'Тверская', '1', null, null, null, Uuid::v7());
+        $location = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Тверская', '1', null, null, null, Uuid::v7());
 
         $receipt = $signer->sign('context', $location);
 
@@ -69,6 +71,7 @@ final class HmacLocationSnapshotSignerTest extends TestCase
     {
         $signer = new HmacLocationSnapshotSigner('secret');
 
-        self::assertSame([], $signer->verify('context', $signer->sign('context', new Location('Точка'))));
+        $location = new Location('Россия', new Settlement('Точка', SettlementType::City), 'Транспортная', '1');
+        self::assertSame([], $signer->verify('context', $signer->sign('context', $location)));
     }
 }

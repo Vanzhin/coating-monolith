@@ -14,6 +14,8 @@ use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
 use App\Waybills\Domain\Aggregate\Route\RouteLog;
 use App\Waybills\Domain\Aggregate\Route\RouteLogOrigin;
+use App\Waybills\Domain\Aggregate\Route\Settlement;
+use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Domain\Aggregate\Vehicle\RegistrationNumber;
 use App\Waybills\Domain\Aggregate\Vehicle\Vehicle;
 use App\Waybills\Domain\Aggregate\Waybill\Fuel\Fuel;
@@ -220,7 +222,7 @@ final class WaybillOdometerSnapshotTest extends TestCase
     {
         $vehicle = new Vehicle(
             Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'),
-            new \DateTimeImmutable('2025-01-01 00:00:00+00:00'), new Location('Россия', 'Москва', 'Лесная', '1'), 100000, BigDecimal::of('30'),
+            new \DateTimeImmutable('2025-01-01 00:00:00+00:00'), new Location('Россия', new Settlement('Москва', SettlementType::City), 'Лесная', '1'), 100000, BigDecimal::of('30'),
         );
         $vehicle->enter(new DriverProfile(Uuid::v7(), 'owner', $this->driver(), $vehicle->initialLocation()));
 
@@ -231,7 +233,7 @@ final class WaybillOdometerSnapshotTest extends TestCase
     private function roundTrip(Vehicle $vehicle, ?RouteLog $previous, string $date, int $outward, int $back): array
     {
         $base = $vehicle->initialLocation();
-        $destination = new Location('Россия', 'Москва', 'Складская', '2');
+        $destination = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Складская', '2');
         $day = new \DateTimeImmutable($date);
         $first = new RouteLog(Uuid::v7(), $vehicle, $previous, $day, new Destination($destination, $outward), RouteLogOrigin::Manual);
         $last = new RouteLog(Uuid::v7(), $vehicle, $first, $day, new Destination($base, $back), RouteLogOrigin::Manual);

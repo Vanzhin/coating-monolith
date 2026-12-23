@@ -6,30 +6,154 @@ namespace App\Tests\Unit\Waybills\Domain\Aggregate\Route;
 
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Waybills\Domain\Aggregate\Route\Location;
+use App\Waybills\Domain\Aggregate\Route\Settlement;
+use App\Waybills\Domain\Aggregate\Route\SettlementType;
+use App\Waybills\Infrastructure\Database\DBAL\LocationType;
+use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Uid\Uuid;
 
 final class LocationTest extends TestCase
 {
+    public function test_new_complete_address_is_normalized_and_optional_fields_are_optional(): void
+    {
+        $location = new Location(' Россия ', new Settlement('Москва', SettlementType::City), "  50  лет\tОктября  ", ' 1 ');
+        $location->assertCompleteAddress();
+        self::assertSame('50 лет Октября', $location->street);
+        self::assertSame('1', $location->house);
+        self::assertNull($location->enterprise);
+        self::assertNull($location->latitude);
+    }
+
+    /** @param array{country?: string, city?: array{name: string, type: ?string}|null, street?: string, house?: string} $fields */
+    #[DataProvider('incompleteAddresses')]
+    public function test_new_and_restored_addresses_must_pass_the_same_completeness_check(array $fields): void
+    {
+        $data = array_replace(['country' => 'Россия', 'city' => ['name' => 'Москва', 'type' => 'city'], 'street' => 'Лесная', 'house' => '1'], $fields);
+        $restored = Location::fromArray($data);
+        try {
+            $restored->assertCompleteAddress();
+            self::fail('Исторический адрес не должен проходить проверку полноты.');
+        } catch (AppException) {
+            self::assertSame($data['street'], $restored->street);
+        }
+        $this->expectException(AppException::class);
+        new Location($data['country'], Settlement::fromArray($data['city']), $data['street'], $data['house']);
+    }
+
+    /** @return iterable<string, array{array{country?: string, city?: array{name: string, type: ?string}|null, street?: string, house?: string}}> */
+    public static function incompleteAddresses(): iterable
+    {
+        yield 'country' => [['country' => "\u{00A0}"]];
+        yield 'city' => [['city' => null]];
+        yield 'city type' => [['city' => ['name' => 'Москва', 'type' => null]]];
+        yield 'street' => [['street' => ' ']];
+        yield 'incorrect street' => [['street' => 'вцкуа34а']];
+        yield 'house' => [['house' => "\u{00A0}"]];
+    }
+
+    public function test_country_alone_is_not_a_new_address(): void
+    {
+        $this->expectException(AppException::class);
+        new Location('Россия');
+    }
+
+    public function test_historical_snapshot_and_copies_preserve_address_without_normalizing(): void
+    {
+        $id = Uuid::v7();
+        $data = ['id' => (string) $id, 'country' => ' Россия ', 'city' => ['name' => ' Москва ', 'type' => null], 'street' => '  вцкуа34а  ', 'house' => ' ', 'enterprise' => ' Склад ', 'latitude' => null, 'longitude' => null];
+        $type = new LocationType();
+        $platform = new PostgreSQLPlatform();
+        $location = $type->convertToPHPValue(json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), $platform);
+        self::assertSame($data, $location->jsonSerialize());
+        self::assertSame($data, $location->withId($id)->jsonSerialize());
+        self::assertSame(array_replace($data, ['enterprise' => 'Новый']), $location->withEnterprise('Новый')->jsonSerialize());
+        $original = Location::fromArray(array_replace($data, ['latitude' => 55.7, 'longitude' => 37.6]));
+        self::assertSame($original->jsonSerialize(), $location->withCoordinatesFromUnchangedAddress($original)->jsonSerialize());
+        self::assertSame($data, $location->jsonSerialize());
+    }
+
+    public function test_reference_and_its_copies_do_not_pass_completeness_check(): void
+    {
+        $reference = Location::reference(Uuid::v7())->withId(Uuid::v7())->withEnterprise('Склад');
+        self::assertTrue($reference->isReference());
+        $this->expectException(AppException::class);
+        $reference->assertCompleteAddress();
+    }
+
+    public function test_valid_restored_address_passes_completeness_check(): void
+    {
+        $location = Location::fromArray(['country' => 'Россия', 'city' => ['name' => 'Москва', 'type' => 'city'], 'street' => 'Лесная', 'house' => '1']);
+        $location->assertCompleteAddress();
+        self::assertSame('Лесная', $location->street);
+    }
+
+    public function test_validated_returns_normalized_copy_without_changing_restored_snapshot(): void
+    {
+        $id = Uuid::v7();
+        $data = ['id' => (string) $id, 'country' => ' Россия ', 'city' => ['name' => ' Москва ', 'type' => 'city'], 'street' => "  50  лет\tОктября  ", 'house' => ' 1 ', 'enterprise' => ' Склад ', 'latitude' => 55.7, 'longitude' => 37.6];
+        $candidate = Location::fromArray($data);
+
+        $validated = $candidate->validated();
+
+        self::assertNotSame($candidate, $validated);
+        self::assertSame($data, $candidate->jsonSerialize());
+        self::assertSame('Россия', $validated->country);
+        self::assertSame('Москва', $validated->city?->name);
+        self::assertSame('50 лет Октября', $validated->street);
+        self::assertSame('1', $validated->house);
+        self::assertSame('Склад', $validated->enterprise);
+        self::assertSame(55.7, $validated->latitude);
+        self::assertSame(37.6, $validated->longitude);
+        self::assertTrue($id->equals($validated->id));
+        self::assertFalse($validated->isReference());
+    }
+
+    /** @param array{country?: string, city?: array{name: string, type: ?string}|null, street?: string, house?: string} $fields */
+    #[DataProvider('incompleteAddresses')]
+    public function test_validated_rejects_incomplete_restored_candidates(array $fields): void
+    {
+        $candidate = Location::fromArray(array_replace(['country' => 'Россия', 'city' => ['name' => 'Москва', 'type' => 'city'], 'street' => 'Лесная', 'house' => '1'], $fields));
+
+        $this->expectException(AppException::class);
+        $candidate->validated();
+    }
+
+    public function test_validated_rejects_reference(): void
+    {
+        $this->expectException(AppException::class);
+        Location::reference(Uuid::v7())->validated();
+    }
+
+    public function test_restores_empty_settlement_name_without_modification(): void
+    {
+        $data = ['country' => 'Россия', 'city' => ['name' => ' ', 'type' => 'city'], 'street' => 'Лесная', 'house' => '1'];
+        $snapshot = Location::fromArray($data);
+        self::assertSame($data['city'], $snapshot->jsonSerialize()['city']);
+
+        $this->expectException(AppException::class);
+        $snapshot->validated();
+    }
+
     public function test_country_defaults_to_russia_but_explicit_values_are_preserved(): void
     {
-        self::assertSame('Россия', (new Location())->country);
-        self::assertSame('Россия, Москва', (new Location(city: 'Москва'))->toString());
-        self::assertSame('Беларусь', (new Location('Беларусь', 'Минск'))->country);
-        self::assertSame('', (new Location('', 'Минск'))->country);
+        self::assertSame('Россия', self::legacy()->country);
+        self::assertSame('Россия, Москва', self::legacy(city: 'Москва')->toString());
+        self::assertSame('Беларусь', self::legacy('Беларусь', 'Минск')->country);
+        self::assertSame('', self::legacy('', 'Минск')->country);
     }
 
     public function test_compares_locations_by_trimmed_name(): void
     {
-        $location = new Location(' Склад ');
+        $location = self::legacy(' Склад ');
 
         self::assertSame('Склад', $location->name);
         self::assertSame('Склад', $location->toString());
         self::assertNull($location->latitude);
         self::assertNull($location->longitude);
-        self::assertTrue($location->equals(new Location('Склад')));
-        self::assertFalse($location->equals(new Location('Офис')));
+        self::assertTrue($location->equals(self::legacy('Склад')));
+        self::assertFalse($location->equals(self::legacy('Офис')));
     }
 
     public function test_reference_is_a_link_to_the_catalog_without_address_data(): void
@@ -40,16 +164,16 @@ final class LocationTest extends TestCase
         self::assertTrue($reference->isReference());
         self::assertFalse($reference->hasAddress());
         self::assertSame((string) $id, (string) $reference->id);
-        self::assertTrue($reference->hasSameIdentity(new Location(id: $id)));
-        self::assertFalse((new Location('Точка', id: $id))->isReference());
+        self::assertTrue($reference->hasSameIdentity(self::legacy(id: $id)));
+        self::assertFalse(self::legacy('Точка', id: $id)->isReference());
     }
 
     public function test_snapshot_hash_tracks_visible_data_and_identity(): void
     {
         $id = Uuid::v7();
-        $first = new Location('Россия', 'Москва', 'Тверская', '1', null, null, null, $id);
-        $same = new Location('Россия', 'Москва', 'Тверская', '1', null, null, null, $id);
-        $otherHouse = new Location('Россия', 'Москва', 'Тверская', '2', null, null, null, $id);
+        $first = self::legacy('Россия', 'Москва', 'Тверская', '1', null, null, null, $id);
+        $same = self::legacy('Россия', 'Москва', 'Тверская', '1', null, null, null, $id);
+        $otherHouse = self::legacy('Россия', 'Москва', 'Тверская', '2', null, null, null, $id);
 
         self::assertSame($first->snapshotHash(), $same->snapshotHash());
         self::assertNotSame($first->snapshotHash(), $otherHouse->snapshotHash());
@@ -63,7 +187,7 @@ final class LocationTest extends TestCase
 
     public function test_formats_structured_address_for_the_document(): void
     {
-        $location = new Location(' Россия ', ' Москва ', ' Тверская ', ' 1А ');
+        $location = self::legacy(' Россия ', ' Москва ', ' Тверская ', ' 1А ');
         self::assertSame('Россия, Москва, Тверская, 1А', $location->toString());
         self::assertSame('Россия', $location->country);
         self::assertSame('Москва', $location->city?->name);
@@ -74,8 +198,8 @@ final class LocationTest extends TestCase
 
     public function test_compares_address_parts_instead_of_formatted_text(): void
     {
-        $first = new Location('Россия, Москва', 'Тверская');
-        $second = new Location('Россия', 'Москва', 'Тверская');
+        $first = self::legacy('Россия, Москва', 'Тверская');
+        $second = self::legacy('Россия', 'Москва', 'Тверская');
         self::assertSame($first->toString(), $second->toString());
         self::assertFalse($first->equals($second));
     }
@@ -83,7 +207,7 @@ final class LocationTest extends TestCase
     public function test_identity_enterprise_and_coordinates_round_trip(): void
     {
         $id = Uuid::v7();
-        $location = new Location('Россия', 'Екатеринбург', 'Ирбитская', '8', '  Предприятие  ', 56.8, 60.6, $id);
+        $location = self::legacy('Россия', 'Екатеринбург', 'Ирбитская', '8', '  Предприятие  ', 56.8, 60.6, $id);
 
         $restored = Location::fromArray($location->jsonSerialize());
         self::assertSame((string) $id, (string) $restored->id);
@@ -91,8 +215,8 @@ final class LocationTest extends TestCase
         self::assertSame(56.8, $restored->latitude);
         self::assertSame(60.6, $restored->longitude);
         self::assertSame('Россия, Екатеринбург, Ирбитская, 8, Предприятие', $restored->title());
-        self::assertTrue($restored->samePlace(new Location('Россия', 'Екаетринбург', 'Ирбитская', '8', id: $id)));
-        self::assertFalse($restored->samePlace(new Location('Россия', 'Екатеринбург', 'Ирбитская', '8', id: Uuid::v7())));
+        self::assertTrue($restored->samePlace(self::legacy('Россия', 'Екаетринбург', 'Ирбитская', '8', id: $id)));
+        self::assertFalse($restored->samePlace(self::legacy('Россия', 'Екатеринбург', 'Ирбитская', '8', id: Uuid::v7())));
     }
 
     public function test_old_snapshot_without_identity_uses_exact_address_comparison(): void
@@ -100,8 +224,8 @@ final class LocationTest extends TestCase
         $location = Location::fromArray(['country' => 'Россия', 'city' => 'Екатеринбург', 'street' => '', 'house' => '']);
 
         self::assertNull($location->id);
-        self::assertTrue($location->samePlace(new Location('Россия', 'Екатеринбург')));
-        self::assertFalse($location->samePlace(new Location('Россия', 'Екаетринбург')));
+        self::assertTrue($location->samePlace(self::legacy('Россия', 'Екатеринбург')));
+        self::assertFalse($location->samePlace(self::legacy('Россия', 'Екаетринбург')));
     }
 
     #[DataProvider('snapshots')]
@@ -147,25 +271,25 @@ final class LocationTest extends TestCase
     public function test_restores_coordinates_only_for_the_same_unchanged_address(): void
     {
         $id = Uuid::v7();
-        $original = new Location('Россия', 'Москва', 'Лесная', '1', 'Склад', 55.7, 37.6, $id);
-        $unchanged = new Location('Россия', 'Москва', 'Лесная', '1', 'Другой склад', id: $id);
+        $original = self::legacy('Россия', 'Москва', 'Лесная', '1', 'Склад', 55.7, 37.6, $id);
+        $unchanged = self::legacy('Россия', 'Москва', 'Лесная', '1', 'Другой склад', id: $id);
 
         $restored = $unchanged->withCoordinatesFromUnchangedAddress($original);
 
         self::assertSame(55.7, $restored->latitude);
         self::assertSame(37.6, $restored->longitude);
         self::assertSame('Другой склад', $restored->enterprise);
-        self::assertNull((new Location('Россия', 'Москва', 'Лесная', '2', id: $id))->withCoordinatesFromUnchangedAddress($original)->latitude);
-        self::assertNull((new Location('Россия', 'Москва', 'Лесная', '1', id: Uuid::v7()))->withCoordinatesFromUnchangedAddress($original)->latitude);
-        self::assertNull((new Location('Россия', 'Москва', 'Лесная', '1'))->withCoordinatesFromUnchangedAddress($original)->latitude);
+        self::assertNull(self::legacy('Россия', 'Москва', 'Лесная', '2', id: $id)->withCoordinatesFromUnchangedAddress($original)->latitude);
+        self::assertNull(self::legacy('Россия', 'Москва', 'Лесная', '1', id: Uuid::v7())->withCoordinatesFromUnchangedAddress($original)->latitude);
+        self::assertNull(self::legacy('Россия', 'Москва', 'Лесная', '1')->withCoordinatesFromUnchangedAddress($original)->latitude);
     }
 
     public function test_reconciles_catalog_identity_with_the_actual_address(): void
     {
         $id = Uuid::v7();
-        $catalog = new Location('Россия', 'База', latitude: 56.8, longitude: 60.6, id: $id);
-        $unchanged = new Location('Россия', 'База', id: $id);
-        $changed = new Location('Россия', 'Другой адрес', 'Новая', '2', 'Получатель', 56.8, 60.6, $id);
+        $catalog = self::legacy('Россия', 'База', latitude: 56.8, longitude: 60.6, id: $id);
+        $unchanged = self::legacy('Россия', 'База', id: $id);
+        $changed = self::legacy('Россия', 'Другой адрес', 'Новая', '2', 'Получатель', 56.8, 60.6, $id);
 
         $restored = $unchanged->reconcileWithCatalog($catalog);
         $manual = $changed->reconcileWithCatalog($catalog);
@@ -185,9 +309,9 @@ final class LocationTest extends TestCase
 
     public function test_preserves_explicit_coordinates_and_supports_old_snapshots_without_ids(): void
     {
-        $original = new Location('Россия', 'Москва', latitude: 55.7, longitude: 37.6);
-        $unchanged = new Location('Россия', 'Москва');
-        $explicit = new Location('Россия', 'Москва', latitude: 55.8, longitude: 37.7);
+        $original = self::legacy('Россия', 'Москва', latitude: 55.7, longitude: 37.6);
+        $unchanged = self::legacy('Россия', 'Москва');
+        $explicit = self::legacy('Россия', 'Москва', latitude: 55.8, longitude: 37.7);
 
         self::assertSame(55.7, $unchanged->withCoordinatesFromUnchangedAddress($original)->latitude);
         self::assertSame(55.8, $explicit->withCoordinatesFromUnchangedAddress($original)->latitude);
@@ -196,14 +320,14 @@ final class LocationTest extends TestCase
     public function test_rejects_incomplete_coordinates(): void
     {
         $this->expectException(AppException::class);
-        new Location('База', latitude: 56.8);
+        self::legacy('База', latitude: 56.8);
     }
 
     #[DataProvider('invalidCoordinates')]
     public function test_rejects_out_of_range_coordinates(float $latitude, float $longitude): void
     {
         $this->expectException(AppException::class);
-        new Location('База', latitude: $latitude, longitude: $longitude);
+        self::legacy('База', latitude: $latitude, longitude: $longitude);
     }
 
     /** @return iterable<string, array{float, float}> */
@@ -219,5 +343,19 @@ final class LocationTest extends TestCase
     {
         $this->expectException(AppException::class);
         new Location("\u{00A0}");
+    }
+
+    private static function legacy(string $country = Location::DEFAULT_COUNTRY, string $city = '', string $street = '', string $house = '', ?string $enterprise = null, ?float $latitude = null, ?float $longitude = null, ?Uuid $id = null): Location
+    {
+        return Location::fromArray([
+            'country' => trim($country),
+            'city' => trim($city),
+            'street' => trim($street),
+            'house' => trim($house),
+            'enterprise' => null === $enterprise || '' === trim($enterprise) ? null : trim($enterprise),
+            'latitude' => $latitude,
+            'longitude' => $longitude,
+            'id' => null === $id ? null : (string) $id,
+        ]);
     }
 }

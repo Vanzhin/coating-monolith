@@ -199,6 +199,7 @@ final readonly class LocationCatalog
                 $address = $address->withCoordinatesFromUnchangedAddress($original);
                 $location = $this->sameAddress($original, $address) ? $original : $this->resolveAddress($address->withId(null), inferMissingCoordinates: false);
             } elseif (null !== ($known = $this->findRouteLocation($waybill, $previous, $address)) && $this->sameAddress($known, $address)) {
+                $address->assertCompleteAddress();
                 $location = $known;
             } else {
                 $location = $this->resolve($address);
@@ -280,6 +281,10 @@ final readonly class LocationCatalog
         }
         if (null === $address->id) {
             $address = $previous?->restoreCoordinatesForUnchangedLocation($address) ?? $address;
+            $unchanged = $previous?->findUnchangedLocation($address);
+            if (null !== $unchanged && $this->sameAddress($unchanged, $address)) {
+                return $unchanged;
+            }
 
             return $this->resolve($address);
         }
@@ -291,6 +296,10 @@ final readonly class LocationCatalog
         }
         $current = $location->snapshot();
         if ($address->hasSameDescription($current)) {
+            if (!$wasLinked) {
+                $current->assertCompleteAddress();
+            }
+
             return $current;
         }
         if (!$canEdit) {
@@ -364,7 +373,12 @@ final readonly class LocationCatalog
             throw new ForbiddenException();
         }
 
-        return $location->snapshot();
+        $snapshot = $location->snapshot();
+        if (!isset($linkedIds[(string) $reference->id])) {
+            $snapshot->assertCompleteAddress();
+        }
+
+        return $snapshot;
     }
 
     /** @return array<string, true> */
@@ -385,12 +399,20 @@ final readonly class LocationCatalog
 
     private function resolveAddress(Location $address, bool $inferMissingCoordinates): Location
     {
+        if (!$address->isReference()) {
+            $address = $address->validated();
+        }
         if (null !== $address->id) {
             $location = $this->findById($address->id);
             if (!$this->access->canEdit($location)) {
                 throw new ForbiddenException();
             }
             $current = $location->snapshot();
+            if ($address->isReference()) {
+                $current->assertCompleteAddress();
+
+                return $current;
+            }
             if ($inferMissingCoordinates) {
                 $address = $address->withCoordinatesFromUnchangedAddress($current);
             }

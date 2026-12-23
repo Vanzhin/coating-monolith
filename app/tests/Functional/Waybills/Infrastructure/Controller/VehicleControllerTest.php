@@ -11,6 +11,8 @@ use App\Users\Domain\Entity\ValueObject\Email;
 use App\Users\Domain\Service\UserPasswordHasherInterface;
 use App\Waybills\Application\UseCase\Query\GetVehicle\GetVehicleQuery;
 use App\Waybills\Domain\Aggregate\Route\Location;
+use App\Waybills\Domain\Aggregate\Route\Settlement;
+use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Domain\Aggregate\Vehicle\RegistrationNumber;
 use App\Waybills\Domain\Aggregate\Vehicle\Vehicle;
 use Brick\Math\BigDecimal;
@@ -213,8 +215,8 @@ final class VehicleControllerTest extends WebTestCase
         return array_merge([
             '_token' => $token, 'model' => $model, 'registrationNumber' => $registration, 'vehicleType' => 'Легковой',
             'fuelTypes' => ['АИ-95'], 'defaultFuelType' => 'АИ-95', 'consumptionRate' => '',
-            'initialAt' => '2026-01-01T00:00', 'initialCountry' => 'Россия', 'initialCity' => 'База',
-            'initialStreet' => '', 'initialHouse' => '', 'initialOdometer' => '0', 'initialFuelRemaining' => '0',
+            'initialAt' => '2026-01-01T00:00', 'initialCountry' => 'Россия', 'initialCityType' => 'city', 'initialCity' => 'База',
+            'initialStreet' => 'Транспортная', 'initialHouse' => '1', 'initialOdometer' => '0', 'initialFuelRemaining' => '0',
         ], $overrides);
     }
 
@@ -225,6 +227,6 @@ final class VehicleControllerTest extends WebTestCase
 
     private function vehicle(string $model, string $registration): Vehicle
     {
-        return new Vehicle(Uuid::v7(), $model, new RegistrationNumber($registration), new \DateTimeImmutable('2026-01-01'), new Location('Россия', 'База'), 0, BigDecimal::zero());
+        return new Vehicle(Uuid::v7(), $model, new RegistrationNumber($registration), new \DateTimeImmutable('2026-01-01'), new Location('Россия', new Settlement('База', SettlementType::City), 'Транспортная', '1'), 0, BigDecimal::zero());
     }
 }

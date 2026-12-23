@@ -11,6 +11,7 @@ use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
 use App\Waybills\Domain\Aggregate\Route\RouteLog;
+use App\Waybills\Domain\Aggregate\Waybill\Waybill;
 use Brick\Math\BigDecimal;
 use Symfony\Component\Uid\Uuid;
 
@@ -38,6 +39,7 @@ class Vehicle extends Aggregate
         FuelType $defaultFuelType = FuelType::Ai95,
         FuelType ...$fuelTypes,
     ) {
+        $this->initialLocation = $initialLocation->validated();
         if ($initialOdometer < 0) {
             throw new AppException('Начальное показание одометра должно быть неотрицательным.');
         }
@@ -47,7 +49,7 @@ class Vehicle extends Aggregate
         $this->rename($model);
         $this->changeFuelTypes($defaultFuelType, ...([] === $fuelTypes ? [$defaultFuelType] : $fuelTypes));
         $this->setConsumptionRate($consumptionRate);
-        $this->currentLocation = $initialLocation;
+        $this->currentLocation = $this->initialLocation;
     }
 
     /**
@@ -191,7 +193,7 @@ class Vehicle extends Aggregate
         return $remaining;
     }
 
-    public function approveRoute(Route $route, ?RouteLog $lastApprovedLog, BigDecimal $fuelRemaining): void
+    public function approveRoute(Route $route, ?RouteLog $lastApprovedLog, BigDecimal $fuelRemaining, ?Waybill $approvedWaybill = null): void
     {
         if ($route->vehicle()->getId() !== $this->getId()) {
             throw new AppException('Маршрут относится к другому автомобилю.');
@@ -199,6 +201,7 @@ class Vehicle extends Aggregate
         if (null !== $lastApprovedLog && $lastApprovedLog->vehicle->getId() !== $this->getId()) {
             throw new AppException('Последняя поездка относится к другому автомобилю.');
         }
+        $approvedWaybill?->assertApprovedRoute($this, $route);
         $this->assertFuelRemaining($fuelRemaining);
 
         $first = $route->first();
@@ -214,9 +217,13 @@ class Vehicle extends Aggregate
             if ($route->distance() > PHP_INT_MAX - $this->currentOdometer) {
                 throw new AppException('Показание одометра слишком велико.');
             }
+            $location = $last->destination->location;
+            if (null === $approvedWaybill && ($location->isReference() || !$location->hasSameSnapshot($this->currentLocation))) {
+                $location = $location->validated();
+            }
 
             $this->currentOdometer += $route->distance();
-            $this->currentLocation = $last->destination->location;
+            $this->currentLocation = $location;
         }
         $this->fuelRemaining = $fuelRemaining;
     }

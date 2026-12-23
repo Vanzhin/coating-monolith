@@ -1,0 +1,132 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+
+test('Bootstrap route picker keeps one modal, blocks unselected search and restores focus on cancel', { skip: !process.env.CHROME_BIN }, () => {
+    const dir = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'route-location-browser-'));
+    try {
+        const scripts = ['node_modules/bootstrap/dist/js/bootstrap.bundle.min.js', 'node_modules/@hotwired/stimulus/dist/stimulus.umd.js']
+            .map(file => `<script src="${pathToFileURL(path.resolve(file)).href}"></script>`).join('');
+        const typeahead = fs.readFileSync('assets/controllers/typeahead_controller.js', 'utf8')
+            .replace("import { Controller } from '@hotwired/stimulus';", '')
+            .replace('export default class extends Controller', 'class TypeaheadController extends Stimulus.Controller');
+        const route = fs.readFileSync('assets/controllers/route_destination_modal_controller.js', 'utf8')
+            .replace(/^import .*;$/gm, '')
+            .replace('export default class extends Controller', 'class RouteController extends Stimulus.Controller');
+        const html = `<!doctype html><html><body>
+            <button id="opener" data-bs-toggle="modal" data-bs-target="#routeDestinationModal">Открыть</button><div data-controller="route-destination-modal">
+            <div class="modal" id="routeDestinationModal" data-route-destination-modal-target="modal" data-action="typeahead:selected->route-destination-modal#select typeahead:create->route-destination-modal#createFromSearch input->route-destination-modal#manualInput change->route-destination-modal#searchChanged hide.bs.modal->route-destination-modal#preventBusyHide">
+            <div class="modal-dialog"><div class="modal-content"><form id="route-form">
+            <input id="route-search" data-controller="typeahead" data-typeahead-hidden-name-value="id" data-typeahead-require-selection-value="true" data-typeahead-create-event-value="true" data-typeahead-min-length-value="1">
+            <input name="locationProof" data-route-destination-modal-target="locationProof">
+            ${['country', 'cityType', 'city', 'street', 'house', 'enterprise', 'latitude', 'longitude', 'distance'].map(field => `<input name="${field}" data-route-destination-modal-target="${field}">`).join('')}
+            <button type="submit">Сохранить</button><button type="button" data-bs-dismiss="modal">Отмена</button>
+            </form></div></div></div></div>${scripts}
+            <script>
+            function showToast() {}
+            function updateLocationRouteState() {}
+            function formatDestinationSelection() {}
+            ${typeahead}
+            ${route}
+            window.Stimulus = Stimulus.Application.start();
+            window.Stimulus.register('typeahead', TypeaheadController);
+            window.Stimulus.register('route-destination-modal', RouteController);
+            window.fetch = async () => ({ok:true, json:async () => ({items:[],hasMore:false})});
+            setTimeout(() => {
+                const modal = document.querySelector('#routeDestinationModal');
+                const form = document.querySelector('#route-form');
+                const search = document.querySelector('#route-search');
+                const picker = window.Stimulus.getControllerForElementAndIdentifier(search, 'typeahead');
+                const opener = document.querySelector('#opener');
+                opener.focus();
+                let posted = 0;
+                form.addEventListener('submit', e => { e.preventDefault(); posted++; });
+                modal.addEventListener('shown.bs.modal', () => {
+                    picker._choose({id:'A',title:'Адрес A',country:'Россия',city:'Москва',cityType:'city',street:'Лесная',house:'1',approvalProof:'proof-A'});
+                    form.elements.distance.value = '25';
+                    search.value = 'Адрес B'; search.dispatchEvent(new Event('input',{bubbles:true}));
+                    form.requestSubmit();
+                    picker._create('Адрес B');
+                    const result = {posted, id: form.elements.id.value, proof: form.elements.locationProof.value, city: form.elements.city.value,
+                        distance: form.elements.distance.value, query: search.value, focused: document.activeElement.name,
+                        open: document.body.classList.contains('modal-open'), backdrops: document.querySelectorAll('.modal-backdrop').length,
+                        modals: document.querySelectorAll('.modal.show').length};
+                    modal.addEventListener('hidden.bs.modal', () => {
+                        result.closed = !document.body.classList.contains('modal-open') && document.querySelectorAll('.modal-backdrop').length === 0;
+                        result.focusAfterClose = document.activeElement.id;
+                        const output = document.createElement('pre'); output.id = 'result'; output.textContent = JSON.stringify(result); document.body.append(output);
+                    }, {once:true});
+                    window.bootstrap.Modal.getInstance(modal).hide();
+                }, {once:true});
+                opener.click();
+            }, 500);
+            </script></body></html>`;
+        const file = path.join(dir, 'route.html');
+        fs.writeFileSync(file, html);
+        const output = execFileSync(process.env.CHROME_BIN, ['--headless=new', '--disable-gpu', '--no-sandbox', '--disable-background-networking', '--virtual-time-budget=6000', `--user-data-dir=${path.join(dir, 'profile')}`, '--dump-dom', pathToFileURL(file).href], { encoding: 'utf8', timeout: 30000, stdio: ['ignore', 'pipe', 'ignore'] });
+        const match = output.match(/<pre id="result">([^<]+)<\/pre>/);
+        assert.ok(match, output.slice(-3000));
+        const result = JSON.parse(match[1]);
+        assert.deepEqual(result, { posted: 0, id: '', proof: '', city: 'Москва', distance: '25', query: 'Адрес B', focused: 'city', open: true, backdrops: 1, modals: 1, closed: true, focusAfterClose: 'opener' });
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('unselected search reopens the collapsed trip and focuses its warning', { skip: !process.env.CHROME_BIN }, () => {
+    const dir = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'route-location-details-'));
+    try {
+        const stimulus = pathToFileURL(path.resolve('node_modules/@hotwired/stimulus/dist/stimulus.umd.js')).href;
+        const typeahead = fs.readFileSync('assets/controllers/typeahead_controller.js', 'utf8')
+            .replace("import { Controller } from '@hotwired/stimulus';", '')
+            .replace('export default class extends Controller', 'class TypeaheadController extends Stimulus.Controller');
+        const locationFields = fs.readFileSync('assets/controllers/location_fields_controller.js', 'utf8')
+            .replace(/^import .*;$/gm, '')
+            .replace('export default class extends Controller', 'class LocationFieldsController extends Stimulus.Controller');
+        const html = `<!doctype html><html><body><form id="form">
+            <details id="trip"><summary>Поездка</summary>
+              <div data-controller="location-fields" data-action="typeahead:invalid->location-fields#showSearch">
+                <details id="fallback" hidden data-location-fields-target="fallbackDetails"><summary>Поиск</summary>
+                  <input id="search" data-location-fields-target="searchInput" data-controller="typeahead" data-typeahead-hidden-name-value="locationId" data-typeahead-require-selection-value="true" data-typeahead-min-length-value="1">
+                </details>
+              </div>
+            </details><button type="submit">Сохранить</button></form>
+            <script src="${stimulus}"></script><script>
+              function updateLocationCard() {}
+              ${typeahead}
+              ${locationFields}
+              window.Stimulus = Stimulus.Application.start();
+              window.Stimulus.register('typeahead', TypeaheadController);
+              window.Stimulus.register('location-fields', LocationFieldsController);
+              setTimeout(() => {
+                const form = document.querySelector('#form');
+                const trip = document.querySelector('#trip');
+                const fallback = document.querySelector('#fallback');
+                const search = document.querySelector('#search');
+                let submitted = 0;
+                form.addEventListener('submit', event => { event.preventDefault(); submitted++; });
+                trip.open = true; fallback.hidden = false; fallback.open = true;
+                search.value = 'Новый адрес'; search.dispatchEvent(new Event('input', {bubbles:true}));
+                trip.open = false; fallback.open = false; fallback.hidden = true;
+                form.requestSubmit();
+                const output = document.createElement('pre'); output.id = 'result';
+                output.textContent = JSON.stringify({submitted, tripOpen: trip.open, fallbackOpen: fallback.open,
+                  fallbackHidden: fallback.hidden, focused: document.activeElement.id,
+                  warningVisible: !form.querySelector('.form-text').classList.contains('d-none')});
+                document.body.append(output);
+              }, 500);
+            </script></body></html>`;
+        const file = path.join(dir, 'details.html');
+        fs.writeFileSync(file, html);
+        const output = execFileSync(process.env.CHROME_BIN, ['--headless=new', '--disable-gpu', '--no-sandbox', '--disable-background-networking', '--virtual-time-budget=6000', `--user-data-dir=${path.join(dir, 'profile')}`, '--dump-dom', pathToFileURL(file).href], { encoding: 'utf8', timeout: 30000, stdio: ['ignore', 'pipe', 'ignore'] });
+        const match = output.match(/<pre id="result">([^<]+)<\/pre>/);
+        assert.ok(match, output.slice(-3000));
+        assert.deepEqual(JSON.parse(match[1]), {submitted: 0, tripOpen: true, fallbackOpen: true, fallbackHidden: false, focused: 'search', warningVisible: true});
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});

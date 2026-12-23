@@ -140,7 +140,7 @@ final class DriverProfileController extends AbstractController
             }
         }
 
-        return $this->render('cabinet/waybill/profile/form.html.twig', ['data' => $data, 'profile' => $profile, 'error' => $error, 'settlementTypes' => SettlementType::cases(), 'snapshotSignature' => $snapshotSignature, 'canReviewConflict' => $canReviewConflict, 'review' => $review], new Response(status: $status));
+        return $this->render('cabinet/waybill/profile/form.html.twig', ['data' => $data, 'profile' => $profile, 'error' => $error, 'settlementTypes' => SettlementType::cases(), 'snapshotSignature' => $snapshotSignature, 'canReviewConflict' => $canReviewConflict, 'review' => $review, 'newBaseLocation' => null === $profile->id && !$request->isMethod('POST')], new Response(status: $status));
     }
 
     #[Route('/cabinet/waybills/profile/destinations', name: 'app_cabinet_waybills_profile_destination_list', methods: ['GET'])]

@@ -48,6 +48,8 @@ use App\Waybills\Domain\Aggregate\Route\Route;
 use App\Waybills\Domain\Aggregate\Route\RouteLog;
 use App\Waybills\Domain\Aggregate\Route\RouteLogOrigin;
 use App\Waybills\Domain\Aggregate\Route\RouteSettings;
+use App\Waybills\Domain\Aggregate\Route\Settlement;
+use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelOperation;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelOperationType;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelType;
@@ -159,8 +161,8 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $this->em->persist($vehicle);
         $this->em->flush();
         $draft = Waybill::createDraft(Uuid::v7(), 1, $vehicle, new DateTimeInterval(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31')));
-        $first = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-10 10:00:00+00:00'), new Destination(new Location('Первая'), 2), RouteLogOrigin::Manual);
-        $last = new RouteLog(Uuid::v7(), $vehicle, $first, new \DateTimeImmutable('2026-01-10 12:00:00+00:00'), new Destination(new Location('Последняя'), 3), RouteLogOrigin::Manual);
+        $first = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-10 10:00:00+00:00'), new Destination(self::address('Первая'), 2), RouteLogOrigin::Manual);
+        $last = new RouteLog(Uuid::v7(), $vehicle, $first, new \DateTimeImmutable('2026-01-10 12:00:00+00:00'), new Destination(self::address('Последняя'), 3), RouteLogOrigin::Manual);
         $draft->setTrips($first, $last);
         $repository = new WaybillRepository($this->em, $this->connection);
         $repository->add($draft);
@@ -178,8 +180,8 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $loadedDriver = $loaded->vehicle()->driver();
         self::assertNotNull($loadedDriver);
         $loadedDriver->changeDriverDetails($this->details('Несохранённое изменение'));
-        $out = new RouteLog(Uuid::v7(), $loaded->vehicle(), $loadedFirst, new \DateTimeImmutable('2026-01-10'), new Destination(new Location('Промежуточная'), 1), RouteLogOrigin::Manual);
-        $back = new RouteLog(Uuid::v7(), $loaded->vehicle(), $out, new \DateTimeImmutable('2026-01-10'), new Destination(new Location('Первая'), 1), RouteLogOrigin::Manual);
+        $out = new RouteLog(Uuid::v7(), $loaded->vehicle(), $loadedFirst, new \DateTimeImmutable('2026-01-10'), new Destination(self::address('Промежуточная'), 1), RouteLogOrigin::Manual);
+        $back = new RouteLog(Uuid::v7(), $loaded->vehicle(), $out, new \DateTimeImmutable('2026-01-10'), new Destination(self::address('Первая'), 1), RouteLogOrigin::Manual);
         $route = $loaded->route()->insertAfter($loadedFirst, $out, $back);
         $loaded->setTrips(...iterator_to_array($route->logs(), false));
         $repository->add($loaded);
@@ -211,7 +213,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $period = WaybillPeriod::fromDates(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31'));
         $draft = Waybill::createDraft(Uuid::v7(), 1, $vehicle, new DateTimeInterval($period->from(), $period->to()));
         $date = new \DateTimeImmutable('2026-01-10');
-        $destination = new Destination(new Location('Клиент'), 10);
+        $destination = new Destination(self::address('Клиент'), 10);
         $outward = new RouteLog(Uuid::v7(), $vehicle, null, $date, $destination, RouteLogOrigin::Automatic);
         $back = new RouteLog(Uuid::v7(), $vehicle, $outward, $date, new Destination($vehicle->initialLocation(), 10), RouteLogOrigin::Automatic);
         $expectedManualIds = [(string) $outward->id, (string) $back->id];
@@ -325,8 +327,8 @@ final class WaybillOrmMappingTest extends KernelTestCase
     public function test_repository_rolls_back_waybill_if_trip_insert_fails(): void
     {
         [$vehicle, $driver] = $this->vehicle('30');
-        $otherVehicle = new Vehicle(Uuid::v7(), 'Другой', new RegistrationNumber('B124CC77'), new \DateTimeImmutable('2025-01-01'), new Location('Другая база'), 0, BigDecimal::zero());
-        $existingTrip = new RouteLog(Uuid::v7(), $otherVehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination(new Location('Назначение'), 1), RouteLogOrigin::Manual);
+        $otherVehicle = new Vehicle(Uuid::v7(), 'Другой', new RegistrationNumber('B124CC77'), new \DateTimeImmutable('2025-01-01'), self::address('Другая база'), 0, BigDecimal::zero());
+        $existingTrip = new RouteLog(Uuid::v7(), $otherVehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination(self::address('Назначение'), 1), RouteLogOrigin::Manual);
         $this->em->persist($driver);
         $this->em->persist($vehicle);
         $this->em->persist($otherVehicle);
@@ -335,7 +337,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $draft = Waybill::createDraft(Uuid::v7(), 1, $vehicle, new DateTimeInterval(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31')));
         $repository = new WaybillRepository($this->em, $this->connection);
         $repository->add($draft);
-        $duplicate = new RouteLog($existingTrip->id, $vehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination(new Location('Назначение'), 1), RouteLogOrigin::Manual);
+        $duplicate = new RouteLog($existingTrip->id, $vehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination(self::address('Назначение'), 1), RouteLogOrigin::Manual);
         $draft->setTrips($duplicate);
 
         try {
@@ -360,7 +362,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $repository = new WaybillRepository($this->em, $this->connection);
         $repository->add($draft);
         $this->connection->executeStatement('UPDATE waybills_waybill SET version = version + 1 WHERE id = ?', [$draft->getId()]);
-        $trip = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination(new Location('Назначение'), 1), RouteLogOrigin::Manual);
+        $trip = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination(self::address('Назначение'), 1), RouteLogOrigin::Manual);
         $draft->setTrips($trip);
 
         try {
@@ -403,10 +405,10 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $secondRepository = new WaybillRepository($secondManager, $this->connection);
         $stale = $secondRepository->findOneById($draft->getId());
         self::assertInstanceOf(Waybill::class, $stale);
-        $first = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination(new Location('Первая'), 1), RouteLogOrigin::Manual);
+        $first = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination(self::address('Первая'), 1), RouteLogOrigin::Manual);
         $draft->setTrips($first);
         $firstRepository->add($draft);
-        $other = new RouteLog(Uuid::v7(), $stale->vehicle(), null, new \DateTimeImmutable('2026-01-10'), new Destination(new Location('Вторая'), 1), RouteLogOrigin::Manual);
+        $other = new RouteLog(Uuid::v7(), $stale->vehicle(), null, new \DateTimeImmutable('2026-01-10'), new Destination(self::address('Вторая'), 1), RouteLogOrigin::Manual);
         $stale->setTrips($other);
 
         try {
@@ -423,13 +425,13 @@ final class WaybillOrmMappingTest extends KernelTestCase
     public function test_draft_continues_approved_history_without_changing_it(): void
     {
         [$vehicle, $driver] = $this->vehicle('30');
-        $previous = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2025-12-31 12:00:00+00:00'), new Destination(new Location('Предыдущая'), 4, 'История'), RouteLogOrigin::Manual);
+        $previous = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2025-12-31 12:00:00+00:00'), new Destination(self::address('Предыдущая'), 4, 'История'), RouteLogOrigin::Manual);
         $this->em->persist($driver);
         $this->em->persist($vehicle);
         $this->em->persist($previous);
         $this->em->flush();
         $draft = Waybill::createDraft(Uuid::v7(), 1, $vehicle, new DateTimeInterval(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31')));
-        $trip = new RouteLog(Uuid::v7(), $vehicle, $previous, new \DateTimeImmutable('2026-01-10 12:00:00+00:00'), new Destination(new Location('Назначение'), 3), RouteLogOrigin::Manual);
+        $trip = new RouteLog(Uuid::v7(), $vehicle, $previous, new \DateTimeImmutable('2026-01-10 12:00:00+00:00'), new Destination(self::address('Назначение'), 3), RouteLogOrigin::Manual);
         $draft->setTrips($trip);
         $repository = new WaybillRepository($this->em, $this->connection);
         $repository->add($draft);
@@ -444,13 +446,13 @@ final class WaybillOrmMappingTest extends KernelTestCase
         self::assertSame((string) $previous->id, (string) $loaded->trips()[0]->previous?->id);
         self::assertSame((string) $previous->id, (string) $repository->findPredecessor($loaded)?->id);
         self::assertSame((string) $previous->id, (string) $repository->findPredecessor($vehicle)?->id);
-        self::assertSame('Предыдущая', $loaded->trips()[0]->departure()->toString());
+        self::assertSame(self::address('Предыдущая')->toString(), $loaded->trips()[0]->departure()->toString());
     }
 
     public function test_draft_filter_follows_current_driver_without_storing_owner_in_waybill(): void
     {
         [$vehicle, $firstDriver] = $this->vehicle();
-        $secondDriver = new DriverProfile(Uuid::v7(), 'other-owner', $this->details('Другой водитель'), new Location('База'));
+        $secondDriver = new DriverProfile(Uuid::v7(), 'other-owner', $this->details('Другой водитель'), self::address('База'));
         $this->em->persist($firstDriver);
         $this->em->persist($secondDriver);
         $this->em->persist($vehicle);
@@ -528,7 +530,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
     {
         [$vehicle, $driver] = $this->vehicle('30');
         $period = WaybillPeriod::fromDates(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-10 23:59:59'));
-        $trip = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-05'), new Destination(new Location('Назначение'), 3), RouteLogOrigin::Manual);
+        $trip = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-05'), new Destination(self::address('Назначение'), 3), RouteLogOrigin::Manual);
         $approved = Waybill::create(Uuid::v7(), 1, $vehicle, $period, 103, new Fuel(30, 25, new Refuelings(), 'АИ-95'), new Route($vehicle, $trip, $trip));
         $approved->lock();
         $this->em->persist($driver);
@@ -555,14 +557,14 @@ final class WaybillOrmMappingTest extends KernelTestCase
     public function test_draft_rejects_a_forged_predecessor_with_the_same_id(): void
     {
         [$vehicle, $driver] = $this->vehicle('30');
-        $previous = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2025-12-31'), new Destination(new Location('Предыдущая'), 1), RouteLogOrigin::Manual);
+        $previous = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2025-12-31'), new Destination(self::address('Предыдущая'), 1), RouteLogOrigin::Manual);
         $this->em->persist($driver);
         $this->em->persist($vehicle);
         $this->em->persist($previous);
         $this->em->flush();
         $draft = Waybill::createDraft(Uuid::v7(), 1, $vehicle, new DateTimeInterval(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31')));
-        $forged = new RouteLog($previous->id, $vehicle, null, $previous->date, new Destination(new Location('Чужая точка'), 1), RouteLogOrigin::Manual);
-        $trip = new RouteLog(Uuid::v7(), $vehicle, $forged, new \DateTimeImmutable('2026-01-10'), new Destination(new Location('Назначение'), 1), RouteLogOrigin::Manual);
+        $forged = new RouteLog($previous->id, $vehicle, null, $previous->date, new Destination(self::address('Чужая точка'), 1), RouteLogOrigin::Manual);
+        $trip = new RouteLog(Uuid::v7(), $vehicle, $forged, new \DateTimeImmutable('2026-01-10'), new Destination(self::address('Назначение'), 1), RouteLogOrigin::Manual);
         $draft->setTrips($trip);
 
         try {
@@ -649,8 +651,8 @@ final class WaybillOrmMappingTest extends KernelTestCase
 
         $update = new UpdateWaybillCommandHandler($repository, new WaybillDraftSaver($repository, $vehicles, $access, new WaybillRouteBuilder($repository), new RefuelingOperationBuilder(), $locations));
         $command = new UpdateWaybillCommand($id, 1, $period, null, new Fuel((string) $vehicle->fuelRemaining(), 25, new Refuelings(), 'АИ-95'), true, [], null, null,
-            new TripInput(null, new \DateTimeImmutable('2026-01-10 10:00:00+00:00'), new Destination(new Location('Первая'), 2)),
-            new TripInput(null, new \DateTimeImmutable('2026-01-10 12:00:00+00:00'), new Destination(new Location('Вторая'), 3)),
+            new TripInput(null, new \DateTimeImmutable('2026-01-10 10:00:00+00:00'), new Destination(self::address('Первая'), 2)),
+            new TripInput(null, new \DateTimeImmutable('2026-01-10 12:00:00+00:00'), new Destination(self::address('Вторая'), 3)),
         );
         $this->connection->transactional(fn () => $update($command));
         $this->connection->executeStatement('UPDATE waybills_waybill SET fuel = NULL WHERE id = ?', [$id]);
@@ -702,8 +704,8 @@ final class WaybillOrmMappingTest extends KernelTestCase
     {
         [$vehicle, $driver] = $this->vehicle();
         $draft = Waybill::createDraft(Uuid::v7(), 1, $vehicle, new DateTimeInterval(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31')));
-        $outward = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-10 10:00:00+00:00'), new Destination(new Location('Назначение'), 3), RouteLogOrigin::Automatic);
-        $return = new RouteLog(Uuid::v7(), $vehicle, $outward, new \DateTimeImmutable('2026-01-10 12:00:00+00:00'), new Destination(new Location('База'), 3), RouteLogOrigin::Automatic);
+        $outward = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-10 10:00:00+00:00'), new Destination(self::address('Назначение'), 3), RouteLogOrigin::Automatic);
+        $return = new RouteLog(Uuid::v7(), $vehicle, $outward, new \DateTimeImmutable('2026-01-10 12:00:00+00:00'), new Destination(self::address('База'), 3), RouteLogOrigin::Automatic);
         $draft->setTrips($outward, $return);
         $this->em->persist($driver);
         $this->em->persist($vehicle);
@@ -738,7 +740,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
         [$vehicle, $driver] = $this->vehicle('30');
         $vehicle->changeType(VehicleType::Passenger);
         $draft = Waybill::createDraft(Uuid::v7(), 1, $vehicle, new DateTimeInterval(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31')));
-        $trip = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-10 10:15:30.123456', new \DateTimeZone('Europe/Berlin')), new Destination(new Location('Назначение'), 3), RouteLogOrigin::Manual);
+        $trip = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-10 10:15:30.123456', new \DateTimeZone('Europe/Berlin')), new Destination(self::address('Назначение'), 3), RouteLogOrigin::Manual);
         $draft->revise($draft->period(), 103, new Fuel(30, 25, new Refuelings(new PositiveNumber(2.5)), 'АИ-95'), new Route($vehicle, $trip, $trip));
         $draft->lock();
         $this->em->persist($driver);
@@ -755,7 +757,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $vehicle->changeFuelTypes(FuelType::Ai92, FuelType::Ai92);
         $vehicle->setConsumptionRate(new PositiveNumber(12));
         $driver->changeDriverDetails($this->details('Новый водитель'));
-        $driver->changeBase(new Location('Новая база'));
+        $driver->changeBase(self::address('Новая база'));
         $this->em->flush();
         $this->em->clear();
 
@@ -774,7 +776,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
         self::assertSame(8, $loaded->vehicleConsumptionRate()?->value());
         self::assertSame('Водитель', $loaded->driver()?->fullName->lastName->value);
         self::assertSame('Europe/Berlin', $loaded->driver()->licenseIssuedAt->getTimezone()->getName());
-        self::assertSame('База', $loaded->base()?->toString());
+        self::assertSame(self::address('База')->toString(), $loaded->base()?->toString());
         self::assertSame('Новая модель', $loaded->vehicle()->getModel());
         self::assertSame(2.5, $loaded->fuel()->refuelings()->total());
         self::assertSame('2026-01-10', $loadedTrip->date->format('Y-m-d'));
@@ -871,7 +873,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $this->em->persist($vehicle);
         $this->em->flush();
         $draft = Waybill::createDraft(Uuid::v7(), 1, $vehicle, new DateTimeInterval(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31')));
-        $trip = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination(new Location('Клиент'), 5), RouteLogOrigin::Manual);
+        $trip = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination(self::address('Клиент'), 5), RouteLogOrigin::Manual);
         $date = new \DateTimeImmutable('2026-01-10 10:15:30.123456', new \DateTimeZone('Europe/Berlin'));
         $first = new FuelOperation(Uuid::v7(), $vehicle, $date, FuelType::Ai95, BigDecimal::of('0.1'), FuelOperationType::Refueling);
         $second = new FuelOperation(Uuid::v7(), $vehicle, $date, FuelType::Ai92, BigDecimal::of('0.20000000000000000001'), FuelOperationType::Refueling);
@@ -910,7 +912,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
     public function test_failed_refueling_insert_rolls_back_sheet_and_trips(): void
     {
         [$vehicle, $driver] = $this->vehicle('30');
-        $other = new Vehicle(Uuid::v7(), 'Другой', new RegistrationNumber('B124CC77'), new \DateTimeImmutable('2025-01-01'), new Location('Другая база'), 0, BigDecimal::zero());
+        $other = new Vehicle(Uuid::v7(), 'Другой', new RegistrationNumber('B124CC77'), new \DateTimeImmutable('2025-01-01'), self::address('Другая база'), 0, BigDecimal::zero());
         $existing = new FuelOperation(Uuid::v7(), $other, new \DateTimeImmutable('2026-01-10'), FuelType::Ai95, BigDecimal::of('5'), FuelOperationType::Refueling);
         $this->em->persist($driver);
         $this->em->persist($vehicle);
@@ -920,7 +922,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $draft = Waybill::createDraft(Uuid::v7(), 1, $vehicle, new DateTimeInterval(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31')));
         $repository = new WaybillRepository($this->em, $this->connection);
         $repository->add($draft);
-        $trip = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination(new Location('Клиент'), 5), RouteLogOrigin::Manual);
+        $trip = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination(self::address('Клиент'), 5), RouteLogOrigin::Manual);
         $duplicate = new FuelOperation($existing->id, $vehicle, new \DateTimeImmutable('2026-01-10'), FuelType::Ai95, BigDecimal::of('2'), FuelOperationType::Refueling);
         $draft->reviseDraftWithRefuelingOperations($draft->period(), null, new Fuel((string) $draft->fuelStart(), 25, new Refuelings(), 'АИ-95'), new Route($vehicle, $trip, $trip), new RefuelingOperations($duplicate));
 
@@ -935,11 +937,17 @@ final class WaybillOrmMappingTest extends KernelTestCase
         }
     }
 
+    private static function address(string $city): Location
+    {
+        return new Location('Россия', new Settlement($city, SettlementType::City), 'Транспортная', '1');
+    }
+
     /** @return array{Vehicle, DriverProfile} */
     private function vehicle(string $fuel = '30.00000000000000000001'): array
     {
-        $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), new Location('База'), 100, BigDecimal::of($fuel), new PositiveNumber(8));
-        $driver = new DriverProfile(Uuid::v7(), 'owner', $this->details('Водитель'), new Location('База'));
+        $base = new Location('Россия', new Settlement('База', SettlementType::City), 'Транспортная', '1');
+        $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), $base, 100, BigDecimal::of($fuel), new PositiveNumber(8));
+        $driver = new DriverProfile(Uuid::v7(), 'owner', $this->details('Водитель'), $base);
         $vehicle->enter($driver);
 
         return [$vehicle, $driver];

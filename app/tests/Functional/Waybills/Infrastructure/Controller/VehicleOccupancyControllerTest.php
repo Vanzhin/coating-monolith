@@ -27,6 +27,8 @@ use App\Users\Domain\Entity\ValueObject\Email;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
 use App\Waybills\Domain\Aggregate\Route\Location;
+use App\Waybills\Domain\Aggregate\Route\Settlement;
+use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelType;
 use App\Waybills\Domain\Aggregate\Vehicle\RegistrationNumber;
 use App\Waybills\Domain\Aggregate\Vehicle\Vehicle;
@@ -45,6 +47,11 @@ final class VehicleOccupancyControllerTest extends WebTestCase
     private User $first;
     private User $second;
     private string $vehicleId;
+
+    private function base(): Location
+    {
+        return new Location('Россия', new Settlement('База', SettlementType::City), 'Транспортная', '1');
+    }
 
     protected function setUp(): void
     {
@@ -69,14 +76,14 @@ final class VehicleOccupancyControllerTest extends WebTestCase
         $this->second = $this->user();
         $vehicle = new Vehicle(
             Uuid::v7(), 'Тестовая машина', new RegistrationNumber('a123bc77'),
-            new \DateTimeImmutable('2026-01-01'), new Location('База'), 100, BigDecimal::of('30.1'),
+            new \DateTimeImmutable('2026-01-01'), $this->base(), 100, BigDecimal::of('30.1'),
         );
         $this->vehicleId = $vehicle->getId();
         foreach ([$this->first, $this->second] as $user) {
             $em->persist($user);
             $em->persist(new DriverProfile(
                 Uuid::v7(), $user->getUlid(), new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'),
-                new Location('База'),
+                $this->base(),
             ));
         }
         $em->persist($vehicle);
@@ -99,14 +106,14 @@ final class VehicleOccupancyControllerTest extends WebTestCase
 
         $occupiedVehicle = new Vehicle(
             Uuid::v7(), 'Available 00 occupied', new RegistrationNumber('b111cc77'),
-            new \DateTimeImmutable('2026-01-01'), new Location('База'), 0, BigDecimal::zero(),
+            new \DateTimeImmutable('2026-01-01'), $this->base(), 0, BigDecimal::zero(),
         );
         $occupiedVehicle->enter($secondProfile);
         $em->persist($occupiedVehicle);
         for ($i = 1; $i <= 10; ++$i) {
             $em->persist(new Vehicle(
                 Uuid::v7(), sprintf('Available %02d free', $i), new RegistrationNumber(sprintf('b%03dcc77', $i)),
-                new \DateTimeImmutable('2026-01-01'), new Location('База'), 0, BigDecimal::zero(),
+                new \DateTimeImmutable('2026-01-01'), $this->base(), 0, BigDecimal::zero(),
             ));
         }
         $em->flush();
@@ -228,7 +235,7 @@ final class VehicleOccupancyControllerTest extends WebTestCase
         $em = static::getContainer()->get(EntityManagerInterface::class);
         $vehicle = new Vehicle(
             Uuid::v7(), 'Другая машина', new RegistrationNumber('x121ta777'),
-            new \DateTimeImmutable('2026-01-01'), new Location('База'), 100,
+            new \DateTimeImmutable('2026-01-01'), $this->base(), 100,
             BigDecimal::of('30.00000000000000000001'), null, FuelType::Ai95, FuelType::Ai92, FuelType::Ai95,
         );
         $em->persist($vehicle);
@@ -289,7 +296,7 @@ final class VehicleOccupancyControllerTest extends WebTestCase
         self::assertSame([FuelType::Ai92, FuelType::Ai95], $vehicle->getFuelTypes());
         self::assertSame(FuelType::Ai95, $vehicle->getDefaultFuelType());
         self::assertSame('2026-01-02 10:30', $vehicle->initialAt()->setTimezone(new \DateTimeZone(date_default_timezone_get()))->format('Y-m-d H:i'));
-        self::assertSame('Россия, Москва, База, 1', $vehicle->initialLocation()->toString());
+        self::assertSame('Россия, г. Москва, База, 1', $vehicle->initialLocation()->toString());
         self::assertSame(123, $vehicle->initialOdometer());
         self::assertSame('30.00000000000000000001', (string) $vehicle->initialFuelRemaining());
         self::assertNull($vehicle->driver());
@@ -380,7 +387,7 @@ final class VehicleOccupancyControllerTest extends WebTestCase
         self::assertSame(FuelType::Ai92, $vehicle->getDefaultFuelType());
         self::assertSame(8.5, $vehicle->getConsumptionRate()?->value());
         self::assertSame('2026-01-01', $vehicle->initialAt()->format('Y-m-d'));
-        self::assertSame('База', $vehicle->initialLocation()->toString());
+        self::assertSame('Россия, г. База, Транспортная, 1', $vehicle->initialLocation()->toString());
         self::assertSame(100, $vehicle->initialOdometer());
         self::assertSame('30.1', (string) $vehicle->initialFuelRemaining());
         self::assertSame(100, $vehicle->currentOdometer());
@@ -420,7 +427,7 @@ final class VehicleOccupancyControllerTest extends WebTestCase
         $em = static::getContainer()->get(EntityManagerInterface::class);
         $second = new Vehicle(
             Uuid::v7(), 'Вторая машина', new RegistrationNumber('b123cc77'),
-            new \DateTimeImmutable('2026-01-01'), new Location('База'), 0, BigDecimal::zero(),
+            new \DateTimeImmutable('2026-01-01'), $this->base(), 0, BigDecimal::zero(),
         );
         $em->persist($second);
         $em->flush();
@@ -484,7 +491,7 @@ final class VehicleOccupancyControllerTest extends WebTestCase
     {
         $secondVehicle = new Vehicle(
             Uuid::v7(), 'Вторая машина', new RegistrationNumber('a124bc77'),
-            new \DateTimeImmutable('2026-01-01'), new Location('База'), 100, BigDecimal::of('30'),
+            new \DateTimeImmutable('2026-01-01'), $this->base(), 100, BigDecimal::of('30'),
         );
         $em = static::getContainer()->get(EntityManagerInterface::class);
         $em->persist($secondVehicle);
@@ -554,7 +561,7 @@ final class VehicleOccupancyControllerTest extends WebTestCase
         $em = static::getContainer()->get(EntityManagerInterface::class);
         $em->persist(new Vehicle(
             Uuid::v7(), 'Другая машина', new RegistrationNumber('x121ta777'),
-            new \DateTimeImmutable('2026-01-01'), new Location('База'), 0, BigDecimal::zero(),
+            new \DateTimeImmutable('2026-01-01'), $this->base(), 0, BigDecimal::zero(),
         ));
         $em->flush();
 
@@ -593,7 +600,7 @@ final class VehicleOccupancyControllerTest extends WebTestCase
         for ($i = 0; $i < 10; ++$i) {
             $em->persist(new Vehicle(
                 Uuid::v7(), 'Машина '.sprintf('%02d', $i), new RegistrationNumber(sprintf('b%03daa77', $i + 1)),
-                new \DateTimeImmutable('2026-01-01'), new Location('База'), 0, BigDecimal::zero(),
+                new \DateTimeImmutable('2026-01-01'), $this->base(), 0, BigDecimal::zero(),
             ));
         }
         $em->flush();
@@ -634,7 +641,7 @@ final class VehicleOccupancyControllerTest extends WebTestCase
         return [
             'model' => 'Новый автомобиль', 'registrationNumber' => 'B123CC77', 'vehicleType' => 'Легковой',
             'consumptionRate' => '8.5', 'fuelTypes' => ['АИ-92', 'АИ-95'], 'defaultFuelType' => 'АИ-95',
-            'initialAt' => '2026-01-02T10:30', 'initialCountry' => 'Россия', 'initialCity' => 'Москва',
+            'initialAt' => '2026-01-02T10:30', 'initialCountry' => 'Россия', 'initialCity' => 'Москва', 'initialCityType' => 'city',
             'initialStreet' => 'База', 'initialHouse' => '1', 'initialOdometer' => '123',
             'initialFuelRemaining' => '30.00000000000000000001',
         ];

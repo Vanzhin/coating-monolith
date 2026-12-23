@@ -64,7 +64,7 @@
                 </div>
                 <div class="wb-meta-v" data-role="destination">{{ destinationText ?: 'Новая поездка' }}</div>
                 {% include 'cabinet/waybill/location/_card_actions.html.twig' with {location: trip, cardAction: 'edit', cardSide: 'destination'} %}
-                {% include 'cabinet/waybill/location/_fields.html.twig' with {name: 'trips[' ~ index ~ ']', location: trip, key: 'trip-' ~ index, idField: 'locationId', inputAction: 'input->waybill-form#refreshTripLocations', settlementTypes: settlementTypes, card: true, linked: linked, linkedField: 'trips[' ~ index ~ '][linked]'} %}
+                {% include 'cabinet/waybill/location/_fields.html.twig' with {name: 'trips[' ~ index ~ ']', location: trip, key: 'trip-' ~ index, idField: 'locationId', inputAction: 'input->waybill-form#refreshTripLocations', settlementTypes: settlementTypes, card: true, linked: linked, linkedField: 'trips[' ~ index ~ '][linked]', newLocation: index == '__i__'} %}
             </div>
             {% if not locked %}<div class="wb-trip-footer"><button type="button" class="btn btn-sm btn-outline-danger w-100" data-bs-toggle="modal" data-bs-target="#deleteModal" data-bs-title="поездку" data-waybill-delete-trip data-waybill-form-js-control hidden><i class="bi bi-trash" aria-hidden="true"></i> Удалить поездку</button></div>{% endif %}
         </div>

@@ -95,7 +95,7 @@ final class VehicleFuelTypesTest extends TestCase
             'Модель',
             new RegistrationNumber('A123BC77'),
             new \DateTimeImmutable('2025-01-01 00:00:00+00:00'),
-            new Location('А'),
+            new Location('Россия', \App\Waybills\Domain\Aggregate\Route\Settlement::fromArray(['name' => 'Москва', 'type' => 'city']), 'Ленина', '1'),
             100,
             BigDecimal::of('20'),
             null,

@@ -33,6 +33,8 @@ use App\Waybills\Application\UseCase\Command\LeaveVehicle\LeaveVehicleCommand;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
 use App\Waybills\Domain\Aggregate\Route\Location;
+use App\Waybills\Domain\Aggregate\Route\Settlement;
+use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Domain\Aggregate\Vehicle\RegistrationNumber;
 use App\Waybills\Domain\Aggregate\Vehicle\Vehicle;
 use App\Waybills\Domain\Aggregate\Waybill\Waybill;
@@ -176,7 +178,7 @@ final class VehicleOccupancyUseCasesTest extends KernelTestCase
     {
         return new Vehicle(
             Uuid::v7(), 'Модель', new RegistrationNumber($number),
-            new \DateTimeImmutable('2026-01-01'), new Location('База'), 100, BigDecimal::of('30'),
+            new \DateTimeImmutable('2026-01-01'), new Location('Россия', new Settlement('База', SettlementType::City), 'Транспортная', '1'), 100, BigDecimal::of('30'),
         );
     }
 
@@ -184,7 +186,7 @@ final class VehicleOccupancyUseCasesTest extends KernelTestCase
     {
         return new DriverProfile(
             Uuid::v7(), $owner, new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'),
-            new Location('База'),
+            new Location('Россия', new Settlement('База', SettlementType::City), 'Транспортная', '1'),
         );
     }
 

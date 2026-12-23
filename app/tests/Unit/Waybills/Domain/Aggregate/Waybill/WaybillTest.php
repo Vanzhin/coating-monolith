@@ -15,6 +15,8 @@ use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
 use App\Waybills\Domain\Aggregate\Route\RouteLog;
 use App\Waybills\Domain\Aggregate\Route\RouteLogOrigin;
+use App\Waybills\Domain\Aggregate\Route\Settlement;
+use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Domain\Aggregate\Vehicle\RegistrationNumber;
 use App\Waybills\Domain\Aggregate\Vehicle\Vehicle;
 use App\Waybills\Domain\Aggregate\Waybill\Fuel\Fuel;
@@ -65,8 +67,8 @@ final class WaybillTest extends TestCase
     {
         $draft = $this->draft();
         self::assertSame(100000, $draft->odometerEnd());
-        $first = new RouteLog(Uuid::v7(), $this->vehicle(), null, new \DateTimeImmutable('2026-10-01'), new Destination(new Location('Первая точка'), 15), RouteLogOrigin::Manual);
-        $second = new RouteLog(Uuid::v7(), $this->vehicle(), $first, new \DateTimeImmutable('2026-10-02'), new Destination(new Location('Вторая точка'), 200), RouteLogOrigin::Manual);
+        $first = new RouteLog(Uuid::v7(), $this->vehicle(), null, new \DateTimeImmutable('2026-10-01'), new Destination($this->location('Первая точка'), 15), RouteLogOrigin::Manual);
+        $second = new RouteLog(Uuid::v7(), $this->vehicle(), $first, new \DateTimeImmutable('2026-10-02'), new Destination($this->location('Вторая точка'), 200), RouteLogOrigin::Manual);
 
         $draft->setTrips($first);
         self::assertSame(100015, $draft->odometerEnd());
@@ -142,8 +144,8 @@ final class WaybillTest extends TestCase
     public function test_automatic_trips_are_accepted_when_total_distance_matches_odometer(): void
     {
         $day = new \DateTimeImmutable('2026-10-01');
-        $base = new Location('База');
-        $destination = new Location('Точка А');
+        $base = $this->location('База');
+        $destination = $this->location('Точка А');
         $vehicle = $this->vehicle();
         $out = new RouteLog(Uuid::v7(), $vehicle, null, $day, new Destination($destination, 14), RouteLogOrigin::Automatic);
         $back = new RouteLog(Uuid::v7(), $vehicle, $out, $day, new Destination($base, 16), RouteLogOrigin::Automatic);
@@ -236,15 +238,15 @@ final class WaybillTest extends TestCase
         $vehicle = $this->vehicle();
         $predecessor = new RouteLog(
             Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-09-30'),
-            new Destination(new Location('Старая база'), 20), RouteLogOrigin::Manual,
+            new Destination($this->location('Старая база'), 20), RouteLogOrigin::Manual,
         );
         $first = new RouteLog(
             Uuid::v7(), $vehicle, $predecessor, new \DateTimeImmutable('2026-10-01'),
-            new Destination(new Location('Точка А'), 15), RouteLogOrigin::Manual,
+            new Destination($this->location('Точка А'), 15), RouteLogOrigin::Manual,
         );
         $last = new RouteLog(
             Uuid::v7(), $vehicle, $first, new \DateTimeImmutable('2026-10-01'),
-            new Destination(new Location('База'), 15), RouteLogOrigin::Manual,
+            new Destination($this->location('База'), 15), RouteLogOrigin::Manual,
         );
         $sheet = $this->sheet(route: new Route($vehicle, $first, $last));
 
@@ -261,11 +263,11 @@ final class WaybillTest extends TestCase
         $vehicle = $this->vehicle();
         $predecessor = new RouteLog(
             Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-09-30'),
-            new Destination(new Location('Старая база'), 20), RouteLogOrigin::Manual,
+            new Destination($this->location('Старая база'), 20), RouteLogOrigin::Manual,
         );
         $first = new RouteLog(
             Uuid::v7(), $vehicle, $predecessor, new \DateTimeImmutable('2026-10-01'),
-            new Destination(new Location('Точка А'), 15), RouteLogOrigin::Manual,
+            new Destination($this->location('Точка А'), 15), RouteLogOrigin::Manual,
         );
         $sheet = $this->sheet(route: new Route($vehicle, $first, $first), odometerEnd: 100015);
         $sheet->lock();
@@ -304,8 +306,8 @@ final class WaybillTest extends TestCase
     public function test_route_for_another_vehicle_is_rejected_without_changing_the_sheet(): void
     {
         $sheet = $this->sheet();
-        $vehicle = new Vehicle(Uuid::v7(), 'Другая модель', new RegistrationNumber('B124CC77'), new \DateTimeImmutable('2025-01-01'), new Location('База'), 0, BigDecimal::zero());
-        $trip = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-10-01'), new Destination(new Location('Другая точка'), 30), RouteLogOrigin::Manual);
+        $vehicle = new Vehicle(Uuid::v7(), 'Другая модель', new RegistrationNumber('B124CC77'), new \DateTimeImmutable('2025-01-01'), $this->location('База'), 0, BigDecimal::zero());
+        $trip = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-10-01'), new Destination($this->location('Другая точка'), 30), RouteLogOrigin::Manual);
         try {
             $sheet->revise($sheet->period(), 100030, $sheet->fuel(), new Route($vehicle, $trip, $trip));
             self::fail('Маршрут другого автомобиля нельзя подставить в лист.');
@@ -336,8 +338,8 @@ final class WaybillTest extends TestCase
 
     private function route(string $day): Route
     {
-        $base = new Location('База');
-        $destination = new Location('Точка А');
+        $base = $this->location('База');
+        $destination = $this->location('Точка А');
 
         $vehicle = $this->vehicle();
         $first = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable($day), new Destination($destination, 15), RouteLogOrigin::Manual);
@@ -349,7 +351,7 @@ final class WaybillTest extends TestCase
     private function vehicle(): Vehicle
     {
         if (null === $this->vehicle) {
-            $base = new Location('База');
+            $base = $this->location('База');
             $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), $base, 100000, BigDecimal::of(10), new PositiveNumber(10));
             $vehicle->enter(new DriverProfile(Uuid::v7(), 'owner', new DriverDetails(FullName::of('Иванов', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), $base));
             $this->vehicle = $vehicle;
@@ -361,5 +363,10 @@ final class WaybillTest extends TestCase
     private function refueling(string $day): Refueling
     {
         return new Refueling(new \DateTimeImmutable($day), new PositiveNumber(1));
+    }
+
+    private function location(string $name): Location
+    {
+        return new Location('Россия', new Settlement($name, SettlementType::City), 'Ленина', '1');
     }
 }

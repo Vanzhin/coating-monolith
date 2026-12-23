@@ -17,6 +17,8 @@ use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
 use App\Waybills\Domain\Aggregate\Route\RouteLog;
 use App\Waybills\Domain\Aggregate\Route\RouteLogOrigin;
+use App\Waybills\Domain\Aggregate\Route\Settlement;
+use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelOperation;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelOperationType;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelType;
@@ -39,7 +41,7 @@ final class WaybillRenderDataProjectorTest extends TestCase
         $vehicle = $this->vehicle();
         $vehicle->changeType(VehicleType::Passenger);
         $period = WaybillPeriod::fromDates(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31 23:59'));
-        $trip = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-10 12:00'), new Destination(new Location('Россия', 'Москва'), 5, 'Склад'), RouteLogOrigin::Manual);
+        $trip = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-10 12:00'), new Destination($this->location('Москва'), 5, 'Склад'), RouteLogOrigin::Manual);
         $sheet = Waybill::create(Uuid::v7(), 1, $vehicle, $period, 105, new Fuel('30.00000000000000000001', 20, new Refuelings(), 'АИ-95'), new Route($vehicle, $trip, $trip));
         $refueling = new FuelOperation(Uuid::v7(), $vehicle, new \DateTimeImmutable('2026-01-10 12:00'), FuelType::Ai95, BigDecimal::of('12.5'), FuelOperationType::Refueling);
         $sheet->reviseDraftWithRefuelingOperations($period, 105, $sheet->fuel(), $sheet->route(), new RefuelingOperations($refueling));
@@ -64,7 +66,7 @@ final class WaybillRenderDataProjectorTest extends TestCase
         self::assertInstanceOf(RepeatValue::class, $routes);
         self::assertSame([[
             'date' => '10.01.2026', 'odometer_start' => '100', 'odometer_end' => '105',
-            'from' => 'Россия, База', 'to' => 'Россия, Москва, Склад', 'distance' => '5',
+            'from' => 'Россия, г. База, Транспортная, 1', 'to' => 'Россия, г. Москва, Транспортная, 1, Склад', 'distance' => '5',
         ]], $routes->rows);
     }
 
@@ -80,7 +82,7 @@ final class WaybillRenderDataProjectorTest extends TestCase
             new FuelOperation(Uuid::v7(), $vehicle, new \DateTimeImmutable('2026-01-13 12:00'), FuelType::Ai95, BigDecimal::of('4'), FuelOperationType::Refueling),
         );
         $sheet->reviseDraftWithRefuelingOperations($sheet->period(), null, new Fuel((string) $sheet->fuelStart(), 30, new Refuelings(), 'АИ-95'), null, $refuelings);
-        $trip = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-14 12:00'), new Destination(new Location('Россия', 'Москва'), 5), RouteLogOrigin::Manual);
+        $trip = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-14 12:00'), new Destination($this->location('Москва'), 5), RouteLogOrigin::Manual);
         $sheet->setTrips($trip);
         $sheet->lock();
 
@@ -94,23 +96,23 @@ final class WaybillRenderDataProjectorTest extends TestCase
     {
         $vehicle = $this->vehicle();
         $period = WaybillPeriod::fromDates(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31'));
-        $first = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination(new Location('Россия', 'Клиент'), 5), RouteLogOrigin::Manual);
-        $second = new RouteLog(Uuid::v7(), $vehicle, $first, new \DateTimeImmutable('2026-01-11'), new Destination(new Location('Россия', 'Склад'), 5), RouteLogOrigin::Manual);
+        $first = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination($this->location('Клиент'), 5), RouteLogOrigin::Manual);
+        $second = new RouteLog(Uuid::v7(), $vehicle, $first, new \DateTimeImmutable('2026-01-11'), new Destination($this->location('Склад'), 5), RouteLogOrigin::Manual);
         $sheet = Waybill::create(Uuid::v7(), 1, $vehicle, $period, 110, new Fuel('30.00000000000000000001', 20, new Refuelings(), 'АИ-95'), new Route($vehicle, $first, $second));
         $projector = new WaybillRenderDataProjector();
-        $actualDeparture = new Location('Россия', 'Новая база');
+        $actualDeparture = $this->location('Новая база');
 
         $routes = $projector->project($sheet, $actualDeparture)->get('routes');
         self::assertInstanceOf(RepeatValue::class, $routes);
-        self::assertSame('Россия, Новая база', $routes->rows[0]['from']);
-        self::assertSame('Россия, Клиент', $routes->rows[1]['from']);
+        self::assertSame('Россия, г. Новая база, Транспортная, 1', $routes->rows[0]['from']);
+        self::assertSame('Россия, г. Клиент, Транспортная, 1', $routes->rows[1]['from']);
 
-        $sheet->freezeDeparture(new Location('Россия', 'Зафиксированная база'));
+        $sheet->freezeDeparture($this->location('Зафиксированная база'));
         $sheet->lock();
         $routes = $projector->project($sheet, $actualDeparture)->get('routes');
         self::assertInstanceOf(RepeatValue::class, $routes);
-        self::assertSame('Россия, Зафиксированная база', $routes->rows[0]['from']);
-        self::assertSame('Россия, Клиент', $routes->rows[1]['from']);
+        self::assertSame('Россия, г. Зафиксированная база, Транспортная, 1', $routes->rows[0]['from']);
+        self::assertSame('Россия, г. Клиент, Транспортная, 1', $routes->rows[1]['from']);
     }
 
     public function test_early_draft_does_not_turn_unknown_fuel_into_zero(): void
@@ -140,11 +142,16 @@ final class WaybillRenderDataProjectorTest extends TestCase
 
     private function vehicle(): Vehicle
     {
-        $base = new Location('Россия', 'База');
+        $base = $this->location('База');
         $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), $base, 100, BigDecimal::of('30.00000000000000000001'), new PositiveNumber(10));
         $driver = new DriverProfile(Uuid::v7(), 'owner', new DriverDetails(FullName::of('Иванов', 'Иван', 'Иванович'), '1234567890', new \DateTimeImmutable('2020-01-02'), '11223344595'), $base);
         $vehicle->enter($driver);
 
         return $vehicle;
+    }
+
+    private function location(string $city): Location
+    {
+        return new Location('Россия', new Settlement($city, SettlementType::City), 'Транспортная', '1');
     }
 }

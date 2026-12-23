@@ -15,6 +15,8 @@ use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
 use App\Waybills\Domain\Aggregate\Route\RouteLog;
 use App\Waybills\Domain\Aggregate\Route\RouteLogOrigin;
+use App\Waybills\Domain\Aggregate\Route\Settlement;
+use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelOperation;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelOperationType;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelType;
@@ -249,7 +251,7 @@ final class WaybillRefuelingOperationsTest extends TestCase
     /** @return array{Waybill, Vehicle} */
     private function draft(): array
     {
-        $base = new Location('База');
+        $base = $this->location('База');
         $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), $base, 100, BigDecimal::of('30'), null, FuelType::Ai95, FuelType::Ai95, FuelType::Ai92);
         $vehicle->enter(new DriverProfile(Uuid::v7(), 'owner', new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), $base));
 
@@ -258,7 +260,7 @@ final class WaybillRefuelingOperationsTest extends TestCase
 
     private function route(Vehicle $vehicle): Route
     {
-        $trip = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination(new Location('Клиент'), 1), RouteLogOrigin::Manual);
+        $trip = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination($this->location('Клиент'), 1), RouteLogOrigin::Manual);
 
         return new Route($vehicle, $trip, $trip);
     }
@@ -266,5 +268,10 @@ final class WaybillRefuelingOperationsTest extends TestCase
     private function refueling(Vehicle $vehicle, string $date, string $amount, FuelType $type = FuelType::Ai95): FuelOperation
     {
         return new FuelOperation(Uuid::v7(), $vehicle, new \DateTimeImmutable($date), $type, BigDecimal::of($amount), FuelOperationType::Refueling);
+    }
+
+    private function location(string $name): Location
+    {
+        return new Location('Россия', new Settlement($name, SettlementType::City), 'Ленина', '1');
     }
 }

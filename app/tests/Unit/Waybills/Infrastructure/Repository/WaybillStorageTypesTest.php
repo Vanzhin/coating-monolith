@@ -12,6 +12,8 @@ use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\RouteLog;
 use App\Waybills\Domain\Aggregate\Route\RouteLogOrigin;
+use App\Waybills\Domain\Aggregate\Route\Settlement;
+use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Domain\Aggregate\Vehicle\RegistrationNumber;
 use App\Waybills\Domain\Aggregate\Vehicle\Vehicle;
 use App\Waybills\Domain\Aggregate\Waybill\Fuel\Fuel;
@@ -31,7 +33,7 @@ final class WaybillStorageTypesTest extends TestCase
         $platform = new PostgreSQLPlatform();
         $fuel = new Fuel(10, 7, new Refuelings(new PositiveNumber(5.5)), 'АИ-95');
         $driver = new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01', new \DateTimeZone('Europe/Berlin')), '11223344595');
-        $base = new Location('Россия', 'Москва', 'Лесная', '1');
+        $base = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Лесная', '1');
         $fuelType = new WaybillFuelType();
         $driverType = new DriverDetailsType();
         $locationType = new LocationType();
@@ -44,7 +46,7 @@ final class WaybillStorageTypesTest extends TestCase
         self::assertSame(5.5, $loadedFuel->refuelings()->total());
         self::assertSame([], $loadedFuel->refuelings()->entries());
         self::assertSame('Europe/Berlin', $loadedDriver?->licenseIssuedAt->getTimezone()->getName());
-        self::assertSame('Россия, Москва, Лесная, 1', $loadedBase?->toString());
+        self::assertSame('Россия, г. Москва, Лесная, 1', $loadedBase?->toString());
         self::assertSame('Москва', $loadedBase->city?->name);
     }
 
@@ -64,14 +66,19 @@ final class WaybillStorageTypesTest extends TestCase
     {
         $firstVehicle = $this->vehicle('A123BC77');
         $secondVehicle = $this->vehicle('B124CC77');
-        $first = new RouteLog(Uuid::v7(), $firstVehicle, null, new \DateTimeImmutable('2026-01-01'), new Destination(new Location('Первая точка'), 1), RouteLogOrigin::Manual);
+        $first = new RouteLog(Uuid::v7(), $firstVehicle, null, new \DateTimeImmutable('2026-01-01'), new Destination($this->location('Первая точка'), 1), RouteLogOrigin::Manual);
 
         $this->expectException(AppException::class);
-        new RouteLog(Uuid::v7(), $secondVehicle, $first, new \DateTimeImmutable('2026-01-02'), new Destination(new Location('Вторая точка'), 1), RouteLogOrigin::Manual);
+        new RouteLog(Uuid::v7(), $secondVehicle, $first, new \DateTimeImmutable('2026-01-02'), new Destination($this->location('Вторая точка'), 1), RouteLogOrigin::Manual);
     }
 
     private function vehicle(string $registration): Vehicle
     {
-        return new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber($registration), new \DateTimeImmutable('2025-01-01'), new Location('База'), 0, BigDecimal::zero());
+        return new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber($registration), new \DateTimeImmutable('2025-01-01'), $this->location('База'), 0, BigDecimal::zero());
+    }
+
+    private function location(string $city): Location
+    {
+        return new Location('Россия', new Settlement($city, SettlementType::City), 'Транспортная', '1');
     }
 }

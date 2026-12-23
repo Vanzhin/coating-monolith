@@ -18,33 +18,7 @@
                     </div>
                     <div class="wb-hint mb-3">Точка сохраняется сразу и не зависит от сохранения листа. Расстояние до базы не меняется.</div>
                     <div class="row g-3">
-                        <div class="col-md-6"><div class="wb-field"><div class="wb-field-body">
-                            <label class="wb-field-label" for="location-edit-country">Страна</label>
-                            <input id="location-edit-country" name="location[country]" class="wb-field-control" data-location-edit-target="country" value="Россия">
-                        </div></div></div>
-                        <div class="col-md-6"><div class="wb-field"><div class="wb-field-body">
-                            <label class="wb-field-label" for="location-edit-city-type">Тип населённого пункта</label>
-                            <select id="location-edit-city-type" name="location[cityType]" class="wb-field-control" data-location-edit-target="cityType">
-                                <option value="">Не указан</option>
-                                {% for type in settlementTypes %}<option value="{{ type.value }}">{{ type.label() }} ({{ type.abbreviation() }})</option>{% endfor %}
-                            </select>
-                        </div></div></div>
-                        <div class="col-md-6"><div class="wb-field"><div class="wb-field-body">
-                            <label class="wb-field-label" for="location-edit-city">Населённый пункт</label>
-                            <input id="location-edit-city" name="location[city]" class="wb-field-control" data-location-edit-target="city">
-                        </div></div></div>
-                        <div class="col-md-6"><div class="wb-field"><div class="wb-field-body">
-                            <label class="wb-field-label" for="location-edit-street">Улица</label>
-                            <input id="location-edit-street" name="location[street]" class="wb-field-control" data-location-edit-target="street">
-                        </div></div></div>
-                        <div class="col-md-6"><div class="wb-field"><div class="wb-field-body">
-                            <label class="wb-field-label" for="location-edit-house">Дом</label>
-                            <input id="location-edit-house" name="location[house]" class="wb-field-control" data-location-edit-target="house">
-                        </div></div></div>
-                        <div class="col-md-6"><div class="wb-field"><div class="wb-field-body">
-                            <label class="wb-field-label" for="location-edit-enterprise">Предприятие</label>
-                            <input id="location-edit-enterprise" name="location[enterprise]" class="wb-field-control" data-location-edit-target="enterprise">
-                        </div></div></div>
+                        {% include 'cabinet/waybill/location/_address_fields.html.twig' with {values: {country: 'Россия'}, idPrefix: 'location-edit', namePrefix: 'location', targetController: 'location-edit', styled: true, settlementTypes: settlementTypes} only %}
                         <input type="hidden" name="location[latitude]" data-location-edit-target="latitude">
                         <input type="hidden" name="location[longitude]" data-location-edit-target="longitude">
                     </div>

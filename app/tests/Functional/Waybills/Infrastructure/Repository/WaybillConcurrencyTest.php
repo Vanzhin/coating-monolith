@@ -60,6 +60,8 @@ use App\Waybills\Domain\Aggregate\Route\Route;
 use App\Waybills\Domain\Aggregate\Route\RouteLog;
 use App\Waybills\Domain\Aggregate\Route\RouteLogOrigin;
 use App\Waybills\Domain\Aggregate\Route\RouteSettings;
+use App\Waybills\Domain\Aggregate\Route\Settlement;
+use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelOperation;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelOperationType;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelType;
@@ -128,8 +130,9 @@ final class WaybillConcurrencyTest extends KernelTestCase
         $config = static::getContainer()->get(EntityManagerInterface::class)->getConfiguration();
         $this->firstManager = new EntityManager($this->first, $config);
         $this->secondManager = new EntityManager($this->second, $config);
-        $this->vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), new Location('База'), 100, BigDecimal::of(30));
-        $driver = new DriverProfile(Uuid::v7(), 'owner', new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), new Location('База'));
+        $base = new Location('Россия', new Settlement('База', SettlementType::City), 'Транспортная', '1');
+        $this->vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), $base, 100, BigDecimal::of(30));
+        $driver = new DriverProfile(Uuid::v7(), 'owner', new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), $base);
         $this->vehicle->enter($driver);
         $this->firstManager->persist($driver);
         $this->firstManager->persist($this->vehicle);
@@ -285,7 +288,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
         $secondRepo = new WaybillRepository($this->secondManager, $this->second);
         $stale = $secondRepo->findOneById($draft->getId());
         self::assertInstanceOf(Waybill::class, $stale);
-        $trip = new RouteLog(Uuid::v7(), $stale->vehicle(), null, new \DateTimeImmutable('2026-01-10'), new Destination(new Location('Назначение'), 1), RouteLogOrigin::Manual);
+        $trip = new RouteLog(Uuid::v7(), $stale->vehicle(), null, new \DateTimeImmutable('2026-01-10'), new Destination(self::address('Назначение'), 1), RouteLogOrigin::Manual);
         $stale->setTrips($trip);
 
         $this->first->beginTransaction();
@@ -360,7 +363,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
     #[DataProvider('waitingActors')]
     public function test_waiting_stale_edit_is_rejected_for_driver_and_administrator(bool $admin): void
     {
-        $adminProfile = new DriverProfile(Uuid::v7(), 'admin', new DriverDetails(FullName::of('Администратор', 'Другой'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), new Location('База'));
+        $adminProfile = new DriverProfile(Uuid::v7(), 'admin', new DriverDetails(FullName::of('Администратор', 'Другой'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), self::address('База'));
         $this->firstManager->persist($adminProfile);
         $this->firstManager->flush();
         $repository = new WaybillRepository($this->firstManager, $this->first);
@@ -424,7 +427,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
     {
         $repository = new WaybillRepository($this->firstManager, $this->first);
         $draft = $this->draft($this->vehicle, 41);
-        $trip = new RouteLog(Uuid::v7(), $this->vehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination(new Location('Назначение'), 5), RouteLogOrigin::Manual);
+        $trip = new RouteLog(Uuid::v7(), $this->vehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination(self::address('Назначение'), 5), RouteLogOrigin::Manual);
         $draft->revise($draft->period(), 105, new Fuel(30, 25, new Refuelings(), 'АИ-95'), new Route($this->vehicle, $trip, $trip));
         $repository->add($draft);
         $draft->changeNumber(7);
@@ -622,7 +625,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
 
     public function test_number_locks_are_independent_for_different_drivers(): void
     {
-        $driver = new DriverProfile(Uuid::v7(), 'other', new DriverDetails(FullName::of('Другой', 'водитель'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), new Location('База'));
+        $driver = new DriverProfile(Uuid::v7(), 'other', new DriverDetails(FullName::of('Другой', 'водитель'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), self::address('База'));
         $this->firstManager->persist($driver);
         $this->firstManager->flush();
         $firstRepo = new WaybillRepository($this->firstManager, $this->first);
@@ -639,8 +642,8 @@ final class WaybillConcurrencyTest extends KernelTestCase
 
     public function test_another_driver_can_create_while_the_first_counter_is_locked(): void
     {
-        $otherDriver = new DriverProfile(Uuid::v7(), 'other', new DriverDetails(FullName::of('Другой', 'водитель'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), new Location('База'));
-        $otherVehicle = new Vehicle(Uuid::v7(), 'Другой', new RegistrationNumber('B124CC77'), new \DateTimeImmutable('2025-01-01'), new Location('База'), 100, BigDecimal::of(30));
+        $otherDriver = new DriverProfile(Uuid::v7(), 'other', new DriverDetails(FullName::of('Другой', 'водитель'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), self::address('База'));
+        $otherVehicle = new Vehicle(Uuid::v7(), 'Другой', new RegistrationNumber('B124CC77'), new \DateTimeImmutable('2025-01-01'), self::address('База'), 100, BigDecimal::of(30));
         $otherVehicle->enter($otherDriver);
         $this->firstManager->persist($otherDriver);
         $this->firstManager->persist($otherVehicle);
@@ -676,10 +679,10 @@ final class WaybillConcurrencyTest extends KernelTestCase
         $secondRepo = new WaybillRepository($this->secondManager, $this->second);
         $stale = $secondRepo->findOneById($draft->getId());
         self::assertInstanceOf(Waybill::class, $stale);
-        $firstTrip = new RouteLog(Uuid::v7(), $this->vehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination(new Location('Первая точка'), 1), RouteLogOrigin::Manual);
+        $firstTrip = new RouteLog(Uuid::v7(), $this->vehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination(self::address('Первая точка'), 1), RouteLogOrigin::Manual);
         $draft->setTrips($firstTrip);
         $firstRepo->add($draft);
-        $staleTrip = new RouteLog(Uuid::v7(), $stale->vehicle(), null, new \DateTimeImmutable('2026-01-10'), new Destination(new Location('Другая точка'), 1), RouteLogOrigin::Manual);
+        $staleTrip = new RouteLog(Uuid::v7(), $stale->vehicle(), null, new \DateTimeImmutable('2026-01-10'), new Destination(self::address('Другая точка'), 1), RouteLogOrigin::Manual);
         $stale->setTrips($staleTrip);
 
         try {
@@ -699,8 +702,8 @@ final class WaybillConcurrencyTest extends KernelTestCase
         $id = Uuid::v7();
         self::assertFalse($repository->hasExistingTripIds(new StringCollection((string) $id)));
 
-        $otherVehicle = new Vehicle(Uuid::v7(), 'Другой', new RegistrationNumber('B124CC77'), new \DateTimeImmutable('2025-01-01'), new Location('Другая база'), 0, BigDecimal::zero());
-        $occupied = new RouteLog($id, $otherVehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination(new Location('Чужая точка'), 7, 'Чужое предприятие'), RouteLogOrigin::Manual);
+        $otherVehicle = new Vehicle(Uuid::v7(), 'Другой', new RegistrationNumber('B124CC77'), new \DateTimeImmutable('2025-01-01'), self::address('Другая база'), 0, BigDecimal::zero());
+        $occupied = new RouteLog($id, $otherVehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination(self::address('Чужая точка'), 7, 'Чужое предприятие'), RouteLogOrigin::Manual);
         $this->first->beginTransaction();
         $this->firstManager->persist($otherVehicle);
         $this->firstManager->persist($occupied);
@@ -712,7 +715,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
         $vehicle = $this->secondManager->find(Vehicle::class, $this->vehicle->getId());
         self::assertInstanceOf(Vehicle::class, $vehicle);
         $draft = $this->draft($vehicle, 1);
-        $trip = new RouteLog($id, $vehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination(new Location('Своя точка'), 5), RouteLogOrigin::Manual);
+        $trip = new RouteLog($id, $vehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination(self::address('Своя точка'), 5), RouteLogOrigin::Manual);
         $draft->setTrips($trip);
 
         try {
@@ -737,7 +740,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
         $this->first->executeStatement(<<<'SQL'
             CREATE FUNCTION reject_automatic_creation() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN
-                IF NOT EXISTS (SELECT 1 FROM waybills_location WHERE country = 'Новая точка') THEN
+                IF NOT EXISTS (SELECT 1 FROM waybills_location WHERE city = 'Новая точка') THEN
                     RAISE EXCEPTION 'TEST_LOCATION_NOT_WRITTEN';
                 END IF;
                 IF NOT EXISTS (SELECT 1 FROM waybills_waybill WHERE number = 1) THEN
@@ -756,7 +759,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
         [, $repository, $create] = $this->handlers();
         $period = WaybillPeriod::fromDates(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31'));
         $command = new CreateWaybillCommand($vehicle->getId(), $period, 105, new Fuel(30, 25, new Refuelings(), 'АИ-95'), true, 100, '30', null, [], null,
-            new TripInput(null, new \DateTimeImmutable('2026-01-10'), new Destination(new Location('Новая точка'), 5)),
+            new TripInput(null, new \DateTimeImmutable('2026-01-10'), new Destination(self::address('Новая точка'), 5)),
         );
 
         try {
@@ -811,14 +814,14 @@ final class WaybillConcurrencyTest extends KernelTestCase
 
     public function test_driver_change_rechecks_authorization_after_the_vehicle_lock(): void
     {
-        $newDriver = new DriverProfile(Uuid::v7(), 'other', new DriverDetails(FullName::of('Новый', 'водитель'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), new Location('База'));
+        $newDriver = new DriverProfile(Uuid::v7(), 'other', new DriverDetails(FullName::of('Новый', 'водитель'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), self::address('База'));
         $this->firstManager->persist($newDriver);
         $this->firstManager->flush();
         $draft = $this->draft($this->vehicle, 1);
         (new WaybillRepository($this->firstManager, $this->first))->add($draft);
         [$handler] = $this->handlers();
         $period = WaybillPeriod::fromDates(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31'));
-        $command = new UpdateWaybillCommand($draft->getId(), 1, $period, null, null, true, [], null, null, new TripInput(null, new \DateTimeImmutable('2026-01-10'), new Destination(new Location('Назначение'), 1)));
+        $command = new UpdateWaybillCommand($draft->getId(), 1, $period, null, null, true, [], null, null, new TripInput(null, new \DateTimeImmutable('2026-01-10'), new Destination(self::address('Назначение'), 1)));
 
         $this->first->beginTransaction();
         $this->first->executeStatement('UPDATE waybills_vehicle SET driver_id = ? WHERE id = ?', [$newDriver->getId(), $this->vehicle->getId()]);
@@ -871,7 +874,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
             $events->addEventListener(Events::postFlush, $observer);
             try {
                 $handler(new UpdateWaybillCommand($draft->getId(), 1, $period, 104, $fuel, true, [], null, 7,
-                    new TripInput(null, $date, new Destination(new Location('Новая точка'), 5)),
+                    new TripInput(null, $date, new Destination(self::address('Новая точка'), 5)),
                 ));
                 self::fail('Некорректный пробег должен отклонить прямой вызов.');
             } catch (AppException $exception) {
@@ -896,7 +899,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
         }
 
         $handler(new UpdateWaybillCommand($draft->getId(), 1, $period, 105, $fuel, true, [], null, 7,
-            new TripInput(null, $date, new Destination(new Location('Новая точка'), 5)),
+            new TripInput(null, $date, new Destination(self::address('Новая точка'), 5)),
         ));
         self::assertSame(7, (int) $this->first->fetchOne('SELECT number FROM waybills_waybill WHERE id = ?', [$draft->getId()]));
         self::assertSame(2, (int) $this->first->fetchOne('SELECT version FROM waybills_waybill WHERE id = ?', [$draft->getId()]));
@@ -907,7 +910,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
     public function test_second_approval_cannot_update_vehicle_and_journal_twice(): void
     {
         $firstRepo = new WaybillRepository($this->firstManager, $this->first);
-        $trip = new RouteLog(Uuid::v7(), $this->vehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination(new Location('Назначение'), 5), RouteLogOrigin::Manual);
+        $trip = new RouteLog(Uuid::v7(), $this->vehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination(self::address('Назначение'), 5), RouteLogOrigin::Manual);
         $draft = $this->draft($this->vehicle, 1);
         $draft->revise($draft->period(), 105, new Fuel(30, 25, new Refuelings(), 'АИ-95'), new Route($this->vehicle, $trip, $trip));
         $firstRepo->add($draft);
@@ -956,7 +959,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
     public function test_location_for_update_refreshes_cached_data_and_blocks_concurrent_changes(): void
     {
         $id = Uuid::v7();
-        $location = new CatalogLocation($id, 'owner', new Location('Россия', 'Склад', enterprise: 'Старое название'), new \DateTimeImmutable());
+        $location = new CatalogLocation($id, 'owner', self::address('Склад', enterprise: 'Старое название'), new \DateTimeImmutable());
         $this->firstManager->persist($location);
         $this->firstManager->flush();
 
@@ -984,12 +987,12 @@ final class WaybillConcurrencyTest extends KernelTestCase
     public function test_location_for_update_does_not_discard_pending_changes(): void
     {
         $id = Uuid::v7();
-        $location = new CatalogLocation($id, 'owner', new Location('Россия', 'Склад', enterprise: 'Исходное название'), new \DateTimeImmutable());
+        $location = new CatalogLocation($id, 'owner', self::address('Склад', enterprise: 'Исходное название'), new \DateTimeImmutable());
         $this->firstManager->persist($location);
         $this->firstManager->flush();
         $cached = $this->secondManager->find(CatalogLocation::class, $id);
         self::assertInstanceOf(CatalogLocation::class, $cached);
-        $cached->change(new Location('Россия', 'Склад', enterprise: 'Несохранённое название'), new \DateTimeImmutable());
+        $cached->change(self::address('Склад', enterprise: 'Несохранённое название'), new \DateTimeImmutable());
         $this->second->beginTransaction();
         $locations = new LocationRepository(self::registryFor($this->secondManager, $this->second));
 
@@ -1008,7 +1011,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
         [, $repository, $create, $approve] = self::handlersFor($this->firstManager, $this->first, 'owner');
         $period = WaybillPeriod::fromDates(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31'));
         $id = $create(new CreateWaybillCommand($this->vehicle->getId(), $period, 105, new Fuel(30, 25, new Refuelings(), 'АИ-95'), true, 100, '30', null, [], null,
-            new TripInput(null, new \DateTimeImmutable('2026-01-10'), new Destination(new Location('Россия', 'Клиент', enterprise: 'Исходное название'), 5)),
+            new TripInput(null, new \DateTimeImmutable('2026-01-10'), new Destination(self::address('Клиент', enterprise: 'Исходное название'), 5)),
         ));
         $draft = $repository->findOneById($id);
         self::assertInstanceOf(Waybill::class, $draft);
@@ -1049,7 +1052,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
     public function test_signed_location_edit_holds_a_lock_and_rejects_an_old_snapshot(): void
     {
         $id = Uuid::v7();
-        $location = new CatalogLocation($id, 'owner', new Location('Россия', 'Клиент', enterprise: 'Изначальное'), new \DateTimeImmutable());
+        $location = new CatalogLocation($id, 'owner', self::address('Клиент', enterprise: 'Изначальное'), new \DateTimeImmutable());
         $this->firstManager->persist($location);
         $this->firstManager->flush();
         $proof = (new HmacLocationSnapshotSigner('test'))->sign(LocationSnapshotSigner::SELECTION_CONTEXT.'owner', $location->snapshot());
@@ -1073,7 +1076,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
         $events = $this->firstManager->getEventManager();
         $events->addEventListener(Events::onFlush, $listener);
         try {
-            $result = $this->first->transactional(fn () => $update(new UpdateLocationCommand($id, new Location('Россия', 'Клиент', enterprise: 'Моё изменение'), $proof)));
+            $result = $this->first->transactional(fn () => $update(new UpdateLocationCommand($id, self::address('Клиент', enterprise: 'Моё изменение'), $proof)));
         } finally {
             $events->removeEventListener(Events::onFlush, $listener);
         }
@@ -1082,7 +1085,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
         self::assertSame(1, $this->second->executeStatement('UPDATE waybills_location SET enterprise = ? WHERE id = ?', ['Параллельное', (string) $id]));
 
         try {
-            $this->first->transactional(fn () => $update(new UpdateLocationCommand($id, new Location('Россия', 'Клиент', enterprise: 'Устаревшее'), $proof)));
+            $this->first->transactional(fn () => $update(new UpdateLocationCommand($id, self::address('Клиент', enterprise: 'Устаревшее'), $proof)));
             self::fail('Старое подтверждение не должно перезаписать параллельное изменение.');
         } catch (AppException $exception) {
             self::assertStringContainsString('Точка изменилась', $exception->getMessage());
@@ -1096,7 +1099,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
         [$updateDestination] = self::profileHandlersFor($this->firstManager, $this->first, 'profile-owner');
         $updateDestination(new UpdateDriverDestinationCommand(
             0,
-            new Destination(new Location('Россия', 'Клиент', 'Первая улица', '1', id: $destinationId), 10),
+            new Destination(self::address('Клиент', 'Первая улица', '1', id: $destinationId), 10),
             $signature,
             $proof,
         ));
@@ -1107,7 +1110,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
         try {
             $staleUpdate(new UpdateDriverDestinationCommand(
                 0,
-                new Destination(new Location('Россия', 'Клиент', 'Устаревшая улица', '2', id: $destinationId), 10),
+                new Destination(self::address('Клиент', 'Устаревшая улица', '2', id: $destinationId), 10),
                 $signature,
                 $proof,
             ));
@@ -1134,8 +1137,8 @@ final class WaybillConcurrencyTest extends KernelTestCase
             Uuid::fromString($profileId),
             $details,
             new RouteSettings(
-                new Location('Россия', 'База', '', '1', id: $baseId),
-                new Destination(new Location('Россия', 'Клиент', 'Обновлённая улица', '1', id: $destinationId), 10),
+                self::address('База', id: $baseId),
+                new Destination(self::address('Клиент', 'Обновлённая улица', '1', id: $destinationId), 10),
             ),
             $signature,
             [$proof],
@@ -1148,8 +1151,8 @@ final class WaybillConcurrencyTest extends KernelTestCase
                 Uuid::fromString($profileId),
                 new DriverDetails(FullName::of('Устаревший', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'),
                 new RouteSettings(
-                    new Location('Россия', 'База', '', '1', id: $baseId),
-                    new Destination(new Location('Россия', 'Клиент', 'Устаревшая улица', '2', id: $destinationId), 10),
+                    self::address('База', id: $baseId),
+                    new Destination(self::address('Клиент', 'Устаревшая улица', '2', id: $destinationId), 10),
                 ),
                 $signature,
                 [$proof],
@@ -1175,8 +1178,8 @@ final class WaybillConcurrencyTest extends KernelTestCase
                 Uuid::fromString($profileId),
                 $details,
                 new RouteSettings(
-                    new Location('Россия', 'База', 'Новая база', '1', id: $baseId),
-                    new Destination(new Location('Россия', 'Клиент', 'Новая улица', '1', id: $destinationId), 10),
+                    self::address('База', 'Новая база', '1', id: $baseId),
+                    new Destination(self::address('Клиент', 'Новая улица', '1', id: $destinationId), 10),
                 ),
                 $signature,
                 [$baseProof],
@@ -1186,7 +1189,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
             self::assertStringContainsString('Точка изменилась', $exception->getMessage());
         }
 
-        self::assertSame('', $this->first->fetchOne('SELECT street FROM waybills_location WHERE id = ?', [(string) $baseId]));
+        self::assertSame('Транспортная', $this->first->fetchOne('SELECT street FROM waybills_location WHERE id = ?', [(string) $baseId]));
         self::assertSame('Старая улица', $this->first->fetchOne('SELECT street FROM waybills_location WHERE id = ?', [(string) $destinationId]));
         self::assertSame('Водитель', $this->first->fetchOne("SELECT driver_details->'fullName'->>'lastName' FROM waybills_driver_profile WHERE id = ?", [$profileId]));
         self::assertSame('Старая улица', $this->first->fetchOne("SELECT route_settings->'destinations'->0->'location'->>'street' FROM waybills_driver_profile WHERE id = ?", [$profileId]));
@@ -1236,15 +1239,18 @@ final class WaybillConcurrencyTest extends KernelTestCase
         ];
     }
 
-    /**
-     * @return array{string, Uuid, Uuid, string, string, RouteSettings}
-     */
+    private static function address(string $city, string $street = 'Транспортная', string $house = '1', ?string $enterprise = null, ?Uuid $id = null): Location
+    {
+        return new Location('Россия', new Settlement($city, SettlementType::City), $street, $house, $enterprise, id: $id);
+    }
+
+    /** @return array{string, Uuid, Uuid, string, string, RouteSettings} */
     private function seedProfileWithCatalogLocations(): array
     {
         $baseId = Uuid::v7();
         $destinationId = Uuid::v7();
-        $base = new CatalogLocation($baseId, 'profile-owner', new Location('Россия', 'База', '', '1'), new \DateTimeImmutable());
-        $destination = new CatalogLocation($destinationId, 'profile-owner', new Location('Россия', 'Клиент', 'Старая улица', '1'), new \DateTimeImmutable());
+        $base = new CatalogLocation($baseId, 'profile-owner', self::address('База'), new \DateTimeImmutable());
+        $destination = new CatalogLocation($destinationId, 'profile-owner', self::address('Клиент', 'Старая улица'), new \DateTimeImmutable());
         $profile = new DriverProfile(
             Uuid::v7(),
             'profile-owner',

@@ -13,6 +13,8 @@ use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
 use App\Waybills\Domain\Aggregate\Route\RouteLog;
 use App\Waybills\Domain\Aggregate\Route\RouteLogOrigin;
+use App\Waybills\Domain\Aggregate\Route\Settlement;
+use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelType;
 use App\Waybills\Domain\Aggregate\Vehicle\RegistrationNumber;
 use App\Waybills\Domain\Aggregate\Vehicle\Vehicle;
@@ -30,9 +32,11 @@ final class WaybillSealedVehicleTest extends TestCase
     public function test_snapshot_does_not_change_with_vehicle(): void
     {
         $id = Uuid::v7();
-        $vehicle = new Vehicle($id, 'Старая модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2026-01-01'), new Location('База'), 0, BigDecimal::zero(), new PositiveNumber(8.5), FuelType::Ai95, FuelType::Ai95);
-        $vehicle->enter(new DriverProfile(Uuid::v7(), 'owner', new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), new Location('База')));
-        $trip = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination(new Location('Назначение'), 1), RouteLogOrigin::Manual);
+        $base = new Location('Россия', new Settlement('База', SettlementType::City), 'Ленина', '1');
+        $destination = new Location('Россия', new Settlement('Назначение', SettlementType::City), 'Ленина', '1');
+        $vehicle = new Vehicle($id, 'Старая модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2026-01-01'), $base, 0, BigDecimal::zero(), new PositiveNumber(8.5), FuelType::Ai95, FuelType::Ai95);
+        $vehicle->enter(new DriverProfile(Uuid::v7(), 'owner', new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), $base));
+        $trip = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination($destination, 1), RouteLogOrigin::Manual);
         $waybill = Waybill::create(Uuid::v7(), 1, $vehicle, WaybillPeriod::fromDates(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31')), 1, new Fuel(0, 0, new Refuelings(), 'АИ-95'), new Route($vehicle, $trip, $trip));
         $waybill->lock();
 

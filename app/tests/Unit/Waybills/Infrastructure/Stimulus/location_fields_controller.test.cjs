@@ -56,6 +56,13 @@ test('an empty location hides clear after connect', () => {
     assert.equal(controller.clearButtonTarget.hidden, true);
 });
 
+test('a default city type alone does not create a location', () => {
+    const controller = locationFields({ cityType: 'city' });
+    controller.connect();
+    assert.equal(controller.hasLocation(), false);
+    assert.equal(controller.clearButtonTarget.hidden, true);
+});
+
 test('country alone is a location and enables clear', () => {
     const controller = locationFields({ country: 'Россия' });
 
@@ -161,6 +168,41 @@ test('manual address editing clears the stale catalog selection', () => {
     controller.locationIdTarget.value = 'reselected-id';
     controller.refresh({ type: 'change', target: controller.cityTypeTarget });
     assert.equal(controller.locationIdTarget.value, '');
+});
+
+test('manual address edits invalidate the matching picker before updating its text', () => {
+    const controller = locationFields({ locationId: 'A', country: 'Россия', city: 'Старая' });
+    let invalidated = 0;
+    controller.application = { getControllerForElementAndIdentifier: (element) => {
+        assert.equal(element, controller.searchInputTarget);
+        return { acceptManualInput() { invalidated++; } };
+    } };
+    controller.cityTarget.value = 'Новая';
+    controller.refresh({ target: controller.cityTarget });
+    assert.equal(invalidated, 1);
+    assert.equal(controller.searchInputTarget.value, 'Россия, Новая');
+    assert.equal(controller.locationIdTarget.value, '');
+});
+
+test('invalid search opens only its own ancestor details and fallback', () => {
+    const first = locationFields();
+    const second = locationFields();
+    const outer = { tagName: 'DETAILS', open: false, parentElement: null };
+    const inner = { tagName: 'DETAILS', open: false, parentElement: outer, hidden: true };
+    const other = { tagName: 'DETAILS', open: false, hidden: true };
+    first.searchInputTarget.parentElement = inner;
+    first.hasFallbackDetailsTarget = true;
+    first.fallbackDetailsTarget = inner;
+    second.fallbackDetailsTarget = other;
+    second.hasFallbackDetailsTarget = true;
+    first.showSearch({ target: second.searchInputTarget });
+    assert.equal(inner.hidden, true);
+    first.showSearch({ target: first.searchInputTarget });
+    assert.equal(inner.hidden, false);
+    assert.equal(inner.open, true);
+    assert.equal(outer.open, true);
+    assert.equal(other.open, false);
+    assert.equal(other.hidden, true);
 });
 
 test('typing into search preserves the query while the previous selection is cleared', () => {

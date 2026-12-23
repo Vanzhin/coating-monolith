@@ -41,6 +41,8 @@ use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
 use App\Waybills\Domain\Aggregate\Route\RouteLog;
 use App\Waybills\Domain\Aggregate\Route\RouteLogOrigin;
+use App\Waybills\Domain\Aggregate\Route\Settlement;
+use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelOperation;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelOperationType;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelType;
@@ -272,8 +274,8 @@ final class LockWaybillTest extends KernelTestCase
     /** @return array{Waybill, Vehicle} */
     private function createSheet(): array
     {
-        $base = new Location('База');
-        $destination = new Location('Клиент');
+        $base = new Location('Россия', new Settlement('База', SettlementType::City), 'Транспортная', '1');
+        $destination = new Location('Россия', new Settlement('Клиент', SettlementType::City), 'Транспортная', '1');
         $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), $base, 100000, BigDecimal::of(10));
         $driver = new DriverProfile(Uuid::v7(), 'owner', new DriverDetails(FullName::of('Тестовый', 'водитель'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), $base);
         $vehicle->enter($driver);

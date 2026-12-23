@@ -15,6 +15,8 @@ use App\Shared\Infrastructure\Database\Migrations\Version20261212000000;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
 use App\Waybills\Domain\Aggregate\Route\Location;
+use App\Waybills\Domain\Aggregate\Route\Settlement;
+use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelType;
 use App\Waybills\Domain\Aggregate\Vehicle\RegistrationNumber;
 use App\Waybills\Domain\Aggregate\Vehicle\Vehicle;
@@ -49,12 +51,12 @@ final class VehiclePostgresMappingTest extends KernelTestCase
 
         $driver = new DriverProfile(
             Uuid::v7(), 'owner', new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'),
-            new Location('База'),
+            new Location('Россия', new Settlement('База', SettlementType::City), 'Транспортная', '1'),
         );
         $instant = new \DateTimeImmutable('2026-01-02 03:04:05.123456+03:00');
         $vehicle = new Vehicle(
             Uuid::v7(), 'Модель', new RegistrationNumber('a123bc77'), $instant,
-            new Location('Россия', 'Москва', 'База', '1'), 100, BigDecimal::of('30.00000000000000000001'),
+            new Location('Россия', new Settlement('Москва', SettlementType::City), 'База', '1'), 100, BigDecimal::of('30.00000000000000000001'),
             null, FuelType::Ai95, FuelType::Ai92, FuelType::Ai95,
         );
         $vehicle->changeType(VehicleType::Passenger);

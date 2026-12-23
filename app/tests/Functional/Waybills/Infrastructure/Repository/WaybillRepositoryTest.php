@@ -33,6 +33,8 @@ use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
 use App\Waybills\Domain\Aggregate\Route\RouteLog;
 use App\Waybills\Domain\Aggregate\Route\RouteLogOrigin;
+use App\Waybills\Domain\Aggregate\Route\Settlement;
+use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelOperation;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelOperationType;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelType;
@@ -169,10 +171,10 @@ final class WaybillRepositoryTest extends KernelTestCase
         $beforeNumber = $this->repository->suggestedNumber('owner-OWN');
 
         $own = $draft->trips()[0];
-        $updated = new RouteLog($own->id, $draft->vehicle(), null, $own->date, new Destination(new Location('Изменённая точка'), 19), RouteLogOrigin::Manual);
-        $new = new RouteLog(Uuid::v7(), $draft->vehicle(), $updated, $own->date, new Destination(new Location('Новая точка'), 3), RouteLogOrigin::Manual);
+        $updated = new RouteLog($own->id, $draft->vehicle(), null, $own->date, new Destination($this->location('Изменённая точка'), 19), RouteLogOrigin::Manual);
+        $new = new RouteLog(Uuid::v7(), $draft->vehicle(), $updated, $own->date, new Destination($this->location('Новая точка'), 3), RouteLogOrigin::Manual);
         $foreignId = $foreign->trips()[0]->id;
-        $collision = new RouteLog($foreignId, $draft->vehicle(), $new, $own->date, new Destination(new Location('Подменённая точка'), 7), RouteLogOrigin::Manual);
+        $collision = new RouteLog($foreignId, $draft->vehicle(), $new, $own->date, new Destination($this->location('Подменённая точка'), 7), RouteLogOrigin::Manual);
         $draft->setTrips($updated, $new, $collision);
         $draft->changeNumber(7);
 
@@ -208,7 +210,7 @@ final class WaybillRepositoryTest extends KernelTestCase
         $beforeSheets = $this->connection->fetchAllAssociative('SELECT * FROM waybills_waybill ORDER BY id');
         [$first, $predecessor] = $approved->trips();
         $draft = Waybill::createDraft(Uuid::v7(), 2, $vehicle, new DateTimeInterval(new \DateTimeImmutable('2026-10-06'), new \DateTimeImmutable('2026-10-10')));
-        $collision = new RouteLog($first->id, $vehicle, $predecessor, new \DateTimeImmutable('2026-10-06'), new Destination(new Location('Подменённая точка'), 7), RouteLogOrigin::Manual);
+        $collision = new RouteLog($first->id, $vehicle, $predecessor, new \DateTimeImmutable('2026-10-06'), new Destination($this->location('Подменённая точка'), 7), RouteLogOrigin::Manual);
         $draft->setTrips($collision);
 
         try {
@@ -229,7 +231,7 @@ final class WaybillRepositoryTest extends KernelTestCase
         [$first, $second] = $draft->trips();
         $updatedFirst = new RouteLog($first->id, $draft->vehicle(), null, $first->date, new Destination($first->destination->location, 19), $first->origin);
         $updatedSecond = new RouteLog($second->id, $draft->vehicle(), $updatedFirst, $second->date, $second->destination, $second->origin);
-        $new = new RouteLog(Uuid::v7(), $draft->vehicle(), $updatedSecond, $second->date, new Destination(new Location('Новая точка'), 7), RouteLogOrigin::Manual);
+        $new = new RouteLog(Uuid::v7(), $draft->vehicle(), $updatedSecond, $second->date, new Destination($this->location('Новая точка'), 7), RouteLogOrigin::Manual);
         $draft->setTrips($updatedFirst, $updatedSecond, $new);
 
         $this->repository->add($draft);
@@ -299,8 +301,8 @@ final class WaybillRepositoryTest extends KernelTestCase
         $beforeTrip = $this->connection->fetchAssociative('SELECT * FROM waybills_route_log WHERE id = ?', [(string) $own->id]);
         $beforeSheet = $this->connection->fetchAssociative('SELECT * FROM waybills_waybill WHERE id = ?', [$draft->getId()]);
         $newId = Uuid::v7();
-        $updated = new RouteLog($own->id, $draft->vehicle(), null, $own->date, new Destination(new Location('Изменённая точка'), 5), RouteLogOrigin::Manual);
-        $collision = new RouteLog($newId, $draft->vehicle(), $updated, $own->date, new Destination(new Location('Другая точка'), 7), RouteLogOrigin::Manual);
+        $updated = new RouteLog($own->id, $draft->vehicle(), null, $own->date, new Destination($this->location('Изменённая точка'), 5), RouteLogOrigin::Manual);
+        $collision = new RouteLog($newId, $draft->vehicle(), $updated, $own->date, new Destination($this->location('Другая точка'), 7), RouteLogOrigin::Manual);
         $draft->setTrips($updated, $collision);
         $this->connection->executeStatement("SET lock_timeout = '15s'");
 
@@ -447,12 +449,12 @@ final class WaybillRepositoryTest extends KernelTestCase
             }
             $first = new App\Waybills\Domain\Aggregate\Route\RouteLog(
                 Symfony\Component\Uid\Uuid::fromString($config['ids'][0]), $draft->vehicle(), null, $draft->period()->from(),
-                new App\Waybills\Domain\Aggregate\Route\Destination(new App\Waybills\Domain\Aggregate\Route\Location('Первая точка'), 3),
+                new App\Waybills\Domain\Aggregate\Route\Destination(new App\Waybills\Domain\Aggregate\Route\Location('Россия', new App\Waybills\Domain\Aggregate\Route\Settlement('Первая точка', App\Waybills\Domain\Aggregate\Route\SettlementType::City), 'Транспортная', '1'), 3),
                 App\Waybills\Domain\Aggregate\Route\RouteLogOrigin::Manual,
             );
             $second = new App\Waybills\Domain\Aggregate\Route\RouteLog(
                 Symfony\Component\Uid\Uuid::fromString($config['ids'][1]), $draft->vehicle(), $first, $draft->period()->from(),
-                new App\Waybills\Domain\Aggregate\Route\Destination(new App\Waybills\Domain\Aggregate\Route\Location('Вторая точка'), 7),
+                new App\Waybills\Domain\Aggregate\Route\Destination(new App\Waybills\Domain\Aggregate\Route\Location('Россия', new App\Waybills\Domain\Aggregate\Route\Settlement('Вторая точка', App\Waybills\Domain\Aggregate\Route\SettlementType::City), 'Транспортная', '1'), 7),
                 App\Waybills\Domain\Aggregate\Route\RouteLogOrigin::Manual,
             );
             $draft->setTrips($first, $second);
@@ -746,7 +748,7 @@ final class WaybillRepositoryTest extends KernelTestCase
         $this->repository->add($draft);
         $firstDriver = $vehicle->driver();
         self::assertNotNull($firstDriver);
-        $secondDriver = new DriverProfile(Uuid::v7(), 'second', new DriverDetails(FullName::of('Другой', 'водитель'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), new Location('База'));
+        $secondDriver = new DriverProfile(Uuid::v7(), 'second', new DriverDetails(FullName::of('Другой', 'водитель'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), $this->location('База'));
         $vehicle->leave($firstDriver);
         $vehicle->enter($secondDriver);
         $this->em->persist($secondDriver);
@@ -972,14 +974,19 @@ final class WaybillRepositoryTest extends KernelTestCase
 
     private function addTrip(Waybill $waybill, int $distance): void
     {
-        $trip = new RouteLog(Uuid::v7(), $waybill->vehicle(), null, $waybill->period()->from(), new Destination(new Location('Назначение'), $distance), RouteLogOrigin::Manual);
+        $trip = new RouteLog(Uuid::v7(), $waybill->vehicle(), null, $waybill->period()->from(), new Destination($this->location('Назначение'), $distance), RouteLogOrigin::Manual);
         $waybill->setTrips($trip);
+    }
+
+    private function location(string $city): Location
+    {
+        return new Location('Россия', new Settlement($city, SettlementType::City), 'Транспортная', '1');
     }
 
     private function vehicle(string $number): Vehicle
     {
         $registration = sprintf('a%03dbc77', ++$this->registrationSequence);
-        $base = new Location('База');
+        $base = $this->location('База');
         $vehicle = new Vehicle(Uuid::v7(), 'КамАЗ', new RegistrationNumber($registration), new \DateTimeImmutable('2025-01-01'), $base, 100, BigDecimal::of(10), new PositiveNumber(32.5));
         $driver = new DriverProfile(Uuid::v7(), 'owner-'.$number, new DriverDetails(FullName::of('Иванов', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01T12:34:56.123456+03:00'), '11223344595'), $base);
         $vehicle->enter($driver);
@@ -992,8 +999,8 @@ final class WaybillRepositoryTest extends KernelTestCase
 
     private function sheet(Vehicle $vehicle, string $from, string $to, bool $detailed = false, string $owner = 'owner'): Waybill
     {
-        $base = new Location('База');
-        $destination = new Location('Клиент');
+        $base = $this->location('База');
+        $destination = $this->location('Клиент');
         $date = new \DateTimeImmutable($from.'T12:34:56.123456+03:00');
         $first = $detailed ? new RouteLog(Uuid::v7(), $vehicle, null, $date, new Destination($destination, 15), RouteLogOrigin::Automatic) : null;
         $last = null === $first ? null : new RouteLog(Uuid::v7(), $vehicle, $first, $date, new Destination($base, 15), RouteLogOrigin::Automatic);

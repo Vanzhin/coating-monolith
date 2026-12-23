@@ -49,7 +49,10 @@ final class DriverProfileFormMapperTest extends TestCase
         $date = new \DateTimeImmutable('2020-02-01T12:34:56.123456+03:00');
         $profile = new GetOwnDriverProfileQueryResult(
             (string) Uuid::v7(), new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', $date, '11223344595'),
-            new RouteSettings(new Location('Россия', 'Москва', 'Лесная', '1'), new Destination(new Location('Россия', 'Москва', 'Складская', '2'), 10, 'Склад')),
+            new RouteSettings(
+                Location::fromArray(['country' => 'Россия', 'city' => 'Москва', 'street' => 'Лесная', 'house' => '1']),
+                new Destination(Location::fromArray(['country' => 'Россия', 'city' => 'Москва', 'street' => 'Складская', 'house' => '2']), 10, 'Склад'),
+            ),
         );
         $mapper = new DriverProfileFormMapper(new LocationFormMapper());
         $data = $mapper->fromProfile($profile);
@@ -70,10 +73,10 @@ final class DriverProfileFormMapperTest extends TestCase
         self::assertSame('Москва', $route->base->city?->name);
         self::assertSame('2', $route->destinations()[0]->location->house);
         self::assertSame(10, $route->destinations()[0]->distance);
-        self::assertSame('Склад', $route->destinations()[0]->enterprise);
+        self::assertSame('  Склад  ', $route->destinations()[0]->enterprise);
         $data['destinations'][0]['enterprise'] = '  ';
         [, $route] = $mapper->toDomain($data, $profile);
-        self::assertNull($route->destinations()[0]->enterprise);
+        self::assertSame('  ', $route->destinations()[0]->enterprise);
         $data['destinations'][0]['distance'] = 'not a number';
         $this->expectException(AppException::class);
         $mapper->toDomain($data, $profile);

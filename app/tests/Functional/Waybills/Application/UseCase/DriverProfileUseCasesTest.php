@@ -24,6 +24,8 @@ use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
 use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\RouteSettings;
+use App\Waybills\Domain\Aggregate\Route\Settlement;
+use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Domain\Repository\DriverProfileRepositoryInterface;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
@@ -77,24 +79,24 @@ final class DriverProfileUseCasesTest extends KernelTestCase
         self::assertSame('Водитель', $profile->getDriverDetails()->fullName->lastName->value);
         self::assertSame('1234567890', $profile->getDriverDetails()->licenseNumber->value());
         self::assertSame('11223344595', $profile->getDriverDetails()->snils->value());
-        self::assertSame('База', $profile->getBase()->name);
+        self::assertSame('Россия, г. База, Транспортная, 1', $profile->getBase()->name);
         self::assertSame(10, $profile->getDestinations()[0]->distance);
         self::assertSame('Предприятие', $profile->getDestinations()[0]->enterprise);
 
         $query = $this->queries->execute(new GetOwnDriverProfileQuery());
         self::assertInstanceOf(GetOwnDriverProfileQueryResult::class, $query);
         self::assertSame($result->id, $query->id);
-        self::assertSame('Клиент', $query->routeSettings?->destinations()[0]->location->name);
+        self::assertSame('Россия, г. Клиент, Транспортная, 1', $query->routeSettings?->destinations()[0]->location->name);
 
         // Новая база была старым направлением, а старая база становится направлением.
-        $route = new RouteSettings(new Location('Клиент'), new Destination(new Location('База'), 7));
+        $route = new RouteSettings($this->location('Клиент'), new Destination($this->location('База'), 7));
         $this->commands->execute(new UpdateDriverProfileCommand(Uuid::fromString($result->id), $this->details('Новое имя'), $route, $this->signature($result->id)));
         $this->em->clear();
         $updated = $this->profiles->findOneById($result->id);
         self::assertNotNull($updated);
         self::assertSame('Новое имя', $updated->getDriverDetails()->fullName->lastName->value);
-        self::assertSame('Клиент', $updated->getBase()->name);
-        self::assertSame('База', $updated->getDestinations()[0]->location->name);
+        self::assertSame('Россия, г. Клиент, Транспортная, 1', $updated->getBase()->name);
+        self::assertSame('Россия, г. База, Транспортная, 1', $updated->getDestinations()[0]->location->name);
         self::assertSame(7, $updated->getDestinations()[0]->distance);
     }
 
@@ -159,7 +161,7 @@ final class DriverProfileUseCasesTest extends KernelTestCase
     {
         $result = $this->create();
         $this->em->clear();
-        self::assertSame('База', $this->profiles->findOneById($result->id)?->getBase()->name);
+        self::assertSame('Россия, г. База, Транспортная, 1', $this->profiles->findOneById($result->id)?->getBase()->name);
     }
 
     public function test_profile_can_be_saved_without_a_vehicle(): void
@@ -195,7 +197,12 @@ final class DriverProfileUseCasesTest extends KernelTestCase
 
     private function route(): RouteSettings
     {
-        return new RouteSettings(new Location('База'), new Destination(new Location('Клиент'), 10, 'Предприятие'));
+        return new RouteSettings($this->location('База'), new Destination($this->location('Клиент'), 10, 'Предприятие'));
+    }
+
+    private function location(string $city): Location
+    {
+        return new Location('Россия', new Settlement($city, SettlementType::City), 'Транспортная', '1');
     }
 
     /** @param list<string> $roles */
