@@ -35,6 +35,13 @@ framework:
     # Rate limiter для чувствительных эндпоинтов. Хранилище — cache.app (Redis
     # у нас на бою, значит и лимиты живут в Redis, а не в памяти php-fpm воркера).
     rate_limiter:
+        # Один общий бюджет Suggestions на исходящий IP, включая повторы.
+        # Redis хранит счётчик, flock синхронизирует только один хост.
+        # CacheStorage не замечает save() === false; учитываем и ответ 429 от DaData.
+        dadata_suggestions:
+            policy: 'sliding_window'
+            limit: 30
+            interval: '1 second'
         # Login-link по email: не даём одному ящику получать больше 3 писем в час.
         # Основная защита от спама конкретному пользователю через форму «войти по ссылке».
         login_link_per_email:
@@ -69,5 +76,9 @@ when@prod:
 when@test:
     framework:
         test: true
+        rate_limiter:
+            dadata_suggestions:
+                storage_service: Symfony\Component\RateLimiter\Storage\InMemoryStorage
+                lock_factory: null
         session:
             storage_factory_id: session.storage.factory.mock_file

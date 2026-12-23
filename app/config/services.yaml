@@ -422,6 +422,26 @@ services:
       $base: '@netangels'
       $scope: 'netangels'
 
+  app.http_client.dadata:
+    class: Symfony\Contracts\HttpClient\HttpClientInterface
+    factory: ['@App\Shared\Infrastructure\Http\AuditedHttpClientFactory', 'wrap']
+    arguments:
+      $base: '@dadata'
+      $scope: 'dadata'
+      $auditMode: 'metadata_only'
+      $auditHost: 'suggestions.dadata.ru'
+      $auditPath: '/suggestions/api/4_1/rs/'
+      # Соединение с Redis открывать только при попытке запроса.
+      $limiter: !service_closure '@limiter.dadata_suggestions'
+
+  App\Shared\Infrastructure\DaData\DaDataService:
+    arguments:
+      $client: '@app.http_client.dadata'
+      $tokenConfigured: '%env(defined:trim:DADATA_API_TOKEN)%'
+
+  App\Shared\Application\DaData\DaDataServiceInterface:
+    alias: App\Shared\Infrastructure\DaData\DaDataService
+
   # Экстрактор параметров через NetAngels (порт InquiryParametersExtractor).
   App\Inquiries\Infrastructure\Api\NetAngels\NetAngelsExtractor:
     arguments:

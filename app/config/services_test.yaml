@@ -1,6 +1,14 @@
 services:
   _defaults:
     autowire: true      # Automatically injects dependencies in your services.
+
+  Symfony\Component\RateLimiter\Storage\InMemoryStorage: ~
+
+  # У порта пока нет потребителя, сохраняем его для проверки графа DI.
+  test.dadata:
+    alias: App\Shared\Application\DaData\DaDataServiceInterface
+    public: true
+
   App\Tests\Resource\Fixtures\:
     resource: '%kernel.project_dir%/tests/Resource/Fixtures/*'
     tags:

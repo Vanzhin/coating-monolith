@@ -15,6 +15,28 @@ parameters:
     env(NETANGELS_API_KEY): ''
     env(NETANGELS_MODEL): 'qwen3.8-flash'
 
+    env(DADATA_BASE_URL): 'https://suggestions.dadata.ru/suggestions/api/4_1/rs/'
+    env(DADATA_API_TOKEN): ''
+
+services:
+    # Та же фабрика scoped-клиента Symfony, но без тега http_client.client:
+    # TraceableHttpClient сохраняет debug с заголовками даже при trace_content=false.
+    dadata:
+        class: Symfony\Component\HttpClient\ScopingHttpClient
+        factory: ['Symfony\Component\HttpClient\ScopingHttpClient', 'forBaseUri']
+        arguments:
+            $client: '@http_client.transport'
+            $baseUri: '%env(DADATA_BASE_URL)%'
+            $defaultOptions:
+                headers:
+                    Authorization: 'Token %env(trim:DADATA_API_TOKEN)%'
+                    Accept: 'application/json'
+                    Content-Type: 'application/json'
+                timeout: 2
+                max_duration: 3
+                max_redirects: 0
+                extra: { trace_content: false }
+
 framework:
     http_client:
         default_options:

@@ -198,6 +198,7 @@ jobs:
             # NetAngels AI (извлечение параметров запроса, Inquiries). Адрес/модель — дефолты
             # в http_client.yaml; боевой ключ — secret. Пусто → извлечение отключено.
             NETANGELS_API_KEY=${{ secrets.NETANGELS_API_KEY }}
+            DADATA_API_TOKEN=${{ secrets.DADATA_API_TOKEN }}
 
             # Ящик приёма запросов на подбор (IMAP, Inquiries). Логин и пароль — secret.
             # host/port/encryption/folder НЕ пишем — у них боевые дефолты в services.yaml
