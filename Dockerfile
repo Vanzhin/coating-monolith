@@ -35,7 +35,7 @@ RUN apt-get update && apt-get install --no-install-recommends --no-install-sugge
 # PHP 8.5 и подбирает совместимые pecl-версии. Ручной docker-php-ext-install+pecl ломался на 8.5/trixie
 # (pdo стал частью ядра → пустой modules/*).
 COPY --from=mlocati/php-extension-installer:latest /usr/bin/install-php-extensions /usr/local/bin/
-RUN install-php-extensions intl opcache zip pdo_pgsql bcmath sockets gd apcu redis memcached amqp
+RUN install-php-extensions intl opcache zip pdo_pgsql bcmath sockets gd apcu redis-6.4.0 memcached amqp
 
 # Install Composer
 COPY --from=composer:2.8 /usr/bin/composer /usr/bin/composer
