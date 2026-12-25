@@ -32,6 +32,7 @@ use App\Waybills\Domain\Aggregate\Waybill\Waybill;
 use App\Waybills\Domain\Aggregate\Waybill\WaybillPeriod;
 use App\Waybills\Domain\Repository\WaybillRepositoryInterface;
 use App\Waybills\Infrastructure\Controller\Waybill\WaybillFormMapper;
+use App\Waybills\Infrastructure\Controller\Waybill\WaybillController;
 use App\Waybills\Infrastructure\Mapper\LocationFormMapper;
 use Brick\Math\BigDecimal;
 use PHPUnit\Framework\TestCase;
@@ -135,6 +136,157 @@ final class WaybillFormMapperTest extends TestCase
         self::assertSame($blank, $mapper->input($this->draft(), 1)['blankTrip']);
     }
 
+    public function test_trip_structured_address_and_coordinates_survive_mapping(): void
+    {
+        $waybill = $this->draft();
+        $mapper = new WaybillFormMapper(new LocationFormMapper());
+        $input = $mapper->input($waybill, 1);
+        $input['trips'] = [array_replace($mapper->blankTrip(), [
+            'date' => '2026-01-10', 'distance' => '5', 'country' => 'Россия', 'city' => 'Москва', 'cityType' => 'city',
+            'streetType' => 'lane', 'street' => 'Лесной', 'house' => '1', 'latitude' => '0', 'longitude' => '0',
+        ])];
+
+        $location = $mapper->updateCommand($waybill, $input)->trips[0]->destination->location;
+        self::assertSame('lane', $location->streetType?->value);
+        self::assertSame(0.0, $location->latitude);
+        self::assertSame(0.0, $location->longitude);
+        self::assertStringContainsString('|lane|', $mapper->addressKey($location));
+        self::assertSame('lane', $mapper->submittedValues($input)[1]['fields']['Тип улицы']);
+    }
+
+    public function test_route_preview_preserves_structured_address_and_original_fields(): void
+    {
+        $waybill = $this->draft();
+        $mapper = new WaybillFormMapper(new LocationFormMapper());
+        $location = (new LocationFormMapper())->fromArray([
+            'country' => 'Россия', 'city' => 'Москва', 'cityType' => 'city', 'streetType' => 'lane',
+            'street' => 'Лесной', 'house' => '1', 'latitude' => '0', 'longitude' => '0',
+        ]);
+        $trip = new RouteLog(Uuid::v7(), $waybill->vehicle(), null, new \DateTimeImmutable('2026-01-10'), new Destination($location, 5), RouteLogOrigin::Automatic);
+        $route = new Route($waybill->vehicle(), $trip, $trip);
+        $input = $mapper->input($waybill, 1);
+
+        $row = $mapper->withRoute($input, $route)['trips'][0];
+        self::assertSame('lane', $row['streetType']);
+        self::assertSame('lane', $row['originalStreetType']);
+        self::assertSame('0', $row['latitude']);
+        self::assertSame('0', $row['longitude']);
+        self::assertSame('0', $row['originalLatitude']);
+        self::assertSame('0', $row['originalLongitude']);
+        $input['trips'] = [$row];
+        $mapped = $mapper->updateCommand($waybill, $input)->trips[0];
+        self::assertSame('lane', $mapped->destination->location->streetType?->value);
+        self::assertSame(0.0, $mapped->destination->location->latitude);
+    }
+
+    public function test_preview_preserves_each_new_linked_row_evidence_and_coordinates(): void
+    {
+        $waybill = $this->draft();
+        $mapper = new WaybillFormMapper(new LocationFormMapper());
+        $location = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Лесная', '1', latitude: 55.0, longitude: 37.0, id: Uuid::v7());
+        $first = new RouteLog(Uuid::v7(), $waybill->vehicle(), null, new \DateTimeImmutable('2026-01-10'), new Destination($location, 5), RouteLogOrigin::Manual);
+        $return = new RouteLog(Uuid::v7(), $waybill->vehicle(), $first, new \DateTimeImmutable('2026-01-10'), new Destination($waybill->vehicle()->initialLocation(), 5), RouteLogOrigin::Manual);
+        $second = new RouteLog(Uuid::v7(), $waybill->vehicle(), $return, new \DateTimeImmutable('2026-01-11'), new Destination($location, 5), RouteLogOrigin::Manual);
+        $input = $mapper->input($waybill, 1);
+        $input['trips'] = [
+            array_replace($mapper->blankTrip(), ['locationId' => (string) $location->id, 'linked' => '1', 'locationProof' => 'first', 'coordinateOriginal' => 'first snapshot', 'latitude' => '1', 'longitude' => '2']),
+            array_replace($mapper->blankTrip(), ['locationId' => (string) $location->id, 'linked' => '1', 'locationProof' => '', 'coordinateOriginal' => 'second snapshot', 'latitude' => '55', 'longitude' => '37']),
+        ];
+
+        $route = new Route($waybill->vehicle(), $first, $second);
+        for ($attempt = 0; $attempt < 2; ++$attempt) {
+            $input = $mapper->withRoute($input, $route);
+            $rows = [$input['trips'][0], $input['trips'][2]];
+            self::assertSame(['first', ''], array_column($rows, 'locationProof'));
+            self::assertSame(['first snapshot', 'second snapshot'], array_column($rows, 'coordinateOriginal'));
+            self::assertSame(['1', '55'], array_column($rows, 'latitude'));
+            self::assertSame(['', ''], array_column($rows, 'id'));
+        }
+    }
+
+    public function test_legacy_linked_trip_omitting_coordinates_does_not_request_an_update(): void
+    {
+        $waybill = $this->draft();
+        $mapper = new WaybillFormMapper(new LocationFormMapper());
+        $input = $mapper->input($waybill, 1);
+        $input['trips'] = [['date' => '2026-01-10', 'distance' => '5', 'locationId' => (string) Uuid::v7(), 'linked' => '1']];
+
+        self::assertNull($mapper->updateCommand($waybill, $input)->trips[0]->coordinateUpdate);
+    }
+
+    public function test_preview_preserves_legacy_omitted_coordinates_across_repeated_fills(): void
+    {
+        $waybill = $this->draft();
+        $mapper = new WaybillFormMapper(new LocationFormMapper());
+        $location = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Лесная', '1', latitude: 55.0, longitude: 37.0, id: Uuid::v7());
+        $trip = new RouteLog(Uuid::v7(), $waybill->vehicle(), null, new \DateTimeImmutable('2026-01-10'), new Destination($location, 5), RouteLogOrigin::Manual);
+        $route = new Route($waybill->vehicle(), $trip, $trip);
+        $input = $mapper->input($waybill, 1);
+        $input['trips'] = [['id' => (string) $trip->id, 'locationId' => (string) $location->id, 'linked' => '1', 'locationProof' => 'old', 'coordinateOriginal' => '']];
+
+        for ($attempt = 0; $attempt < 2; ++$attempt) {
+            $input = $mapper->withRoute($input, $route);
+            self::assertSame('1', $input['trips'][0]['coordinatesOmitted']);
+            self::assertNull($mapper->updateCommand($waybill, $input)->trips[0]->coordinateUpdate);
+        }
+        $input['trips'][0]['editCoordinates'] = '1';
+        self::assertNotNull($mapper->updateCommand($waybill, $input)->trips[0]->coordinateUpdate);
+    }
+
+    public function test_preview_replacing_an_edited_automatic_trip_with_same_location_is_rejected(): void
+    {
+        $waybill = $this->draft();
+        $mapper = new WaybillFormMapper(new LocationFormMapper());
+        $location = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Лесная', '1', latitude: 1.0, longitude: 2.0, id: Uuid::v7());
+        $trip = new RouteLog(Uuid::v7(), $waybill->vehicle(), null, new \DateTimeImmutable('2026-01-10'), new Destination($location, 5), RouteLogOrigin::Automatic);
+        $input = $mapper->input($waybill, 1);
+        $input['trips'] = [array_replace($mapper->blankTrip(), [
+            'id' => (string) Uuid::v7(), 'locationId' => (string) $location->id, 'linked' => '1',
+            'locationProof' => 'old-proof', 'latitude' => '1', 'longitude' => '2',
+        ])];
+        $rows = $mapper->withRoute($input, new Route($waybill->vehicle(), $trip, $trip))['trips'];
+        self::assertNull($rows[0]['locationProof']);
+        self::assertSame('1', $rows[0]['latitude']);
+        $controller = (new \ReflectionClass(WaybillController::class))->newInstanceWithoutConstructor();
+        $guard = new \ReflectionMethod($controller, 'assertPendingChangesRetained');
+        $this->expectException(AppException::class);
+        $guard->invoke($controller, $rows, [(string) $location->id => ['before' => $location, 'after' => $location, 'proofs' => ['old-proof']]]);
+    }
+
+    public function test_linked_trip_with_only_one_coordinate_field_is_rejected_even_when_empty(): void
+    {
+        $waybill = $this->draft();
+        $mapper = new WaybillFormMapper(new LocationFormMapper());
+        $input = $mapper->input($waybill, 1);
+        $input['trips'] = [['date' => '2026-01-10', 'distance' => '5', 'locationId' => (string) Uuid::v7(), 'linked' => '1', 'latitude' => '']];
+
+        $this->expectException(AppException::class);
+        $this->expectExceptionMessage('Укажите и широту, и долготу.');
+        $mapper->updateCommand($waybill, $input);
+    }
+
+    public function test_legacy_omitted_coordinates_remain_unchanged_after_rerender(): void
+    {
+        $waybill = $this->draft();
+        $mapper = new WaybillFormMapper(new LocationFormMapper());
+        $input = $mapper->input($waybill, 1);
+        $input['trips'] = [['date' => '2026-01-10', 'distance' => '5', 'locationId' => (string) Uuid::v7(), 'linked' => '1', 'latitude' => '', 'longitude' => '', 'coordinatesOmitted' => '1']];
+
+        self::assertNull($mapper->updateCommand($waybill, $input)->trips[0]->coordinateUpdate);
+        $input['trips'][0]['editCoordinates'] = '1';
+        $clear = $mapper->updateCommand($waybill, $input)->trips[0]->coordinateUpdate;
+        self::assertNotNull($clear);
+        self::assertNull($clear->latitude);
+        self::assertNull($clear->longitude);
+        $input['trips'][0]['editCoordinates'] = '';
+        $input['trips'][0]['latitude'] = '0';
+        $input['trips'][0]['longitude'] = '0';
+        $zero = $mapper->updateCommand($waybill, $input)->trips[0]->coordinateUpdate;
+        self::assertNotNull($zero);
+        self::assertSame(0.0, $zero->latitude);
+        self::assertSame(0.0, $zero->longitude);
+    }
+
     public function test_round_trip_normalizes_period_and_trip_calendar_day(): void
     {
         $waybill = $this->draft();
@@ -204,6 +356,79 @@ final class WaybillFormMapperTest extends TestCase
         $resolved = $mapper->updateCommand($waybill, $input)->trips[0]->destination->location;
         self::assertTrue($resolved->isReference());
         self::assertSame((string) $anotherId, (string) $resolved->id);
+    }
+
+    public function test_legacy_seen_address_preserves_reference_only_for_unchanged_address(): void
+    {
+        $waybill = $this->draft();
+        $location = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Лесная', '1', id: Uuid::v7());
+        $waybill->setTrips(new RouteLog(Uuid::v7(), $waybill->vehicle(), null, new \DateTimeImmutable('2026-01-10'), new Destination($location, 5), RouteLogOrigin::Manual));
+        $mapper = new WaybillFormMapper(new LocationFormMapper());
+        $input = $mapper->input($waybill, 1);
+        $input['trips'][0]['seenAddress'] = 'Россия|Москва|city|Лесная|1|';
+        unset($input['trips'][0]['streetType'], $input['trips'][0]['latitude'], $input['trips'][0]['longitude']);
+
+        $reference = $mapper->updateCommand($waybill, $input)->trips[0]->destination->location;
+        self::assertTrue($reference->isReference());
+        self::assertSame((string) $location->id, (string) $reference->id);
+
+        foreach (['country' => 'Беларусь', 'city' => 'Казань', 'cityType' => '', 'street' => 'Новая', 'house' => '2', 'enterprise' => 'Склад'] as $field => $value) {
+            $edited = $input;
+            $edited['trips'][0][$field] = $value;
+            $changed = $mapper->updateCommand($waybill, $edited)->trips[0]->destination->location;
+            self::assertFalse($changed->isReference(), $field);
+            self::assertNull($changed->id, $field);
+        }
+
+        $input['trips'][0]['streetType'] = 'lane';
+        $changed = $mapper->updateCommand($waybill, $input)->trips[0]->destination->location;
+        self::assertFalse($changed->isReference());
+        self::assertNull($changed->id);
+    }
+
+    public function test_linked_trip_passes_coordinates_and_proof_without_changing_the_reference(): void
+    {
+        $waybill = $this->draft();
+        $location = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Лесная', '1', latitude: 55.7, longitude: 37.6, id: Uuid::v7());
+        $trip = new RouteLog(Uuid::v7(), $waybill->vehicle(), null, new \DateTimeImmutable('2026-01-10'), new Destination($location, 5), RouteLogOrigin::Manual);
+        $waybill->setTrips($trip);
+        $mapper = new WaybillFormMapper(new LocationFormMapper());
+        $input = $mapper->input($waybill, 1);
+        $input['trips'][0]['locationProof'] = 'signed-snapshot';
+        $input['trips'][0]['latitude'] = '0';
+        $input['trips'][0]['longitude'] = '0';
+
+        $mapped = $mapper->updateCommand($waybill, $input)->trips[0];
+        self::assertTrue($mapped->destination->location->isReference());
+        self::assertNotNull($mapped->coordinateUpdate);
+        self::assertSame((string) $location->id, (string) $mapped->coordinateUpdate->id);
+        self::assertSame(0.0, $mapped->coordinateUpdate->latitude);
+        self::assertSame(0.0, $mapped->coordinateUpdate->longitude);
+        self::assertSame('signed-snapshot', $mapped->locationProof);
+
+        $input['trips'][0]['latitude'] = '';
+        $input['trips'][0]['longitude'] = '';
+        $cleared = $mapper->updateCommand($waybill, $input)->trips[0];
+        self::assertNotNull($cleared->coordinateUpdate);
+        self::assertNull($cleared->coordinateUpdate->latitude);
+        self::assertNull($cleared->coordinateUpdate->longitude);
+
+        unset($input['trips'][0]['latitude'], $input['trips'][0]['longitude']);
+        self::assertNull($mapper->updateCommand($waybill, $input)->trips[0]->coordinateUpdate);
+    }
+
+    public function test_linked_trip_rejects_half_of_a_coordinate_pair(): void
+    {
+        $waybill = $this->draft();
+        $location = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Лесная', '1', id: Uuid::v7());
+        $waybill->setTrips(new RouteLog(Uuid::v7(), $waybill->vehicle(), null, new \DateTimeImmutable('2026-01-10'), new Destination($location, 5), RouteLogOrigin::Manual));
+        $mapper = new WaybillFormMapper(new LocationFormMapper());
+        $input = $mapper->input($waybill, 1);
+        $input['trips'][0]['latitude'] = '1';
+        $input['trips'][0]['longitude'] = '';
+
+        $this->expectException(AppException::class);
+        $mapper->updateCommand($waybill, $input);
     }
 
     public function test_blank_remaining_is_mapped_without_rounding_initial_balance(): void

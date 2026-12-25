@@ -2,6 +2,8 @@ import { Controller } from '@hotwired/stimulus';
 import { showToast } from '../flash_toast.js';
 import { updateLocationRouteState } from '../location_card.js';
 import { formatDestinationSelection } from './destination_selection_controller.js';
+import { formatStreet } from '../location_address.js';
+import { conflictValues } from '../location_conflict.js';
 
 /**
  * Одна модалка «Новая точка» / «Редактирование точки» для «Моих маршрутов».
@@ -14,7 +16,11 @@ import { formatDestinationSelection } from './destination_selection_controller.j
  */
 export default class extends Controller {
     static values = { draft: Boolean };
-    static targets = ['modal', 'title', 'submit', 'index', 'country', 'cityType', 'city', 'street', 'house', 'enterprise', 'latitude', 'longitude', 'distance', 'distanceField', 'selected', 'list', 'count', 'locationProof', 'receipt', 'conflictBox', 'conflictAddress', 'draftCards', 'draftFields', 'draftFieldsTemplate', 'draftCardTemplate', 'baseCard', 'baseFields'];
+    static targets = ['modal', 'title', 'submit', 'index', 'country', 'cityType', 'city', 'streetType', 'street', 'house', 'enterprise', 'latitude', 'longitude', 'addressFields', 'distance', 'distanceField', 'selected', 'list', 'count', 'locationProof', 'receipt', 'conflictBox', 'conflictAddress', 'conflictProposed', 'draftCards', 'draftFields', 'draftFieldsTemplate', 'draftCardTemplate', 'baseCard', 'baseFields'];
+
+    addressFields() {
+        return this.application.getControllerForElementAndIdentifier(this.addressFieldsTarget, 'location-fields');
+    }
 
     connect() {
         this.busy = false;
@@ -53,6 +59,7 @@ export default class extends Controller {
             country: data.routeCountry ?? '',
             cityType: data.routeCityType ?? '',
             city: data.routeCity ?? '',
+            streetType: data.routeStreetType ?? '',
             street: data.routeStreet ?? '',
             house: data.routeHouse ?? '',
             enterprise: data.routeEnterprise ?? '',
@@ -71,7 +78,7 @@ export default class extends Controller {
         this.setBaseMode(false);
         this.useCurrentSnapshot();
         this.fill({
-            country: 'Россия', cityType: this.cityTypeTarget.dataset.defaultCityType, city: '', street: '', house: '', enterprise: '',
+            country: 'Россия', cityType: this.cityTypeTarget.dataset.defaultCityType, city: '', streetType: '', street: '', house: '', enterprise: '',
             latitude: '', longitude: '', distance: '', index: '',
         }, 'Новая точка', 'Добавить точку');
         this.setCatalogId('');
@@ -94,11 +101,9 @@ export default class extends Controller {
         this.draftRow = this.draftFieldsTargets.find((row) => row.dataset.draftKey === card?.dataset.draftKey);
         if (!this.draftRow) return;
         const values = {};
-        for (const field of ['country', 'cityType', 'city', 'street', 'house', 'enterprise', 'distance']) {
+        for (const field of ['country', 'cityType', 'city', 'streetType', 'street', 'house', 'enterprise', 'latitude', 'longitude', 'distance']) {
             values[field] = this.draftInput(this.draftRow, field)?.value ?? '';
         }
-        values.latitude = '';
-        values.longitude = '';
         this.fill(values, 'Редактирование точки', 'Сохранить');
         this.setCatalogId(this.draftInput(this.draftRow, 'id')?.value ?? '');
         this.setLocationProof(this.draftInput(this.draftRow, 'locationProof')?.value ?? '');
@@ -119,7 +124,7 @@ export default class extends Controller {
         if (!this.hasBaseCardTarget || !this.hasBaseFieldsTarget) return;
         const value = (field) => this.draftInput(this.baseFieldsTarget, field)?.value.trim() ?? '';
         this.baseCardTarget.querySelector('.wb-route-title').textContent = value('enterprise') || value('city') || value('street') || 'Базовая точка';
-        this.baseCardTarget.querySelector('.wb-route-addr').textContent = ['country', 'city', 'street', 'house'].map(value).filter(Boolean).join(', ');
+        this.baseCardTarget.querySelector('.wb-route-addr').textContent = [value('country'), value('city'), formatStreet(value('street'), value('streetType')), value('house')].filter(Boolean).join(', ');
         this.baseCardTarget.hidden = false;
         this.baseFieldsTarget.hidden = true;
     }
@@ -128,10 +133,10 @@ export default class extends Controller {
         if (event.type === 'keydown' && event.key === ' ') event.preventDefault();
         this.setBaseMode(true);
         const values = {};
-        for (const field of ['country', 'cityType', 'city', 'street', 'house', 'enterprise']) {
+        for (const field of ['country', 'cityType', 'city', 'streetType', 'street', 'house', 'enterprise', 'latitude', 'longitude']) {
             values[field] = this.draftInput(this.baseFieldsTarget, field)?.value ?? '';
         }
-        this.fill({ ...values, latitude: '', longitude: '', distance: '', index: '' }, 'Базовая точка', 'Сохранить');
+        this.fill({ ...values, distance: '', index: '' }, 'Базовая точка', 'Сохранить');
         this.setCatalogId(this.draftInput(this.baseFieldsTarget, 'id')?.value ?? '');
         this.setLocationProof(this.draftInput(this.baseFieldsTarget, 'locationProof')?.value ?? '');
         this.hideConflict();
@@ -152,7 +157,7 @@ export default class extends Controller {
             card.dataset.draftKey = row.dataset.draftKey;
             const value = (field) => this.draftInput(row, field)?.value.trim() ?? '';
             card.querySelector('.wb-route-title').textContent = value('enterprise') || value('city') || value('street') || 'Новая точка';
-            card.querySelector('.wb-route-addr').textContent = ['country', 'city', 'street', 'house'].map(value).filter(Boolean).join(', ');
+            card.querySelector('.wb-route-addr').textContent = [value('country'), value('city'), formatStreet(value('street'), value('streetType')), value('house')].filter(Boolean).join(', ');
             card.querySelector('.wb-route-km').textContent = `${value('distance')} км`;
             this.draftCardsTarget.append(card);
         });
@@ -160,9 +165,9 @@ export default class extends Controller {
 
     saveDraft() {
         if (this.baseMode) {
-            for (const field of ['country', 'cityType', 'city', 'street', 'house', 'enterprise']) {
+            for (const field of ['country', 'cityType', 'city', 'streetType', 'street', 'house', 'enterprise', 'latitude', 'longitude']) {
                 const input = this.draftInput(this.baseFieldsTarget, field);
-                if (input) input.value = this[`${field}Target`].value;
+                if (input && this[`${field}Target`]) input.value = this[`${field}Target`].value;
             }
             const id = this.draftInput(this.baseFieldsTarget, 'id');
             if (id) id.value = this.modalTarget.querySelector('input[name="id"]')?.value ?? '';
@@ -180,9 +185,9 @@ export default class extends Controller {
             this.draftRow = template.content.firstElementChild;
             this.element.querySelector('#driver-destinations').append(this.draftRow);
         }
-        for (const field of ['country', 'cityType', 'city', 'street', 'house', 'enterprise', 'distance']) {
+        for (const field of ['country', 'cityType', 'city', 'streetType', 'street', 'house', 'enterprise', 'latitude', 'longitude', 'distance']) {
             const input = this.draftInput(this.draftRow, field);
-            if (input) input.value = this[`${field}Target`].value;
+            if (input && this[`${field}Target`]) input.value = this[`${field}Target`].value;
         }
         const id = this.draftInput(this.draftRow, 'id');
         if (id) id.value = this.modalTarget.querySelector('input[name="id"]')?.value ?? '';
@@ -205,6 +210,7 @@ export default class extends Controller {
             country: data.routeCountry ?? '',
             cityType: data.routeCityType ?? '',
             city: data.routeCity ?? '',
+            streetType: data.routeStreetType ?? '',
             street: data.routeStreet ?? '',
             house: data.routeHouse ?? '',
             enterprise: data.routeEnterprise ?? '',
@@ -229,8 +235,15 @@ export default class extends Controller {
 
     showConflict(location, signature) {
         this.conflict = { location, signature };
-        if (this.hasConflictAddressTarget) this.conflictAddressTarget.textContent = location.title ?? '';
+        if (this.hasConflictAddressTarget) this.conflictAddressTarget.textContent = conflictValues(location, true);
+        this.conflictProposed = this.proposedConflictValues();
+        if (this.hasConflictProposedTarget) this.conflictProposedTarget.textContent = this.conflictProposed;
         if (this.hasConflictBoxTarget) this.conflictBoxTarget.classList.remove('d-none');
+    }
+
+    proposedConflictValues() {
+        const values = Object.fromEntries(['country', 'cityType', 'city', 'streetType', 'street', 'house', 'enterprise', 'latitude', 'longitude', 'distance'].map(field => [field, this[`${field}Target`]?.value ?? '']));
+        return conflictValues(values, true);
     }
 
     hideConflict() {
@@ -242,12 +255,14 @@ export default class extends Controller {
     async retryWithCurrent(event) {
         event?.preventDefault?.();
         if (this.busy || !this.conflict?.location?.approvalProof || !this.conflict.signature) return;
-        this.setLocationProof(this.conflict.location.approvalProof);
-        const signature = this.modalTarget?.querySelector?.('input[name="snapshotSignature"]');
-        if (signature) signature.value = this.conflict.signature;
-        this.hideConflict();
+        const proposed = this.proposedConflictValues();
+        if (proposed !== this.conflictProposed) {
+            this.conflictProposed = proposed;
+            if (this.hasConflictProposedTarget) this.conflictProposedTarget.textContent = proposed;
+            return;
+        }
         const form = this.modalTarget?.querySelector?.('form');
-        if (form) await this.send(form, this.modalTarget);
+        if (form) await this.send(form, this.modalTarget, this.conflict);
     }
 
     useCurrentSnapshot() {
@@ -255,38 +270,10 @@ export default class extends Controller {
         if (input) input.value = this.element?.dataset.destinationCurrentSignature ?? '';
     }
 
-    select(event) {
-        if (event.target && event.target.id !== 'route-search') return;
-        const location = event.detail ?? {};
-        this.fill({
-            country: location.country ?? '',
-            cityType: location.cityType ?? '',
-            city: location.city ?? '',
-            street: location.street ?? '',
-            house: location.house ?? '',
-            enterprise: location.enterprise ?? '',
-            latitude: location.latitude ?? '',
-            longitude: location.longitude ?? '',
-        }, null, null, true);
-        this.setLocationProof(location.approvalProof ?? location.locationProof ?? '');
-        if (this.hasSelectedTarget) this.selectedTarget.hidden = false;
-    }
-
-    searchChanged(event) {
-        if (event.target.name !== 'id' || event.target.value || !this.modalTarget.contains(event.target)) return;
-        this.setLocationProof('');
-        if (this.hasSelectedTarget) this.selectedTarget.hidden = true;
-    }
-
     createFromSearch(event) {
         if (event.target?.id !== 'route-search') return;
         showToast('Укажите адрес в отдельных полях. Поисковый запрос не переносится в адрес.', 'info');
         this.cityTarget.focus();
-    }
-
-    manualInput(event) {
-        if (!['country', 'cityType', 'city', 'street', 'house', 'enterprise'].some(field => this[`${field}Target`] === event.target)) return;
-        this.searchController()?.acceptManualInput();
     }
 
     searchController() {
@@ -299,9 +286,10 @@ export default class extends Controller {
     }
 
     fill(values, title, submit, keepHint = false) {
-        for (const [field, value] of Object.entries(values)) {
+        this.addressFields().fill(values);
+        for (const field of ['distance', 'index']) {
             const target = `has${field.charAt(0).toUpperCase() + field.slice(1)}Target`;
-            if (this[target]) this[`${field}Target`].value = value ?? '';
+            if (this[target] && field in values) this[`${field}Target`].value = values[field] ?? '';
         }
         if (title && this.hasTitleTarget) this.titleTarget.textContent = title;
         if (submit && this.hasSubmitTarget) this.submitTarget.textContent = submit;
@@ -311,7 +299,6 @@ export default class extends Controller {
             const search = this.modalTarget?.querySelector?.('#route-search');
             if (search) search.value = ['country', 'city', 'street', 'house', 'enterprise'].map(field => values[field] ?? '').filter(Boolean).join(', ');
         }
-        this.originalAddress = this.address();
         window.bootstrap?.Modal?.getOrCreateInstance(this.modalTarget)?.show();
     }
 
@@ -350,7 +337,7 @@ export default class extends Controller {
         await this.send(event.currentTarget, document.getElementById('deleteModal'));
     }
 
-    async send(form, modal) {
+    async send(form, modal, confirmedConflict = null) {
         if (this.busy) return;
         if (modal === this.modalTarget && this.searchController()?.ensureSelection() === false) return;
         const mainForm = this.hasListTarget ? this.listTarget.closest('form') : null;
@@ -369,6 +356,10 @@ export default class extends Controller {
         let controls = [];
         try {
             const data = this.formData(form);
+            if (confirmedConflict) {
+                data.set('locationProof', confirmedConflict.location.approvalProof);
+                data.set('snapshotSignature', confirmedConflict.signature);
+            }
             if (modal === this.modalTarget) {
                 this.searchController()?.cancelSearch();
                 controls = Array.from(modal.querySelectorAll?.('input, select, textarea, button') ?? [], control => [control, control.disabled]);
@@ -385,8 +376,8 @@ export default class extends Controller {
             const payload = await response.json().catch(() => null);
             if (!response.ok && response.status < 500 && payload?.result === 'error' && typeof payload.message === 'string') {
                 showToast(payload.message, 'danger');
-                if (payload.data?.current?.id && typeof payload.data?.signature === 'string' && payload.data.signature !== '') {
-                    this.showConflict(payload.data.current, payload.data.signature);
+                if (payload.data?.current?.id) {
+                    this.showConflict(payload.data.current, payload.data.signature ?? '');
                 }
                 return;
             }
@@ -450,21 +441,10 @@ export default class extends Controller {
 
     formData(form) {
         const data = new FormData(form);
-        if (data.has('latitude') && this.originalAddress !== this.address()) {
-            data.set('latitude', '');
-            data.set('longitude', '');
-        }
         for (const index of this.appliedSelection()) {
             data.append('selection[]', String(index));
         }
         return data;
-    }
-
-    address() {
-        return JSON.stringify(['country', 'cityType', 'city', 'street', 'house'].map((field) => {
-            const target = `has${field.charAt(0).toUpperCase() + field.slice(1)}Target`;
-            return this[target] ? String(this[`${field}Target`].value).trim() : '';
-        }));
     }
 
     appliedSelection() {

@@ -7,10 +7,20 @@ const vm = require('node:vm');
 const source = fs.readFileSync(path.resolve(__dirname, '../../../../../assets/controllers/waybill_form_controller.js'), 'utf8')
     .replace("import { Controller } from '@hotwired/stimulus';", 'class Controller {}')
     .replace("import { updateLocationCard } from '../location_card.js';", 'function updateLocationCard() {}')
+    .replace("import { formatStreet } from '../location_address.js';", fs.readFileSync(path.resolve(__dirname, '../../../../../assets/location_address.js'), 'utf8').replaceAll('export ', ''))
     .replace("import { showToast } from '../flash_toast.js';", 'function showToast(message) { globalThis.toast = message; }')
     .replace('export default class WaybillFormController extends Controller', 'class WaybillFormController extends Controller');
 const browserGlobals = { window: {} };
 const WaybillFormController = vm.runInNewContext(`${source}\nWaybillFormController;`, browserGlobals);
+
+test('адрес карточки и поиска сохраняет тип улицы без двойного префикса', () => {
+    const controller = new WaybillFormController();
+    const location = { country: 'Россия', city: 'Омск', streetType: 'avenue', street: 'Мира', house: '1' };
+    assert.equal(controller.locationText(location), 'Россия, Омск, просп. Мира, 1');
+    assert.equal(controller.manualLocationText(location), 'Россия, Омск, просп. Мира, 1');
+    assert.equal(controller.locationText({ ...location, street: 'просп. Мира' }), 'Россия, Омск, просп. Мира, 1');
+    assert.equal(controller.locationText({ ...location, streetType: '' }), 'Россия, Омск, Мира, 1');
+});
 
 test('JS показывает элементы управления добавленными строками', () => {
     const controller = new WaybillFormController();
@@ -442,7 +452,7 @@ test('refresh links departures, updates summaries and hides insertion after the 
     controller.copyReturnTrip(first, added);
     assert.equal(added.inputs.locationId.value, 'base-id');
     assert.equal(added.inputs.linked.value, '1');
-    assert.equal(added.inputs.seenAddress.value, 'Россия|База||||');
+    assert.equal(added.inputs.seenAddress.value, 'Россия|База|||||');
     assert.equal(added.typeahead.value, 'Россия, База');
     assert.deepEqual(JSON.parse(added.typeahead.attributes['data-typeahead-existing-value']), { id: 'base-id', title: 'Россия, База' });
 });

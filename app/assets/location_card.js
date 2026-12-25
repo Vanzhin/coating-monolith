@@ -1,5 +1,5 @@
 const placeholder = '00000000-0000-0000-0000-000000000000';
-const fields = ['country', 'cityType', 'city', 'street', 'house', 'enterprise', 'latitude', 'longitude'];
+const fields = ['country', 'cityType', 'city', 'streetType', 'street', 'house', 'enterprise', 'latitude', 'longitude'];
 
 export function updateLocationRouteState(card, screen) {
     const id = card.dataset.locationCardId ?? '';

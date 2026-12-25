@@ -43,6 +43,7 @@ final class DriverProfileControllerTest extends WebTestCase
         $connection->executeStatement('CREATE TEMPORARY TABLE user_user (ulid VARCHAR(26) PRIMARY KEY, email VARCHAR(255) NOT NULL UNIQUE, password VARCHAR(255), roles JSON NOT NULL, is_active BOOLEAN NOT NULL)');
         $connection->executeStatement('CREATE TEMPORARY TABLE user_channel (id UUID PRIMARY KEY, owner_id VARCHAR(26) NOT NULL REFERENCES user_user(ulid), type VARCHAR(100) NOT NULL, value TEXT NOT NULL, is_verified BOOLEAN NOT NULL, verified_at TIMESTAMP(0) WITHOUT TIME ZONE)');
         $connection->executeStatement('CREATE TEMPORARY TABLE notification (id UUID PRIMARY KEY, owner_id VARCHAR(26) NOT NULL, is_read BOOLEAN NOT NULL)');
+        $connection->executeStatement('CREATE TEMPORARY TABLE audit_tracked_class (id UUID PRIMARY KEY, entity_class TEXT NOT NULL, fields JSON NOT NULL)');
         foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000003::class, Version20261121000004::class, Version20261122000000::class, Version20261130000000::class, Version20261210000000::class, Version20261212000000::class] as $migrationClass) {
             $migration = new $migrationClass($connection, new NullLogger());
             $migration->up(new Schema());
@@ -51,6 +52,7 @@ final class DriverProfileControllerTest extends WebTestCase
                 $connection->executeQuery($sql, $query->getParameters(), $query->getTypes());
             }
         }
+        $connection->executeStatement('ALTER TABLE pg_temp.waybills_location ADD COLUMN street_type TEXT');
         $user = new User(new Email('driver-'.bin2hex(random_bytes(8)).'@example.com'));
         (new \ReflectionProperty($user, 'isActive'))->setValue($user, true);
         (new \ReflectionProperty($user, 'roles'))->setValue($user, ['ROLE_ADMIN']);
@@ -113,6 +115,33 @@ final class DriverProfileControllerTest extends WebTestCase
         self::assertResponseRedirects();
         $this->client->request('GET', '/cabinet/waybill/vehicle');
         self::assertResponseRedirects();
+    }
+
+    public function test_structured_base_and_destination_survive_validation_and_reopening(): void
+    {
+        $data = $this->data();
+        $data['base'] = [...$data['base'], 'streetType' => 'street', 'house' => '1, корп. 2', 'latitude' => '0', 'longitude' => '0'];
+        $data['destinations'][0]['location'] = [...$data['destinations'][0]['location'], 'streetType' => 'avenue', 'latitude' => '56.8', 'longitude' => '60.6'];
+        $data['destinations'][0]['distance'] = 'не число';
+        $this->post($data);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorExists('select[name="base[streetType]"] option[value="street"][selected]');
+        self::assertSelectorExists('input[name="base[latitude]"][value="0"]');
+        self::assertSelectorExists('select[name="destinations[0][location][streetType]"] option[value="avenue"][selected]');
+        self::assertSelectorExists('input[name="destinations[0][location][longitude]"][value="60.6"]');
+
+        $data['destinations'][0]['distance'] = '10';
+        $this->post($data);
+        self::assertResponseRedirects('/cabinet/waybills/profile');
+        $this->client->request('GET', '/cabinet/waybills/profile/edit');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('select[name="base[streetType]"] option[value="street"][selected]');
+        self::assertSelectorExists('input[name="base[house]"][value="1, корп. 2"]');
+        self::assertSelectorExists('input[name="base[latitude]"][value="0"]');
+        self::assertSelectorExists('input[name="base[longitude]"][value="0"]');
+        self::assertSelectorExists('select[name="destinations[0][location][streetType]"] option[value="avenue"][selected]');
+        self::assertSelectorExists('input[name="destinations[0][location][latitude]"][value="56.8"]');
+        self::assertSelectorExists('input[name="destinations[0][location][longitude]"][value="60.6"]');
     }
 
     public function test_create_view_edit_and_server_side_rows_without_javascript(): void
@@ -269,6 +298,169 @@ final class DriverProfileControllerTest extends WebTestCase
         $this->client->request('GET', '/cabinet/waybills/profile/edit');
         self::assertSelectorExists('#driver-route [data-location-fields-target="locationId"][value="'.$locationIds[1].'"]');
         self::assertSelectorExists('#driver-route [data-location-fields-target="selectedIndicator"]:not([hidden])');
+    }
+
+    public function test_profile_coordinates_update_clear_and_legacy_form_preserves_them(): void
+    {
+        $data = $this->data();
+        $data['base']['latitude'] = '56.8';
+        $data['base']['longitude'] = '60.6';
+        $this->post($data);
+        self::assertResponseRedirects();
+        $connection = static::getContainer()->get(EntityManagerInterface::class)->getConnection();
+        $crawler = $this->client->request('GET', '/cabinet/waybills/profile/edit');
+        $values = $crawler->filter('#driver-profile-form')->form()->getPhpValues();
+        $id = $values['base']['id'];
+        $values['base']['latitude'] = '0';
+        $values['base']['longitude'] = '0';
+        $this->post($values);
+        self::assertResponseRedirects();
+        self::assertEquals(0.0, $connection->fetchOne('SELECT latitude FROM waybills_location WHERE id = ?', [$id]));
+        self::assertSame($id, $connection->fetchOne("SELECT route_settings->'base'->>'id' FROM waybills_driver_profile"));
+
+        $crawler = $this->client->request('GET', '/cabinet/waybills/profile/edit');
+        $values = $crawler->filter('#driver-profile-form')->form()->getPhpValues();
+        unset($values['base']['latitude'], $values['base']['longitude']);
+        $this->post($values);
+        self::assertResponseRedirects();
+        self::assertEquals(0.0, $connection->fetchOne('SELECT latitude FROM waybills_location WHERE id = ?', [$id]));
+
+        $crawler = $this->client->request('GET', '/cabinet/waybills/profile/edit');
+        $values = $crawler->filter('#driver-profile-form')->form()->getPhpValues();
+        $values['base']['latitude'] = '';
+        $values['base']['longitude'] = '';
+        $this->post($values);
+        self::assertResponseRedirects();
+        self::assertNull($connection->fetchOne('SELECT latitude FROM waybills_location WHERE id = ?', [$id]));
+        self::assertNull($connection->fetchOne('SELECT longitude FROM waybills_location WHERE id = ?', [$id]));
+        self::assertSame($id, $connection->fetchOne("SELECT route_settings->'base'->>'id' FROM waybills_driver_profile"));
+    }
+
+    public function test_destination_coordinates_and_legacy_submission(): void
+    {
+        $data = $this->data();
+        $data['destinations'][0]['location']['latitude'] = '56.8';
+        $data['destinations'][0]['location']['longitude'] = '60.6';
+        $this->post($data);
+        self::assertResponseRedirects();
+        $crawler = $this->client->request('GET', '/cabinet/waybills/profile/edit');
+        $form = $crawler->filter('#driver-profile-form')->form()->getPhpValues();
+        $location = $form['destinations'][0]['location'];
+        $id = $location['id'];
+        $payload = [...$location, '_token' => $this->csrfToken('waybills_route_destination'), 'snapshotSignature' => $form['snapshotSignature'], 'index' => '0', 'distance' => '10'];
+        $headers = ['HTTP_X_WAYBILL_ASYNC' => '1', 'HTTP_ACCEPT' => 'application/json'];
+        unset($payload['latitude'], $payload['longitude']);
+        $this->client->request('POST', '/cabinet/waybills/profile/destinations', $payload, server: $headers);
+        self::assertResponseIsSuccessful();
+        $connection = static::getContainer()->get(EntityManagerInterface::class)->getConnection();
+        self::assertEquals(56.8, $connection->fetchOne('SELECT latitude FROM waybills_location WHERE id = ?', [$id]));
+
+        $crawler = $this->client->request('GET', '/cabinet/waybills/profile/edit');
+        $form = $crawler->filter('#driver-profile-form')->form()->getPhpValues();
+        $payload = [...$form['destinations'][0]['location'], '_token' => $this->csrfToken('waybills_route_destination'), 'snapshotSignature' => $form['snapshotSignature'], 'index' => '0', 'distance' => '10', 'latitude' => '0', 'longitude' => '0'];
+        $this->client->request('POST', '/cabinet/waybills/profile/destinations', $payload, server: $headers);
+        self::assertResponseIsSuccessful();
+        self::assertEquals(0.0, $connection->fetchOne('SELECT latitude FROM waybills_location WHERE id = ?', [$id]));
+        self::assertSame($id, $connection->fetchOne("SELECT route_settings->'destinations'->0->'location'->>'id' FROM waybills_driver_profile"));
+    }
+
+    public function test_one_changed_duplicate_destination_updates_both_links(): void
+    {
+        $data = $this->data();
+        $data['destinations'][] = $data['destinations'][0];
+        $data['destinations'][1]['distance'] = '20';
+        $this->post($data);
+        self::assertResponseRedirects();
+        $crawler = $this->client->request('GET', '/cabinet/waybills/profile/edit');
+        $values = $crawler->filter('#driver-profile-form')->form()->getPhpValues();
+        $id = $values['destinations'][0]['location']['id'];
+        self::assertSame($id, $values['destinations'][1]['location']['id']);
+        $values['destinations'][1]['location']['latitude'] = '0';
+        $values['destinations'][1]['location']['longitude'] = '0';
+        $this->post($values);
+        self::assertResponseRedirects();
+
+        $crawler = $this->client->request('GET', '/cabinet/waybills/profile/edit');
+        $values = $crawler->filter('#driver-profile-form')->form()->getPhpValues();
+        foreach ($values['destinations'] as $destination) {
+            self::assertSame($id, $destination['location']['id']);
+            self::assertEquals(0.0, $destination['location']['latitude']);
+            self::assertEquals(0.0, $destination['location']['longitude']);
+        }
+    }
+
+    public function test_conflicting_duplicate_changes_do_not_update_the_location(): void
+    {
+        $data = $this->data();
+        $data['destinations'][] = $data['destinations'][0];
+        $this->post($data);
+        $crawler = $this->client->request('GET', '/cabinet/waybills/profile/edit');
+        $values = $crawler->filter('#driver-profile-form')->form()->getPhpValues();
+        $id = $values['destinations'][0]['location']['id'];
+        $values['destinations'][0]['location']['latitude'] = '1';
+        $values['destinations'][0]['location']['longitude'] = '2';
+        $values['destinations'][1]['location']['latitude'] = '3';
+        $values['destinations'][1]['location']['longitude'] = '4';
+        $this->post($values);
+        self::assertResponseStatusCodeSame(422);
+        $connection = static::getContainer()->get(EntityManagerInterface::class)->getConnection();
+        self::assertNull($connection->fetchOne('SELECT latitude FROM waybills_location WHERE id = ?', [$id]));
+    }
+
+    public function test_profile_rolls_back_a_point_update_when_another_proof_is_missing(): void
+    {
+        $this->post($this->data());
+        $crawler = $this->client->request('GET', '/cabinet/waybills/profile/edit');
+        $values = $crawler->filter('#driver-profile-form')->form()->getPhpValues();
+        $id = $values['destinations'][0]['location']['id'];
+        $values['destinations'][0]['location']['latitude'] = '1';
+        $values['destinations'][0]['location']['longitude'] = '2';
+        $values['base']['latitude'] = '3';
+        $values['base']['longitude'] = '4';
+        unset($values['base']['locationProof']);
+        $this->post($values);
+        self::assertResponseStatusCodeSame(422);
+        $connection = static::getContainer()->get(EntityManagerInterface::class)->getConnection();
+        self::assertNull($connection->fetchOne('SELECT latitude FROM waybills_location WHERE id = ?', [$id]));
+        self::assertNull($connection->fetchOne('SELECT longitude FROM waybills_location WHERE id = ?', [$id]));
+    }
+
+    public function test_catalog_edit_uses_same_proof_and_coordinate_rules(): void
+    {
+        $data = $this->data();
+        $data['base']['latitude'] = '56.8';
+        $data['base']['longitude'] = '60.6';
+        $this->post($data);
+        self::assertResponseRedirects();
+        $crawler = $this->client->request('GET', '/cabinet/waybills/profile/edit');
+        $location = $crawler->filter('#driver-profile-form')->form()->getPhpValues()['base'];
+        $id = $location['id'];
+        $payload = [...$location, '_token' => $this->csrfToken('waybill_location_edit')];
+        unset($payload['latitude'], $payload['longitude']);
+        $this->client->request('POST', '/cabinet/waybill/locations/'.$id, $payload);
+        self::assertResponseIsSuccessful();
+        $connection = static::getContainer()->get(EntityManagerInterface::class)->getConnection();
+        self::assertEquals(56.8, $connection->fetchOne('SELECT latitude FROM waybills_location WHERE id = ?', [$id]));
+
+        $crawler = $this->client->request('GET', '/cabinet/waybills/profile/edit');
+        $location = $crawler->filter('#driver-profile-form')->form()->getPhpValues()['base'];
+        $payload = [...$location, '_token' => $this->csrfToken('waybill_location_edit'), 'latitude' => '0', 'longitude' => '0'];
+        $this->client->request('POST', '/cabinet/waybill/locations/'.$id, $payload);
+        self::assertResponseIsSuccessful();
+        self::assertEquals(0.0, $connection->fetchOne('SELECT latitude FROM waybills_location WHERE id = ?', [$id]));
+        $payload['latitude'] = '1';
+        $payload['longitude'] = '2';
+        $this->client->request('POST', '/cabinet/waybill/locations/'.$id, $payload);
+        self::assertResponseStatusCodeSame(422);
+        self::assertEquals(0.0, $connection->fetchOne('SELECT latitude FROM waybills_location WHERE id = ?', [$id]));
+
+        $crawler = $this->client->request('GET', '/cabinet/waybills/profile/edit');
+        $location = $crawler->filter('#driver-profile-form')->form()->getPhpValues()['base'];
+        $payload = [...$location, '_token' => $this->csrfToken('waybill_location_edit'), 'latitude' => '', 'longitude' => ''];
+        $this->client->request('POST', '/cabinet/waybill/locations/'.$id, $payload);
+        self::assertResponseIsSuccessful();
+        self::assertNull($connection->fetchOne('SELECT latitude FROM waybills_location WHERE id = ?', [$id]));
+        self::assertNull($connection->fetchOne('SELECT longitude FROM waybills_location WHERE id = ?', [$id]));
     }
 
     public function test_invalid_values_are_preserved_and_domain_errors_shown(): void
@@ -582,6 +774,181 @@ final class DriverProfileControllerTest extends WebTestCase
         self::assertSame('Склад', $connection->fetchOne("SELECT route_settings->'destinations'->0->'location'->>'street' FROM waybills_driver_profile"));
     }
 
+    public function test_location_page_preserves_id_input_and_requires_explicit_repeated_conflict_confirmation(): void
+    {
+        $this->post($this->data());
+        $connection = static::getContainer()->get(EntityManagerInterface::class)->getConnection();
+        $id = $connection->fetchOne("SELECT route_settings->'destinations'->0->'location'->>'id' FROM waybills_driver_profile");
+        $url = '/cabinet/waybill/locations/'.$id.'/edit';
+        $crawler = $this->client->request('GET', $url);
+        self::assertResponseIsSuccessful();
+        $values = $crawler->filter('#location-page-form')->form()->getPhpValues();
+        $values['location']['street'] = 'Моя улица';
+        $values['location']['streetType'] = 'avenue';
+        $values['location']['latitude'] = '0';
+        $values['location']['longitude'] = '0';
+        $connection->executeStatement('UPDATE waybills_location SET street = ? WHERE id = ?', ['Первая правка', $id]);
+        $crawler = $this->client->request('POST', $url, $values);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorTextContains('body', 'Первая правка');
+        self::assertSelectorTextContains('body', 'Моя улица');
+        self::assertSelectorTextContains('body', 'Широта: 0');
+        self::assertSelectorExists('select[name="location[streetType]"] option[value="avenue"][selected]');
+        $confirmed = $crawler->filter('#location-conflict-confirm')->form()->getPhpValues();
+        $connection->executeStatement('UPDATE waybills_location SET street = ? WHERE id = ?', ['Вторая правка', $id]);
+        $crawler = $this->client->request('POST', $url, $confirmed);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorTextContains('body', 'Вторая правка');
+        self::assertSelectorTextContains('body', 'Моя улица');
+        self::assertSame('Вторая правка', $connection->fetchOne('SELECT street FROM waybills_location WHERE id = ?', [$id]));
+        $confirmed = $crawler->filter('#location-conflict-confirm')->form()->getPhpValues();
+        $confirmed['location']['street'] = 'Подмена';
+        $this->client->request('POST', $url, $confirmed);
+        self::assertResponseRedirects($url);
+        self::assertSame('Моя улица', $connection->fetchOne('SELECT street FROM waybills_location WHERE id = ?', [$id]));
+        self::assertSame($id, $connection->fetchOne("SELECT route_settings->'destinations'->0->'location'->>'id' FROM waybills_driver_profile"));
+        $this->client->request('POST', $url, $confirmed);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorTextContains('body', 'Исходные данные устарели');
+        self::assertSame('Моя улица', $connection->fetchOne('SELECT street FROM waybills_location WHERE id = ?', [$id]));
+    }
+
+    public function test_location_page_merges_partial_input_with_each_reviewed_current_version(): void
+    {
+        $this->post($this->data());
+        $connection = static::getContainer()->get(EntityManagerInterface::class)->getConnection();
+        $id = $connection->fetchOne("SELECT route_settings->'destinations'->0->'location'->>'id' FROM waybills_driver_profile");
+        $url = '/cabinet/waybill/locations/'.$id.'/edit';
+        $crawler = $this->client->request('GET', $url);
+        $values = $crawler->filter('#location-page-form')->form()->getPhpValues();
+        $values['location'] = ['enterprise' => 'Моё предприятие'];
+        $connection->executeStatement('UPDATE waybills_location SET latitude = ?, longitude = ?, street_type = ? WHERE id = ?', [1, 2, 'avenue', $id]);
+        $crawler = $this->client->request('POST', $url, $values);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorTextContains('#location-review-result', 'Широта: 1');
+        self::assertSelectorTextContains('#location-review-result', 'Долгота: 2');
+        self::assertSelectorTextContains('#location-review-result', 'Тип улицы: avenue');
+        self::assertSelectorTextContains('#location-review-result', 'Предприятие: Моё предприятие');
+        $confirmed = $crawler->filter('#location-conflict-confirm')->form()->getPhpValues();
+        $connection->executeStatement('UPDATE waybills_location SET latitude = ?, longitude = ?, house = ? WHERE id = ?', [3, 4, '9', $id]);
+        $crawler = $this->client->request('POST', $url, $confirmed);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorTextContains('#location-review-result', 'Широта: 3');
+        self::assertSelectorTextContains('#location-review-result', 'Долгота: 4');
+        self::assertSelectorTextContains('#location-review-result', 'Дом: 9');
+        self::assertSelectorTextContains('#location-review-result', 'Предприятие: Моё предприятие');
+        $this->client->request('POST', $url, $confirmed);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorTextNotContains('body', 'Подтверждение устарело');
+        $confirmed = $crawler->filter('#location-conflict-confirm')->form()->getPhpValues();
+        $this->client->request('POST', $url, $confirmed);
+        self::assertResponseRedirects($url);
+        $saved = $connection->fetchAssociative('SELECT latitude, longitude, street_type, house, enterprise FROM waybills_location WHERE id = ?', [$id]);
+        self::assertEquals(3, $saved['latitude']);
+        self::assertEquals(4, $saved['longitude']);
+        self::assertSame('avenue', $saved['street_type']);
+        self::assertSame('9', $saved['house']);
+        self::assertSame('Моё предприятие', $saved['enterprise']);
+    }
+
+    public function test_location_page_keeps_invalid_input_and_rejects_invalid_csrf(): void
+    {
+        $this->post($this->data());
+        $connection = static::getContainer()->get(EntityManagerInterface::class)->getConnection();
+        $id = $connection->fetchOne("SELECT route_settings->'destinations'->0->'location'->>'id' FROM waybills_driver_profile");
+        $url = '/cabinet/waybill/locations/'.$id.'/edit';
+        $crawler = $this->client->request('GET', $url);
+        $values = $crawler->filter('#location-page-form')->form()->getPhpValues();
+        $forged = $values;
+        $forged['location']['street'] = 'Подмена';
+        $forged['locationProof'] = 'invalid';
+        $this->client->request('POST', $url, $forged);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame('Склад', $connection->fetchOne('SELECT street FROM waybills_location WHERE id = ?', [$id]));
+        $values['location']['latitude'] = '0';
+        $values['location']['longitude'] = '';
+        $this->client->request('POST', $url, $values);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorExists('input[name="location[latitude]"][value="0"]');
+        self::assertSame('Склад', $connection->fetchOne('SELECT street FROM waybills_location WHERE id = ?', [$id]));
+        $values['_token'] = 'invalid';
+        $this->client->request('POST', $url, $values);
+        self::assertResponseStatusCodeSame(403);
+    }
+
+    public function test_destination_conflict_without_js_requires_review_and_rechecks_concurrent_changes(): void
+    {
+        $this->post($this->data());
+        $crawler = $this->client->request('GET', '/cabinet/waybills/profile/edit');
+        $profile = $crawler->filter('#driver-profile-form')->form()->getPhpValues();
+        $location = $profile['destinations'][0]['location'];
+        $id = $location['id'];
+        $payload = [...$location, '_token' => $this->csrfToken('waybills_route_destination'), 'snapshotSignature' => $profile['snapshotSignature'], 'index' => '0', 'distance' => '25', 'streetType' => 'avenue', 'latitude' => '0', 'longitude' => '0'];
+        $connection = static::getContainer()->get(EntityManagerInterface::class)->getConnection();
+        $connection->executeStatement('UPDATE waybills_location SET street = ? WHERE id = ?', ['Первая правка', $id]);
+
+        $crawler = $this->client->request('POST', '/cabinet/waybills/profile/destinations', $payload);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorTextContains('body', 'Первая правка');
+        self::assertSelectorTextContains('body', 'Широта: 0');
+        self::assertSelectorExists('input[name="selectedIndex"][value="0"]');
+        self::assertSelectorNotExists('button[value="confirm_destination"]');
+        self::assertSelectorNotExists('button[value="save_destination"]');
+        $values = $crawler->filter('#destination-conflict-form')->form()->getPhpValues();
+        self::assertSame($payload['locationProof'], $values['locationProof']);
+        self::assertSame($payload['snapshotSignature'], $values['snapshotSignature']);
+        $values['action'] = 'review_destination';
+        $values['selectedIndex'] = '0';
+        $crawler = $this->client->request('POST', '/cabinet/waybills/profile/destinations', $values);
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('body', 'Первая правка');
+        self::assertSelectorTextContains('body', 'Тип улицы: avenue');
+        self::assertSelectorExists('button[value="confirm_destination"]');
+        $confirmed = $crawler->filter('#destination-conflict-form')->form()->getPhpValues();
+        $confirmed['action'] = 'confirm_destination';
+        $tampered = $confirmed;
+        $tampered['snapshotSignature'] = 'invalid';
+        $this->client->request('POST', '/cabinet/waybills/profile/destinations', $tampered);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame('Первая правка', $connection->fetchOne('SELECT street FROM waybills_location WHERE id = ?', [$id]));
+        $tampered = $confirmed;
+        $tampered['_token'] = 'invalid';
+        $this->client->request('POST', '/cabinet/waybills/profile/destinations', $tampered);
+        self::assertResponseStatusCodeSame(403);
+        $connection->executeStatement('UPDATE waybills_location SET street = ? WHERE id = ?', ['Вторая правка', $id]);
+        $crawler = $this->client->request('POST', '/cabinet/waybills/profile/destinations', $confirmed);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorTextContains('body', 'Вторая правка');
+        self::assertSelectorTextContains('body', 'Широта: 0');
+        self::assertSelectorNotExists('button[value="confirm_destination"]');
+        self::assertSame('Вторая правка', $connection->fetchOne('SELECT street FROM waybills_location WHERE id = ?', [$id]));
+
+        $values = $crawler->filter('#destination-conflict-form')->form()->getPhpValues();
+        $values['action'] = 'review_destination';
+        $values['selectedIndex'] = '0';
+        $crawler = $this->client->request('POST', '/cabinet/waybills/profile/destinations', $values);
+        $values = $crawler->filter('#destination-conflict-form')->form()->getPhpValues();
+        $values['action'] = 'confirm_destination';
+        $this->client->request('POST', '/cabinet/waybills/profile/destinations', $values);
+        self::assertResponseRedirects();
+        self::assertSame('Склад', $connection->fetchOne('SELECT street FROM waybills_location WHERE id = ?', [$id]));
+    }
+
+    public function test_destination_review_rejects_wrong_row_and_keeps_input(): void
+    {
+        $data = $this->data();
+        $data['destinations'][] = ['location' => ['country' => 'Россия', 'city' => 'Москва', 'cityType' => 'city', 'street' => 'Вторая', 'house' => '1'], 'distance' => '20'];
+        $this->post($data);
+        $crawler = $this->client->request('GET', '/cabinet/waybills/profile/edit');
+        $profile = $crawler->filter('#driver-profile-form')->form()->getPhpValues();
+        $payload = [...$profile['destinations'][0]['location'], '_token' => $this->csrfToken('waybills_route_destination'), 'snapshotSignature' => $profile['snapshotSignature'], 'index' => '0', 'distance' => '77', 'action' => 'review_destination', 'selectedIndex' => '1'];
+        $this->client->request('POST', '/cabinet/waybills/profile/destinations', $payload);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorTextContains('body', 'Выберите строку с той же точкой');
+        self::assertSelectorExists('input[name="distance"][value="77"]');
+        self::assertSelectorNotExists('button[value="confirm_destination"]');
+    }
+
     public function test_deleting_a_destination_by_location_remaps_the_selected_indexes(): void
     {
         $data = $this->data();
@@ -744,6 +1111,14 @@ final class DriverProfileControllerTest extends WebTestCase
         $crawler = $this->client->request('POST', '/cabinet/waybills/profile/edit', $values);
         $reviewed = $crawler->filter('#driver-profile-form')->form()->getPhpValues();
         $reviewed['action'] = 'confirm_conflict';
+
+        $changedInput = $reviewed;
+        $changedInput['destinations'][0]['location']['latitude'] = '0';
+        $changedInput['destinations'][0]['location']['longitude'] = '0';
+        $this->client->request('POST', '/cabinet/waybills/profile/edit', $changedInput);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorTextContains('.form-alert', 'изменились после просмотра');
+        self::assertSelectorExists('input[name="destinations[0][location][latitude]"][value="0"]');
 
         $tampered = $reviewed;
         $tampered['reviewSignature'] = 'invalid';

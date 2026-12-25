@@ -18,9 +18,11 @@ interface LocationSnapshotSigner
     public function sign(string $context, Location ...$locations): string;
 
     /**
-     * Обновляет подпись после явного сохранения точки, не требуя перезагрузки формы.
+     * Заменяет ранее подписанный снимок только по подтверждённому сервером переходу.
+     * Снимки должны быть получены вызывающим кодом при сохранении под блокировкой.
+     * При недействительном receipt или несовпадении снимка возвращает null.
      */
-    public function refresh(string $context, string $receipt, Location $location): ?string;
+    public function refreshTransition(string $context, string $receipt, Location $before, Location $after): ?string;
 
     /**
      * @return array<string, string>|null карта id → хеш снимка, либо null при подделке/повреждении

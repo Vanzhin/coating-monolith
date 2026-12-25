@@ -32,7 +32,7 @@ final class DriverProfileFormMapper
             'snils' => $profile->driverDetails?->snils->formatted() ?? '',
             'base' => null === $profile->routeSettings ? [
                 'id' => null, 'title' => Location::DEFAULT_COUNTRY, 'country' => Location::DEFAULT_COUNTRY,
-                'city' => null, 'cityType' => null, 'street' => '', 'house' => '',
+                'city' => null, 'cityType' => null, 'streetType' => null, 'street' => '', 'house' => '',
                 'enterprise' => null, 'latitude' => null, 'longitude' => null,
             ] : $this->locationMapper->present($profile->routeSettings->base),
             'destinations' => array_map(fn (Destination $destination) => [
@@ -46,7 +46,7 @@ final class DriverProfileFormMapper
     /**
      * @param array<string, mixed> $data
      *
-     * @return array{DriverDetails, RouteSettings}
+     * @return array{DriverDetails, RouteSettings, bool, list<bool>}
      */
     public function toDomain(array $data, GetOwnDriverProfileQueryResult $profile): array
     {
@@ -59,9 +59,15 @@ final class DriverProfileFormMapper
             $date = $profile->driverDetails->licenseIssuedAt;
         }
         $destinations = [];
+        $coordinatesProvided = [];
         foreach ($data['destinations'] ?? [] as $row) {
+            $coordinatesProvided[] = $this->coordinatesProvided($row['location'] ?? []);
+            $location = is_array($row['location'] ?? null) ? $row['location'] : [];
+            if (array_key_exists('enterprise', $row)) {
+                $location['enterprise'] = null === $row['enterprise'] ? null : (string) $row['enterprise'];
+            }
             $destinations[] = new Destination(
-                $this->location($row['location'] ?? [], isset($row['enterprise']) ? (string) $row['enterprise'] : null),
+                $this->location($location),
                 $this->integer($row['distance'] ?? ''),
             );
         }
@@ -74,16 +80,19 @@ final class DriverProfileFormMapper
                 (string) ($data['snils'] ?? ''),
             ),
             new RouteSettings($this->location($data['base'] ?? []), ...$destinations),
+            $this->coordinatesProvided($data['base'] ?? []),
+            $coordinatesProvided,
         ];
     }
 
-    private function location(mixed $data, ?string $enterprise = null): Location
+    public function coordinatesProvided(mixed $data): bool
     {
-        if (is_array($data)) {
-            unset($data['latitude'], $data['longitude']);
-        }
+        return is_array($data) && (array_key_exists('latitude', $data) || array_key_exists('longitude', $data));
+    }
 
-        return $this->locationMapper->fromArray($data, $enterprise);
+    private function location(mixed $data): Location
+    {
+        return $this->locationMapper->fromArray($data);
     }
 
     private function integer(mixed $value): int

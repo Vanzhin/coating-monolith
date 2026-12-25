@@ -227,6 +227,16 @@ final readonly class WaybillRepository implements WaybillRepositoryInterface
         unset($this->originalNumbers[$waybill]);
     }
 
+    public function lockNumberCounter(string $driverOwnerId): void
+    {
+        if (!$this->connection->isTransactionActive()) {
+            throw new \LogicException('Счётчик путевых листов блокируется только в транзакции.');
+        }
+        if (false === $this->connection->fetchOne('SELECT id FROM waybills_driver_profile WHERE owner_id = ? FOR UPDATE', [$driverOwnerId])) {
+            throw new AppException('Не удалось обновить нумерацию путевых листов. Проверьте карточку водителя.');
+        }
+    }
+
     public function nextNumber(string $driverOwnerId): int
     {
         if (!$this->connection->isTransactionActive()) {

@@ -1,0 +1,73 @@
+{% extends '/cabinet/waybill/base.html.twig' %}
+
+{% block title %}{{ parent() }} | Конфликт направления{% endblock %}
+
+{% block content %}
+    <div class="wb-list wb-form-screen">
+        <h1 class="wb-h1">Проверка направления</h1>
+        {% if error %}<div id="destination-error" class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
+        <div class="wb-card mb-3">
+            <h2 class="wb-sec-title">Ваши введённые значения</h2>
+            {% include 'cabinet/waybill/location/_conflict_values.html.twig' with {values: data} only %}
+            <div>Расстояние: {{ data.distance|default('') }} км</div>
+            <p class="wb-hint">Данные не сохранены. При подтверждении эти значения могут заменить актуальные, включая координаты и тип улицы.</p>
+        </div>
+        <form id="destination-conflict-form" method="post" action="{{ path('app_cabinet_waybills_profile_destination_add') }}">
+            <input type="hidden" name="_token" value="{{ csrf_token('waybills_route_destination') }}">
+            {% set editableFields = {country: 'Страна', cityType: 'Тип населённого пункта', city: 'Населённый пункт', streetType: 'Тип улицы', street: 'Улица', house: 'Дом', enterprise: 'Предприятие', latitude: 'Широта', longitude: 'Долгота', distance: 'Расстояние до базы, км'} %}
+            {% for key, value in data %}
+                {% if key not in ['index', 'snapshotSignature', 'locationProof'] and (confirmation or key not in editableFields|keys) %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endif %}
+            {% endfor %}
+            {% if confirmation %}
+                <input type="hidden" name="index" value="{{ confirmation.index }}">
+                <input type="hidden" name="snapshotSignature" value="{{ confirmation.signature }}">
+                <input type="hidden" name="locationProof" value="{{ confirmation.proof }}">
+                {% if confirmation.current %}
+                    <div class="wb-card mb-3">
+                        <h2 class="wb-sec-title">Выбранная актуальная строка № {{ confirmation.index + 1 }}</h2>
+                        {% include 'cabinet/waybill/location/_conflict_values.html.twig' with {values: confirmation.current.location} only %}
+                        <div>Расстояние: {{ confirmation.current.distance }} км</div>
+                    </div>
+                {% endif %}
+                {% if confirmation.location %}
+                    <div class="wb-card mb-3">
+                        <h2 class="wb-sec-title">Актуальная точка справочника</h2>
+                        {% include 'cabinet/waybill/location/_conflict_values.html.twig' with {values: confirmation.location} only %}
+                    </div>
+                {% endif %}
+                <button type="submit" name="action" value="confirm_destination" class="btn btn-warning">Подтвердить и сохранить мои значения</button>
+            {% else %}
+                <input type="hidden" name="index" value="{{ data.index|default('') }}">
+                <input type="hidden" name="snapshotSignature" value="{{ data.snapshotSignature|default('') }}">
+                <input type="hidden" name="locationProof" value="{{ data.locationProof|default('') }}">
+                <div class="wb-card mb-3">
+                    <h2 class="wb-sec-title">Исправить введённые значения</h2>
+                    <div class="row g-2">
+                        {% for key, label in editableFields %}
+                            {% if data[key] is defined %}
+                                <div class="col-md-6"><div class="wb-field"><div class="wb-field-body">
+                                    <label class="wb-field-label" for="conflict-{{ key }}">{{ label }}</label>
+                                    <input class="wb-field-control" id="conflict-{{ key }}" name="{{ key }}" value="{{ data[key] }}">
+                                </div></div></div>
+                            {% endif %}
+                        {% endfor %}
+                    </div>
+                </div>
+                {% if data.index|default('') is not empty %}
+                    <div class="wb-card mb-3">
+                        <h2 class="wb-sec-title">Выберите актуальную строку</h2>
+                        {% for destination in destinations %}
+                            <div class="mb-3">
+                                <label><input type="radio" name="selectedIndex" value="{{ destination.index }}"> Строка № {{ destination.index + 1 }}, {{ destination.distance }} км</label>
+                                {% include 'cabinet/waybill/location/_conflict_values.html.twig' with {values: destination.location} only %}
+                            </div>
+                        {% else %}<div>Направления больше не существуют.</div>{% endfor %}
+                    </div>
+                {% endif %}
+                {% if not conflict %}<button type="submit" name="action" value="save_destination" class="btn btn-primary">Сохранить исправленные значения</button>{% endif %}
+                <button type="submit" name="action" value="review_destination" class="btn btn-outline-secondary">Проверить перед подтверждением</button>
+            {% endif %}
+            <a href="{{ path('app_cabinet_waybills_profile_edit') }}" class="btn btn-outline-secondary">Вернуться к профилю</a>
+        </form>
+    </div>
+{% endblock %}

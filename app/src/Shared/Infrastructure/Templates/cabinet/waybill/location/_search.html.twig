@@ -5,6 +5,9 @@
         <input id="{{ searchId }}" type="text" class="{{ styled ? 'wb-field-control' : 'form-control' }}" placeholder="Начните вводить адрес…"
                data-controller="typeahead" {% if target|default('') %}data-{{ target }}-target="searchInput"{% endif %}
                data-typeahead-endpoint-value="{{ path('app_cabinet_waybill_location_suggest') }}"
+               data-typeahead-secondary-endpoint-value="{{ path('app_cabinet_waybill_address_suggest') }}"
+               data-typeahead-secondary-source-value="dadata"
+               data-typeahead-secondary-csrf-value="{{ csrf_token('waybill_address_suggest') }}"
                data-typeahead-create-url-value="{{ path('app_cabinet_waybill_location_quick') }}"
                {% if createEvent|default(false) %}data-typeahead-create-event-value="true"{% else %}data-typeahead-create-modal-value="location-create-modal"{% endif %}
                data-typeahead-hidden-name-value="{{ hiddenName }}" data-typeahead-min-length-value="1"

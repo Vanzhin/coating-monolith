@@ -17,23 +17,33 @@ test('Bootstrap route picker keeps one modal, blocks unselected search and resto
         const route = fs.readFileSync('assets/controllers/route_destination_modal_controller.js', 'utf8')
             .replace(/^import .*;$/gm, '')
             .replace('export default class extends Controller', 'class RouteController extends Stimulus.Controller');
+        const address = fs.readFileSync('assets/location_address.js', 'utf8').replaceAll('export ', '');
+        const fields = fs.readFileSync('assets/controllers/location_fields_controller.js', 'utf8')
+            .replace(/^import .*;$/gm, '')
+            .replace('export default class extends Controller', 'class LocationFieldsController extends Stimulus.Controller');
         const html = `<!doctype html><html><body>
             <button id="opener" data-bs-toggle="modal" data-bs-target="#routeDestinationModal">Открыть</button><div data-controller="route-destination-modal">
-            <div class="modal" id="routeDestinationModal" data-route-destination-modal-target="modal" data-action="typeahead:selected->route-destination-modal#select typeahead:create->route-destination-modal#createFromSearch input->route-destination-modal#manualInput change->route-destination-modal#searchChanged hide.bs.modal->route-destination-modal#preventBusyHide">
-            <div class="modal-dialog"><div class="modal-content"><form id="route-form">
-            <input id="route-search" data-controller="typeahead" data-typeahead-hidden-name-value="id" data-typeahead-require-selection-value="true" data-typeahead-create-event-value="true" data-typeahead-min-length-value="1">
-            <input name="locationProof" data-route-destination-modal-target="locationProof">
-            ${['country', 'cityType', 'city', 'street', 'house', 'enterprise', 'latitude', 'longitude', 'distance'].map(field => `<input name="${field}" data-route-destination-modal-target="${field}">`).join('')}
+            <div class="modal" id="routeDestinationModal" data-route-destination-modal-target="modal" data-action="typeahead:create->route-destination-modal#createFromSearch hide.bs.modal->route-destination-modal#preventBusyHide">
+            <div class="modal-dialog"><div class="modal-content"><form id="route-form" data-controller="location-fields" data-route-destination-modal-target="addressFields" data-action="submit->route-destination-modal#submit typeahead:selected->location-fields#select input->location-fields#refresh change->location-fields#refresh">
+            <div><input id="route-search" data-controller="typeahead" data-location-fields-target="searchInput" data-typeahead-hidden-name-value="id" data-typeahead-require-selection-value="true" data-typeahead-create-event-value="true" data-typeahead-min-length-value="1"><input type="hidden" name="id" data-location-fields-target="locationId"></div>
+            <input name="locationProof" data-route-destination-modal-target="locationProof" data-location-fields-target="locationProof">
+            <span data-location-fields-target="selectedIndicator" hidden>Выбрано</span>
+            ${['country', 'cityType', 'city', 'streetType', 'street', 'house', 'enterprise', 'latitude', 'longitude'].map(field => `<input name="${field}" data-route-destination-modal-target="${field}" data-location-fields-target="${field}">`).join('')}
+            <input name="distance" data-route-destination-modal-target="distance">
             <button type="submit">Сохранить</button><button type="button" data-bs-dismiss="modal">Отмена</button>
             </form></div></div></div></div>${scripts}
             <script>
             function showToast() {}
             function updateLocationRouteState() {}
+            function updateLocationCard() {}
             function formatDestinationSelection() {}
+            ${address}
+            ${fields}
             ${typeahead}
             ${route}
             window.Stimulus = Stimulus.Application.start();
             window.Stimulus.register('typeahead', TypeaheadController);
+            window.Stimulus.register('location-fields', LocationFieldsController);
             window.Stimulus.register('route-destination-modal', RouteController);
             window.fetch = async () => ({ok:true, json:async () => ({items:[],hasMore:false})});
             setTimeout(() => {
@@ -44,14 +54,22 @@ test('Bootstrap route picker keeps one modal, blocks unselected search and resto
                 const opener = document.querySelector('#opener');
                 opener.focus();
                 let posted = 0;
-                form.addEventListener('submit', e => { e.preventDefault(); posted++; });
+                form.addEventListener('submit', e => { if (!e.defaultPrevented) posted++; e.preventDefault(); });
                 modal.addEventListener('shown.bs.modal', () => {
                     picker._choose({id:'A',title:'Адрес A',country:'Россия',city:'Москва',cityType:'city',street:'Лесная',house:'1',approvalProof:'proof-A'});
                     form.elements.distance.value = '25';
+                    form.elements.enterprise.value = 'Склад';
+                    picker._choose({source:'dadata',label:'Неполный адрес',country:'Россия',city:'Курган',cityType:'',streetType:'street',street:'Новая',house:'',latitude:0,longitude:0});
+                    const candidate = {id:form.elements.id.value, proof:form.elements.locationProof.value, city:form.elements.city.value,
+                        enterprise:form.elements.enterprise.value, latitude:form.elements.latitude.value, longitude:form.elements.longitude.value,
+                        selected:!form.querySelector('[data-location-fields-target="selectedIndicator"]').hidden};
+                    form.elements.house.value = '2'; form.elements.house.dispatchEvent(new Event('input',{bubbles:true}));
+                    const edited = {latitude:form.elements.latitude.value, longitude:form.elements.longitude.value, distance:form.elements.distance.value};
+                    picker._choose({id:'A',title:'Адрес A',country:'Россия',city:'Москва',cityType:'city',street:'Лесная',house:'1',approvalProof:'proof-A'});
                     search.value = 'Адрес B'; search.dispatchEvent(new Event('input',{bubbles:true}));
                     form.requestSubmit();
                     picker._create('Адрес B');
-                    const result = {posted, id: form.elements.id.value, proof: form.elements.locationProof.value, city: form.elements.city.value,
+                    const result = {candidate, edited, posted, id: form.elements.id.value, proof: form.elements.locationProof.value, city: form.elements.city.value,
                         distance: form.elements.distance.value, query: search.value, focused: document.activeElement.name,
                         open: document.body.classList.contains('modal-open'), backdrops: document.querySelectorAll('.modal-backdrop').length,
                         modals: document.querySelectorAll('.modal.show').length};
@@ -71,7 +89,7 @@ test('Bootstrap route picker keeps one modal, blocks unselected search and resto
         const match = output.match(/<pre id="result">([^<]+)<\/pre>/);
         assert.ok(match, output.slice(-3000));
         const result = JSON.parse(match[1]);
-        assert.deepEqual(result, { posted: 0, id: '', proof: '', city: 'Москва', distance: '25', query: 'Адрес B', focused: 'city', open: true, backdrops: 1, modals: 1, closed: true, focusAfterClose: 'opener' });
+        assert.deepEqual(result, { candidate: { id:'', proof:'', city:'Курган', enterprise:'Склад', latitude:'0', longitude:'0', selected:false }, edited: { latitude:'', longitude:'', distance:'25' }, posted: 0, id: '', proof: '', city: 'Москва', distance: '25', query: 'Адрес B', focused: 'city', open: true, backdrops: 1, modals: 1, closed: true, focusAfterClose: 'opener' });
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -87,6 +105,7 @@ test('unselected search reopens the collapsed trip and focuses its warning', { s
         const locationFields = fs.readFileSync('assets/controllers/location_fields_controller.js', 'utf8')
             .replace(/^import .*;$/gm, '')
             .replace('export default class extends Controller', 'class LocationFieldsController extends Stimulus.Controller');
+        const address = fs.readFileSync('assets/location_address.js', 'utf8').replaceAll('export ', '');
         const html = `<!doctype html><html><body><form id="form">
             <details id="trip"><summary>Поездка</summary>
               <div data-controller="location-fields" data-action="typeahead:invalid->location-fields#showSearch">
@@ -97,6 +116,7 @@ test('unselected search reopens the collapsed trip and focuses its warning', { s
             </details><button type="submit">Сохранить</button></form>
             <script src="${stimulus}"></script><script>
               function updateLocationCard() {}
+              ${address}
               ${typeahead}
               ${locationFields}
               window.Stimulus = Stimulus.Application.start();

@@ -8,6 +8,7 @@ use App\Shared\Application\Command\CommandHandlerInterface;
 use App\Shared\Domain\ValueObject\DateTimeInterval;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Shared\Infrastructure\Exception\ForbiddenException;
+use App\Waybills\Application\DTO\TripInput;
 use App\Waybills\Application\Service\AccessControl\WaybillAccessControl;
 use App\Waybills\Application\Service\LocationCatalog;
 use App\Waybills\Application\Service\RouteSnapshotSigner;
@@ -15,6 +16,7 @@ use App\Waybills\Application\Service\WaybillRouteBuilder;
 use App\Waybills\Application\UseCase\Command\CreateWaybill\CreateWaybillCommand;
 use App\Waybills\Application\UseCase\Command\UpdateWaybill\UpdateWaybillCommand;
 use App\Waybills\Domain\Aggregate\Waybill\OdometerRange;
+use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Waybill\Waybill;
 use App\Waybills\Domain\Repository\VehicleRepositoryInterface;
 use App\Waybills\Domain\Repository\WaybillRepositoryInterface;
@@ -54,6 +56,8 @@ final readonly class FillWaybillRouteCommandHandler implements CommandHandlerInt
         $previous = $this->waybills->findPredecessor($waybill);
         $departure = null === $previous ? $this->locations->actualize($vehicle->initialLocation()) : null;
         $trips = $this->locations->restoreTripCoordinates($waybill, $settings, $previous, ...$source->trips);
+        $changes = $this->locations->pendingTripCoordinateChanges(...$source->trips);
+        $trips = $this->overlayTripCoordinates($trips, $changes);
         $fixedRoute = $this->routes->buildFixedWithDeparture($waybill, $source->period, $previous, $source->routePresent, $departure, ...$trips);
         if (null === $fixedRoute) {
             throw new AppException('Для автоматического заполнения укажите маршрут.');
@@ -106,6 +110,28 @@ final readonly class FillWaybillRouteCommandHandler implements CommandHandlerInt
         }
 
         return FillWaybillRouteCommandResult::success($route, $usedDestinations);
+    }
+
+    /**
+     * @param list<TripInput> $trips
+     * @param array<string, array{after: \App\Waybills\Domain\Aggregate\Route\Location}> $changes
+     * @return list<TripInput>
+     */
+    private function overlayTripCoordinates(array $trips, array $changes): array
+    {
+        return array_map(static function (TripInput $trip) use ($changes): TripInput {
+            $id = $trip->destination->location->id;
+            $change = null === $id ? null : ($changes[(string) $id] ?? null);
+            if (null === $change) {
+                return $trip;
+            }
+
+            return new TripInput(
+                $trip->id, $trip->date, new Destination($change['after'], $trip->destination->distance),
+                $trip->origin, $trip->pairId, $trip->originalDate, $trip->originalDestination,
+                $trip->coordinateUpdate, $trip->locationProof, $trip->coordinateOriginal,
+            );
+        }, $trips);
     }
 
     /** @return array{Waybill, int} */

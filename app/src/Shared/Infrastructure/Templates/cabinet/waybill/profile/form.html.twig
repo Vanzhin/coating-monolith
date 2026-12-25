@@ -26,19 +26,27 @@
                 {% if review %}
                     <div class="wb-card mb-3">
                         <h2 class="wb-sec-title">Актуальные маршруты</h2>
-                        <p class="wb-hint">Проверьте базу и направления. Подтверждение сохранит ваши поля формы поверх показанных данных, включая состав направлений и расстояния.</p>
+                        <p class="wb-hint">Подтверждение сохранит введённые ниже значения поверх актуальных, включая тип улицы, координаты, состав направлений и расстояния.</p>
                         <div class="wb-meta-k">Базовая точка</div>
-                        <div class="wb-meta-v">{{ review.settings.base.title }}</div>
-                        {% for destination in review.settings.destinations %}
-                            <div class="wb-dir"><div class="wb-dir-info"><div class="wb-dir-addr">{{ destination.location.title }}</div></div><div class="wb-dir-dist">{{ destination.distance }} км</div></div>
+                        {% include 'cabinet/waybill/location/_conflict_values.html.twig' with {values: review.base} only %}
+                        {% for destination in review.destinations %}
+                            <div class="wb-meta-k mt-2">Актуальное направление, {{ destination.distance }} км</div>
+                            {% include 'cabinet/waybill/location/_conflict_values.html.twig' with {values: destination.location} only %}
                         {% else %}
                             <div class="text-body-secondary">Направления не добавлены</div>
                         {% endfor %}
                         {% if review.additionalLocations is not empty %}
                             <div class="wb-meta-k mt-2">Выбранные в форме точки</div>
-                            {% for location in review.additionalLocations %}<div class="wb-meta-v">{{ location.title }}</div>{% endfor %}
+                            {% for location in review.additionalValues %}<div class="wb-meta-k mt-2">Точка</div>{% include 'cabinet/waybill/location/_conflict_values.html.twig' with {values: location} only %}{% endfor %}
                         {% endif %}
+                        <div class="wb-meta-k mt-2">Будет сохранена ваша базовая точка</div>
+                        {% include 'cabinet/waybill/location/_conflict_values.html.twig' with {values: data.base|default({})} only %}
+                        {% for destination in data.destinations|default([]) %}
+                            <div class="wb-meta-k mt-2">Будет сохранено ваше направление, {{ destination.distance|default('') }} км</div>
+                            {% include 'cabinet/waybill/location/_conflict_values.html.twig' with {values: destination.location|default({})} only %}
+                        {% else %}<div>Направления будут удалены</div>{% endfor %}
                         <input type="hidden" name="reviewSignature" value="{{ review.signature }}">
+                        <input type="hidden" name="reviewInputFingerprint" value="{{ review.inputFingerprint }}">
                         {% for proof in review.proofs %}<input type="hidden" name="reviewLocationProofs[]" value="{{ proof }}">{% endfor %}
                         <button type="submit" name="action" value="confirm_conflict" class="btn btn-warning mt-2">Подтвердить и сохранить мои данные</button>
                     </div>

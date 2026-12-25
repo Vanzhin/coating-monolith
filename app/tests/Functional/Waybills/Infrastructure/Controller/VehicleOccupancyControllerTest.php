@@ -72,6 +72,7 @@ final class VehicleOccupancyControllerTest extends WebTestCase
             }
         }
 
+        $connection->executeStatement('ALTER TABLE pg_temp.waybills_location ADD COLUMN street_type TEXT');
         $this->first = $this->user();
         $this->second = $this->user();
         $vehicle = new Vehicle(

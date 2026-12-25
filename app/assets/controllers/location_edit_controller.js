@@ -1,5 +1,6 @@
 import { Controller } from '@hotwired/stimulus';
 import { showToast } from '../flash_toast.js';
+import { conflictValues } from '../location_conflict.js';
 
 /**
  * Явное сохранение точки справочника из карточки поездки. Открывается по кнопке
@@ -8,31 +9,42 @@ import { showToast } from '../flash_toast.js';
  * чтобы утверждение не требовало перезагрузки и потери введённых значений.
  */
 export default class extends Controller {
-    static targets = ['form', 'country', 'cityType', 'city', 'street', 'house', 'enterprise', 'latitude', 'longitude', 'receipt', 'proof', 'errorBox', 'conflictBox', 'conflictAddress'];
+    static targets = ['form', 'addressFields', 'receipt', 'proof', 'errorBox', 'conflictBox', 'conflictAddress', 'conflictProposed'];
 
     connect() {
+        this.modal = this.element.querySelector('#locationEditModal');
+        this.onModalHide = (event) => {
+            if (this.busy && !this.allowModalHide) event.preventDefault();
+        };
+        this.modal?.addEventListener('hide.bs.modal', this.onModalHide);
         this.element.querySelectorAll('[data-role="location-edit"]').forEach((trigger) => {
             trigger.hidden = !trigger.dataset.locationId || trigger.dataset.locationCanEdit !== 'true';
         });
     }
 
+    disconnect() {
+        this.modal?.removeEventListener('hide.bs.modal', this.onModalHide);
+    }
+
     open(event) {
         event.preventDefault();
+        if (this.busy) return;
         const anchor = event.currentTarget;
         const data = anchor.dataset;
         this.activeId = data.locationId ?? '';
         this.formTarget.action = data.updateUrl ?? '';
-        this.fill({
+        this.application.getControllerForElementAndIdentifier(this.addressFieldsTarget, 'location-fields').fill({
             country: data.locationCountry ?? '',
             cityType: data.locationCityType ?? '',
             city: data.locationCity ?? '',
+            streetType: data.locationStreetType ?? '',
             street: data.locationStreet ?? '',
             house: data.locationHouse ?? '',
             enterprise: data.locationEnterprise ?? '',
             latitude: data.locationLatitude ?? '',
             longitude: data.locationLongitude ?? '',
         });
-        this.originalAddress = this.address();
+        this.originalLocation = { id: this.activeId, ...this.application.getControllerForElementAndIdentifier(this.addressFieldsTarget, 'location-fields').read() };
         if (this.hasReceiptTarget) this.receiptTarget.value = this.currentReceipt();
         if (this.hasProofTarget) this.proofTarget.value = data.locationProof ?? '';
         this.hideError();
@@ -40,18 +52,20 @@ export default class extends Controller {
         window.bootstrap?.Modal?.getOrCreateInstance(this.element.querySelector('#locationEditModal'))?.show();
     }
 
-    async submit(event) {
+    async submit(event, confirmation = null) {
         event.preventDefault();
         if (this.busy) return;
         this.busy = true;
-        const submitButton = this.formTarget.querySelector('button[type="submit"]');
-        if (submitButton) submitButton.disabled = true;
+        let controls = [];
         try {
             const body = new FormData(this.formTarget);
-            if (this.address() !== this.originalAddress) {
-                body.set('location[latitude]', '');
-                body.set('location[longitude]', '');
+            body.set('originalLocation', JSON.stringify(this.originalLocation));
+            if (confirmation !== null) {
+                body.set('reviewProof', confirmation.proof);
+                body.set('reviewResultProof', confirmation.resultProof);
             }
+            controls = Array.from(this.formTarget.querySelectorAll('input, select, textarea, button'), (control) => [control, control.disabled]);
+            for (const [control] of controls) control.disabled = true;
             const response = await fetch(this.formTarget.action, {
                 method: 'POST',
                 headers: { 'X-Waybill-Async': '1', 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
@@ -62,7 +76,9 @@ export default class extends Controller {
             if (!response.ok || !payload || typeof payload.id !== 'string') {
                 this.showError(envelope?.message ?? 'Не удалось сохранить точку. Попробуйте ещё раз.');
                 const current = envelope?.current ?? payload?.current;
-                if (current && typeof current.id === 'string') this.showConflict(current);
+                const proposed = envelope?.proposed ?? payload?.proposed;
+                const resultProof = envelope?.reviewResultProof ?? payload?.reviewResultProof;
+                if (current && typeof current.id === 'string' && proposed && resultProof) this.showConflict(current, proposed, resultProof);
                 else this.hideConflict();
                 return;
             }
@@ -72,7 +88,12 @@ export default class extends Controller {
                 ? this.application.getControllerForElementAndIdentifier(this.element, 'route-destination-modal')
                 : null;
             const refreshed = routes ? await routes.refreshRoutes() : true;
-            window.bootstrap?.Modal?.getOrCreateInstance(this.element.querySelector('#locationEditModal'))?.hide();
+            this.allowModalHide = true;
+            try {
+                window.bootstrap?.Modal?.getOrCreateInstance(this.element.querySelector('#locationEditModal'))?.hide();
+            } finally {
+                this.allowModalHide = false;
+            }
             showToast('Точка маршрута сохранена.', 'success');
             if (refreshed === 'changed') showToast('Список направлений изменился. Выберите направления заново.', 'warning');
             else if (!refreshed) showToast('Точка сохранена, но список маршрутов не удалось обновить. Повторно откройте лист.', 'warning');
@@ -80,21 +101,29 @@ export default class extends Controller {
             this.showError('Не удалось сохранить точку. Проверьте связь и повторите.');
         } finally {
             this.busy = false;
-            if (submitButton) submitButton.disabled = false;
+            for (const [control, disabled] of controls) control.disabled = disabled;
         }
     }
 
     async retryWithCurrent(event) {
         event?.preventDefault?.();
-        if (this.busy || !this.conflictLocation?.approvalProof) return;
-        if (this.hasProofTarget) this.proofTarget.value = this.conflictLocation.approvalProof;
-        this.hideConflict();
-        await this.submit({ preventDefault() {} });
+        if (this.busy || !this.conflictLocation?.approvalProof || !this.conflictResultProof) return;
+        const proposed = conflictValues(this.application.getControllerForElementAndIdentifier(this.addressFieldsTarget, 'location-fields').read());
+        if (proposed !== this.conflictInput) {
+            this.hideConflict();
+            this.showError('Введённые данные изменились. Сохраните их снова, чтобы проверить актуальный результат.');
+            return;
+        }
+        await this.submit({ preventDefault() {} }, { proof: this.conflictLocation.approvalProof, resultProof: this.conflictResultProof });
     }
 
-    showConflict(location) {
+    showConflict(location, proposed, resultProof) {
         this.conflictLocation = location;
-        if (this.hasConflictAddressTarget) this.conflictAddressTarget.textContent = location.title ?? '';
+        this.conflictResultProof = resultProof;
+        if (this.hasConflictAddressTarget) this.conflictAddressTarget.textContent = conflictValues(location);
+        this.conflictInput = conflictValues(this.application.getControllerForElementAndIdentifier(this.addressFieldsTarget, 'location-fields').read());
+        this.conflictProposed = conflictValues(proposed);
+        if (this.hasConflictProposedTarget) this.conflictProposedTarget.textContent = this.conflictProposed;
         if (this.hasConflictBoxTarget) this.conflictBoxTarget.classList.remove('d-none');
     }
 
@@ -111,18 +140,26 @@ export default class extends Controller {
         if (waybill?.initialLocationValue?.id === id) {
             waybill.initialLocationValue = { ...waybill.initialLocationValue, ...location };
         }
+        const preservedRows = new Set();
         for (const row of document.querySelectorAll('[data-trip-location-id]')) {
             if (row.dataset.tripLocationId !== id) continue;
+            const host = row.querySelector('[data-controller~="location-fields"]');
+            const fields = host && this.application.getControllerForElementAndIdentifier(host, 'location-fields');
+            if (this.hasPendingInput(row, fields)) {
+                preservedRows.add(row);
+                continue;
+            }
             const destination = row.querySelector('[data-role="destination"]');
             if (destination) destination.textContent = location.title ?? location.street ?? '';
-            const host = row.querySelector('[data-controller~="location-fields"]');
             if (!host) continue;
-            this.application.getControllerForElementAndIdentifier(host, 'location-fields')?.applyLocation?.(location);
+            fields?.applyLocation?.(location);
         }
         for (const trigger of document.querySelectorAll(`[data-location-id="${CSS.escape(id)}"]`)) {
+            if (preservedRows.has(trigger.closest?.('[data-trip-location-id]'))) continue;
             trigger.dataset.locationCountry = location.country ?? '';
             trigger.dataset.locationCityType = location.cityType ?? '';
             trigger.dataset.locationCity = location.city ?? '';
+            trigger.dataset.locationStreetType = location.streetType ?? '';
             trigger.dataset.locationStreet = location.street ?? '';
             trigger.dataset.locationHouse = location.house ?? '';
             trigger.dataset.locationEnterprise = location.enterprise ?? '';
@@ -132,7 +169,7 @@ export default class extends Controller {
         }
         for (const row of document.querySelectorAll(`[data-route-id="${CSS.escape(id)}"]`)) {
             row.dataset.routeProof = location.approvalProof ?? location.locationProof ?? '';
-            for (const field of ['country', 'cityType', 'city', 'street', 'house', 'enterprise', 'latitude', 'longitude']) {
+            for (const field of ['country', 'cityType', 'city', 'streetType', 'street', 'house', 'enterprise', 'latitude', 'longitude']) {
                 const suffix = field.charAt(0).toUpperCase() + field.slice(1);
                 row.dataset[`route${suffix}`] = location[field] ?? '';
             }
@@ -147,24 +184,32 @@ export default class extends Controller {
             if (this.hasReceiptTarget) this.receiptTarget.value = location.receipt;
         }
         waybill?.refreshTrips?.(false);
+        if (preservedRows.size) showToast('В некоторых поездках сохранён незавершённый ввод. Проверьте их перед утверждением.', 'warning');
+    }
+
+    hasPendingInput(row, fields) {
+        const original = row.querySelector('input[name$="[coordinateOriginal]"]')?.value;
+        if (!original || !fields?.read) return true;
+        try {
+            const snapshot = JSON.parse(original);
+            const proof = fields.locationProofInput?.()?.value;
+            if (!proof || proof !== this.proofTarget?.value || snapshot.id !== row.dataset.tripLocationId) return true;
+            const values = fields.read();
+            const expected = { ...snapshot, city: snapshot.city?.name, cityType: snapshot.city?.type };
+            return Object.entries(values).some(([field, value]) => {
+                const previous = expected[field] ?? '';
+                if (field === 'latitude' || field === 'longitude') {
+                    return value === '' || previous === '' ? value !== String(previous) : Number(value) !== Number(previous);
+                }
+                return String(value ?? '') !== String(previous);
+            });
+        } catch {
+            return true;
+        }
     }
 
     currentReceipt() {
         return document.querySelector('[data-role="locations-receipt"]')?.value ?? '';
-    }
-
-    address() {
-        return JSON.stringify(['country', 'cityType', 'city', 'street', 'house'].map((field) => {
-            const target = `has${field.charAt(0).toUpperCase() + field.slice(1)}Target`;
-            return this[target] ? this[`${field}Target`].value.trim() : '';
-        }));
-    }
-
-    fill(values) {
-        for (const [field, value] of Object.entries(values)) {
-            const target = `has${field.charAt(0).toUpperCase() + field.slice(1)}Target`;
-            if (this[target]) this[`${field}Target`].value = value ?? '';
-        }
     }
 
     showError(message) {

@@ -9,7 +9,7 @@ use App\Waybills\Domain\Aggregate\Route\Destination;
 
 final readonly class UpdateDriverDestinationCommand extends Command
 {
-    public function __construct(public int $index, public Destination $destination, public ?string $snapshotSignature = null, public ?string $locationProof = null)
+    public function __construct(public int $index, public Destination $destination, public ?string $snapshotSignature = null, public ?string $locationProof = null, public bool $coordinatesProvided = true, public bool $withTransitions = false)
     {
     }
 }

@@ -14,7 +14,7 @@ use Symfony\Component\Uid\Uuid;
  */
 final readonly class UpdateLocationCommand extends Command
 {
-    public function __construct(public Uuid $id, public Location $address, public ?string $expectedSnapshotProof = null)
+    public function __construct(public Uuid $id, public Location $address, public ?string $expectedSnapshotProof = null, public ?bool $coordinatesProvided = null)
     {
     }
 }

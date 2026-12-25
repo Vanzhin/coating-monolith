@@ -12,15 +12,15 @@
                     <input type="hidden" name="locationProof" value="" data-location-edit-target="proof">
                     <div class="alert alert-danger d-none" data-location-edit-target="errorBox"></div>
                     <div class="alert alert-warning d-none" data-location-edit-target="conflictBox">
-                        <div class="small mb-2">Точку уже изменили. Актуальная версия: <strong data-location-edit-target="conflictAddress"></strong></div>
-                        <div class="small text-body-secondary mb-2">Ваши введённые значения сохранены. Повторная запись выполнится только по вашему подтверждению.</div>
+                        <div class="small mb-2">Точку уже изменили. Актуальные значения:</div>
+                        <pre class="small mb-2" data-location-edit-target="conflictAddress"></pre>
+                        <div class="small mb-2">После объединения будет сохранено:</div>
+                        <pre class="small mb-2" data-location-edit-target="conflictProposed"></pre>
                         <button type="button" class="btn btn-sm btn-warning" data-action="click->location-edit#retryWithCurrent">Сохранить мои изменения поверх актуальной версии</button>
                     </div>
                     <div class="wb-hint mb-3">Точка сохраняется сразу и не зависит от сохранения листа. Расстояние до базы не меняется.</div>
-                    <div class="row g-3">
-                        {% include 'cabinet/waybill/location/_address_fields.html.twig' with {values: {country: 'Россия'}, idPrefix: 'location-edit', namePrefix: 'location', targetController: 'location-edit', styled: true, settlementTypes: settlementTypes} only %}
-                        <input type="hidden" name="location[latitude]" data-location-edit-target="latitude">
-                        <input type="hidden" name="location[longitude]" data-location-edit-target="longitude">
+                    <div class="row g-3" data-controller="location-fields" data-location-edit-target="addressFields" data-action="input->location-fields#manualInput change->location-fields#manualInput">
+                        {% include 'cabinet/waybill/location/_address_fields.html.twig' with {values: {country: 'Россия'}, idPrefix: 'location-edit', namePrefix: 'location', targetController: 'location-edit', styled: true, settlementTypes: settlementTypes, coordinates: true} only %}
                     </div>
                 </div>
                 <div class="modal-footer border-0 pt-0 d-flex gap-2">

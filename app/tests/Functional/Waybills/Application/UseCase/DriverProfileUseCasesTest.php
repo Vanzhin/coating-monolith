@@ -7,8 +7,14 @@ namespace App\Tests\Functional\Waybills\Application\UseCase;
 use App\Shared\Application\Command\CommandBusInterface;
 use App\Shared\Application\Query\QueryBusInterface;
 use App\Shared\Domain\Aggregate\ValueObject\Email;
+use App\Shared\Domain\Audit\TrackedClassRepositoryInterface;
 use App\Shared\Domain\Security\AuthUserInterface;
 use App\Shared\Domain\ValueObject\FullName;
+use App\Shared\Infrastructure\Audit\CachedAuditPolicy;
+use App\Shared\Infrastructure\Database\Migrations\Version20261121000000;
+use App\Shared\Infrastructure\Database\Migrations\Version20261121000002;
+use App\Shared\Infrastructure\Database\Migrations\Version20261122000000;
+use App\Shared\Infrastructure\Database\Migrations\Version20261224000000;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Shared\Infrastructure\Exception\ForbiddenException;
 use App\Tests\Support\AuthenticatesActorTrait;
@@ -27,8 +33,11 @@ use App\Waybills\Domain\Aggregate\Route\RouteSettings;
 use App\Waybills\Domain\Aggregate\Route\Settlement;
 use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Domain\Repository\DriverProfileRepositoryInterface;
+use Doctrine\DBAL\Schema\Schema;
 use Doctrine\ORM\EntityManagerInterface;
+use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Security\Core\Authentication\Token\PreAuthenticatedToken;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 use Symfony\Component\Uid\Uuid;
@@ -44,26 +53,44 @@ final class DriverProfileUseCasesTest extends KernelTestCase
     private RouteSnapshotSigner $signer;
     private LocationCatalog $locations;
     private string $owner;
+    private string $otherOwner;
 
     protected function setUp(): void
     {
         self::bootKernel();
         $container = static::getContainer();
+        $container->set(CachedAuditPolicy::class, new CachedAuditPolicy($container->get(TrackedClassRepositoryInterface::class), new ArrayAdapter()));
         $this->em = $container->get(EntityManagerInterface::class);
+        $connection = $this->em->getConnection();
+        self::assertSame('test_db', $connection->getParams()['host'] ?? null);
+        self::assertSame('app_test', $connection->getParams()['dbname'] ?? null);
+        $connection->executeStatement('CREATE TEMPORARY TABLE audit_tracked_class (id UUID PRIMARY KEY, entity_class TEXT NOT NULL, fields JSON NOT NULL)');
+        foreach ([Version20261121000000::class, Version20261121000002::class, Version20261122000000::class, Version20261224000000::class] as $migrationClass) {
+            $migration = new $migrationClass($connection, new NullLogger());
+            $migration->up(new Schema());
+            $connection->transactional(function () use ($migration, $connection): void {
+                foreach ($migration->getSql() as $query) {
+                    $sql = str_replace('CREATE TABLE IF NOT EXISTS', 'CREATE TEMPORARY TABLE IF NOT EXISTS', $query->getStatement());
+                    $sql = str_replace('waybills_location_address_hash', 'pg_temp.waybills_location_address_hash', $sql);
+                    $connection->executeStatement($sql, $query->getParameters(), $query->getTypes());
+                }
+            });
+        }
         $this->commands = $container->get(CommandBusInterface::class);
         $this->queries = $container->get(QueryBusInterface::class);
         $this->profiles = $container->get(DriverProfileRepositoryInterface::class);
         $this->signer = $container->get(RouteSnapshotSigner::class);
         $this->locations = $container->get(LocationCatalog::class);
         $this->owner = (string) Uuid::v7();
+        $this->otherOwner = (string) Uuid::v7();
         $this->authenticateAs($this->owner);
     }
 
     protected function tearDown(): void
     {
-        $connection = $this->em->getConnection();
-        $connection->executeStatement('DELETE FROM waybills_driver_profile WHERE owner_id = ?', [$this->owner]);
-        $connection->executeStatement('DELETE FROM waybills_driver_profile WHERE owner_id = ?', [$this->owner.'-other']);
+        if (isset($this->em)) {
+            $this->em->getConnection()->close();
+        }
         parent::tearDown();
     }
 
@@ -103,7 +130,7 @@ final class DriverProfileUseCasesTest extends KernelTestCase
     public function test_other_user_is_forbidden_and_sees_only_own_profile_manager_can_edit(): void
     {
         $result = $this->create();
-        $this->authenticateAs('other-'.Uuid::v7());
+        $this->authenticateAs($this->otherOwner);
         $query = $this->queries->execute(new GetOwnDriverProfileQuery());
         self::assertInstanceOf(GetOwnDriverProfileQueryResult::class, $query);
         self::assertNull($query->id);
@@ -112,7 +139,7 @@ final class DriverProfileUseCasesTest extends KernelTestCase
             self::fail('Редактирование чужой карточки должно быть запрещено.');
         } catch (ForbiddenException) {
         }
-        $this->authenticateAs('admin-'.Uuid::v7(), ['ROLE_ADMIN']);
+        $this->authenticateAs((string) Uuid::v7(), ['ROLE_ADMIN']);
         $this->commands->execute(new UpdateDriverProfileCommand(Uuid::fromString($result->id), $this->details('Менеджер'), $this->route(), $this->signature($result->id)));
         $this->em->clear();
         $profile = $this->profiles->findOneById($result->id);
@@ -136,14 +163,14 @@ final class DriverProfileUseCasesTest extends KernelTestCase
     public function test_different_owners_can_create_profiles_without_a_vehicle(): void
     {
         $first = $this->create();
-        $this->authenticateAs($this->owner.'-other');
+        $this->authenticateAs($this->otherOwner);
         $second = $this->create();
         $this->em->clear();
         $query = $this->queries->execute(new GetOwnDriverProfileQuery());
         self::assertInstanceOf(GetOwnDriverProfileQueryResult::class, $query);
         self::assertSame($second->id, $query->id);
         self::assertNotSame($first->id, $second->id);
-        self::assertSame($this->owner.'-other', $this->profiles->findOneById($second->id)?->getOwnerId());
+        self::assertSame($this->otherOwner, $this->profiles->findOneById($second->id)?->getOwnerId());
     }
 
     public function test_update_without_vehicle_preserves_owner(): void

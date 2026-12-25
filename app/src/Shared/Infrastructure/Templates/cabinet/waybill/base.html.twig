@@ -16,6 +16,7 @@
 {% block module_bar %}{% include 'cabinet/waybill/_module_bar.html.twig' %}{% endblock %}
 
 {% block body %}
+    {% include 'components/typeahead_loading.html.twig' %}
     <div class="wb-module-body">
         {% block content %}{% endblock %}
     </div>

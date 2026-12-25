@@ -96,6 +96,13 @@ final class WaybillRepositoryTest extends KernelTestCase
                 });
             }
         }
+        $migration = new \App\Shared\Infrastructure\Database\Migrations\Version20261224000000($this->connection, new NullLogger());
+        $migration->up(new Schema());
+        $this->connection->transactional(function () use ($migration): void {
+            foreach ($migration->getSql() as $query) {
+                $this->connection->executeStatement($query->getStatement(), $query->getParameters(), $query->getTypes());
+            }
+        });
         $config = static::getContainer()->get(EntityManagerInterface::class)->getConfiguration();
         $this->em = new EntityManager($this->connection, $config);
         $this->repository = new WaybillRepository($this->em, $this->connection);

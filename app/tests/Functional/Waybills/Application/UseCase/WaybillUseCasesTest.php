@@ -34,16 +34,19 @@ use App\Shared\Infrastructure\Exception\AppException;
 use App\Shared\Infrastructure\Exception\ForbiddenException;
 use App\Waybills\Application\DTO\TripInput;
 use App\Waybills\Application\Service\LocationCatalog;
+use App\Waybills\Application\Service\LocationSnapshotConflictException;
 use App\Waybills\Application\Service\LocationSnapshotSigner;
 use App\Waybills\Application\Service\RouteSnapshotSigner;
 use App\Waybills\Application\UseCase\Command\AddDriverDestination\AddDriverDestinationCommand;
 use App\Waybills\Application\UseCase\Command\ApproveWaybill\ApproveWaybillCommand;
+use App\Waybills\Application\UseCase\Command\ApproveWaybill\ApproveWaybillCommandHandler;
 use App\Waybills\Application\UseCase\Command\CreateLocation\CreateLocationCommand;
 use App\Waybills\Application\UseCase\Command\CreateWaybill\CreateWaybillCommand;
 use App\Waybills\Application\UseCase\Command\DeleteWaybill\DeleteWaybillCommand;
 use App\Waybills\Application\UseCase\Command\FillWaybillRoute\FillWaybillRouteCommand;
 use App\Waybills\Application\UseCase\Command\UpdateLocation\UpdateLocationCommand;
 use App\Waybills\Application\UseCase\Command\UpdateWaybill\UpdateWaybillCommand;
+use App\Waybills\Application\UseCase\Command\UpdateWaybill\UpdateWaybillCommandHandler;
 use App\Waybills\Application\UseCase\Query\GetOwnDriverProfile\GetOwnDriverProfileQuery;
 use App\Waybills\Application\UseCase\Query\GetPagedWaybills\GetPagedWaybillsQuery;
 use App\Waybills\Application\UseCase\Query\GetWaybill\GetWaybillQuery;
@@ -75,6 +78,8 @@ use Doctrine\Migrations\AbstractMigration;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Event\PostFlushEventArgs;
 use Doctrine\ORM\Events;
+use Doctrine\Persistence\ManagerRegistry;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
@@ -111,6 +116,7 @@ final class WaybillUseCasesTest extends KernelTestCase
         foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000003::class, Version20261121000004::class, Version20261121000005::class, Version20261121000006::class, Version20261121000007::class, Version20261121000008::class, Version20261121000009::class, Version20261121000010::class, Version20261122000000::class, Version20261122000001::class, Version20261130000000::class, Version20261208000000::class, Version20261210000000::class, Version20261212000000::class] as $migrationClass) {
             $this->applyTemporaryMigration($migrationClass);
         }
+        $this->applyTemporaryMigration(\App\Shared\Infrastructure\Database\Migrations\Version20261224000000::class);
         $this->commands = $container->get(CommandBusInterface::class);
         $this->queries = $container->get(QueryBusInterface::class);
         $this->vehicles = $container->get(VehicleRepositoryInterface::class);
@@ -779,6 +785,122 @@ final class WaybillUseCasesTest extends KernelTestCase
         self::assertTrue($trip->destination->location->id->equals($locationId));
     }
 
+    #[DataProvider('approvalInvocationModes')]
+    public function test_stale_proof_without_original_cannot_pass_when_competitor_saved_same_coordinates(string $mode): void
+    {
+        $period = $this->period('2026-10-01', '2026-10-10');
+        $id = $this->commands->execute(new CreateWaybillCommand($this->vehicle->getId(), $period, 110, $this->fuel(), true, 100, '10', null, [], null,
+            new TripInput(null, new \DateTimeImmutable('2026-10-03'), new Destination(self::address('Клиент'), 10)),
+        ));
+        $sheet = $this->sheet($id);
+        $trip = $sheet->trips()[0];
+        $original = $trip->destination->location;
+        self::assertNotNull($original->id);
+        $version = $this->waybills->versionOf($sheet);
+        $proof = $this->locationSigner->sign(LocationSnapshotSigner::SELECTION_CONTEXT.$this->owner, $original);
+        $input = new TripInput($trip->id, $trip->date, new Destination(Location::reference($original->id), 10),
+            coordinateUpdate: Location::fromArray([...$original->jsonSerialize(), 'latitude' => 1.0, 'longitude' => 2.0]), locationProof: $proof);
+        $command = new UpdateWaybillCommand($id, $version, $period, 110, $this->fuel(), true, [], null, null, $input);
+        $connection = $this->em->getConnection();
+        $connection->executeStatement('UPDATE pg_temp.waybills_location SET street = ?, latitude = 1, longitude = 2 WHERE id = ?', ['Конкурентная', (string) $original->id]);
+        $this->em->clear();
+
+        try {
+            if ('direct' === $mode) {
+                (static::getContainer()->get(UpdateWaybillCommandHandler::class))($command);
+            } else {
+                $this->commands->execute($command);
+            }
+            self::fail('Устаревший proof должен вызвать конфликт.');
+        } catch (LocationSnapshotConflictException) {
+        }
+        self::assertSame('Конкурентная', $connection->fetchOne('SELECT street FROM pg_temp.waybills_location WHERE id = ?', [(string) $original->id]));
+        self::assertSame(1.0, (float) $connection->fetchOne('SELECT latitude FROM pg_temp.waybills_location WHERE id = ?', [(string) $original->id]));
+        self::assertSame($version, (int) $connection->fetchOne('SELECT version FROM pg_temp.waybills_waybill WHERE id = ?', [$id]));
+    }
+
+    #[DataProvider('approvalInvocationModes')]
+    public function test_failed_finalization_rolls_back_coordinate_and_draft_changes(string $mode): void
+    {
+        $period = $this->period('2026-10-01', '2026-10-10');
+        $id = $this->commands->execute(new CreateWaybillCommand($this->vehicle->getId(), $period, 110, $this->fuel(), true, 100, '10', null, [], null,
+            new TripInput(null, new \DateTimeImmutable('2026-10-03'), new Destination(self::address('Клиент'), 10)),
+        ));
+        $sheet = $this->sheet($id);
+        $trip = $sheet->trips()[0];
+        $original = $trip->destination->location;
+        self::assertNotNull($original->id);
+        $locationId = (string) $original->id;
+        $proof = $this->locationSigner->sign(LocationSnapshotSigner::SELECTION_CONTEXT.$this->owner, $original);
+        $receipt = $this->locationSigner->sign('waybill-approve-v1|'.$this->owner.'|'.$id, $trip->departure(), $original);
+        $coordinates = Location::fromArray([...$original->jsonSerialize(), 'latitude' => 55.0, 'longitude' => 37.0]);
+        $input = new TripInput($trip->id, $trip->date, new Destination(Location::reference($original->id), 10),
+            coordinateUpdate: $coordinates, locationProof: $proof, coordinateOriginal: $original);
+        $changes = new UpdateWaybillCommand($id, $this->waybills->versionOf($sheet), $period, 110, $this->fuel(), true, [], null, 50, $input);
+        $command = new ApproveWaybillCommand($id, changes: $changes, locationsReceipt: $receipt);
+        $connection = $this->em->getConnection();
+        $beforeLocation = $connection->fetchAssociative('SELECT * FROM waybills_location WHERE id = ?', [$locationId]);
+        $beforeWaybill = $connection->fetchAssociative('SELECT * FROM waybills_waybill WHERE id = ?', [$id]);
+        $beforeTrips = $connection->fetchAllAssociative('SELECT * FROM waybills_route_log WHERE draft_waybill_id = ? ORDER BY id', [$id]);
+        $beforeRefuelings = $connection->fetchAllAssociative('SELECT * FROM waybills_fuel_operation WHERE draft_waybill_id = ? ORDER BY id', [$id]);
+        $beforeVehicle = $connection->fetchAssociative('SELECT * FROM waybills_vehicle WHERE id = ?', [$this->vehicle->getId()]);
+        $beforeCounter = $connection->fetchOne('SELECT next_waybill_number FROM waybills_driver_profile WHERE owner_id = ?', [$this->owner]);
+        $point = $connection->quote($locationId);
+        $owner = $connection->quote($this->owner);
+        $connection->executeStatement(<<<SQL
+            CREATE FUNCTION pg_temp.reject_finalization_after_draft() RETURNS trigger LANGUAGE plpgsql AS \$\$
+            BEGIN
+                IF NEW.locked AND NOT OLD.locked THEN
+                    IF OLD.version <> 2 OR OLD.number <> 50
+                        OR NOT EXISTS (SELECT 1 FROM waybills_location WHERE id = $point AND latitude = 55 AND longitude = 37)
+                        OR NOT EXISTS (SELECT 1 FROM waybills_route_log WHERE draft_waybill_id = OLD.id AND (location->>'latitude')::numeric = 55 AND (location->>'longitude')::numeric = 37)
+                        OR NOT EXISTS (SELECT 1 FROM waybills_driver_profile WHERE owner_id = $owner AND next_waybill_number = 51) THEN
+                        RAISE EXCEPTION 'TEST_DRAFT_NOT_SAVED';
+                    END IF;
+                    RAISE EXCEPTION 'TEST_FINALIZATION_FAILURE';
+                END IF;
+                RETURN NEW;
+            END;
+            \$\$
+            SQL);
+        $connection->executeStatement('CREATE TRIGGER reject_finalization BEFORE UPDATE ON pg_temp.waybills_waybill FOR EACH ROW EXECUTE FUNCTION pg_temp.reject_finalization_after_draft()');
+
+        try {
+            if ('direct' === $mode) {
+                (static::getContainer()->get(ApproveWaybillCommandHandler::class))($command);
+            } else {
+                $this->commands->execute($command);
+            }
+            self::fail('Финализация должна завершиться ошибкой после сохранения черновика.');
+        } catch (\Throwable $exception) {
+            self::assertStringContainsString('TEST_FINALIZATION_FAILURE', $exception->getMessage());
+        }
+        self::assertFalse($connection->isTransactionActive());
+        self::assertSame($beforeLocation, $connection->fetchAssociative('SELECT * FROM waybills_location WHERE id = ?', [$locationId]));
+        self::assertSame($beforeWaybill, $connection->fetchAssociative('SELECT * FROM waybills_waybill WHERE id = ?', [$id]));
+        self::assertSame($beforeTrips, $connection->fetchAllAssociative('SELECT * FROM waybills_route_log WHERE draft_waybill_id = ? ORDER BY id', [$id]));
+        self::assertSame($beforeRefuelings, $connection->fetchAllAssociative('SELECT * FROM waybills_fuel_operation WHERE draft_waybill_id = ? ORDER BY id', [$id]));
+        self::assertSame($beforeVehicle, $connection->fetchAssociative('SELECT * FROM waybills_vehicle WHERE id = ?', [$this->vehicle->getId()]));
+        self::assertSame($beforeCounter, $connection->fetchOne('SELECT next_waybill_number FROM waybills_driver_profile WHERE owner_id = ?', [$this->owner]));
+        self::assertFalse($this->em->isOpen());
+        $manager = static::getContainer()->get(ManagerRegistry::class)->resetManager();
+        self::assertInstanceOf(EntityManagerInterface::class, $manager);
+        self::assertTrue($manager->isOpen());
+        $restored = $manager->find(CatalogLocation::class, $locationId);
+        self::assertInstanceOf(CatalogLocation::class, $restored);
+        self::assertTrue($restored->snapshot()->hasSameSnapshot($original));
+        self::assertInstanceOf(Vehicle::class, $manager->find(Vehicle::class, $this->vehicle->getId()));
+        $manager->flush();
+        self::assertSame($beforeWaybill, $connection->fetchAssociative('SELECT * FROM waybills_waybill WHERE id = ?', [$id]));
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function approvalInvocationModes(): iterable
+    {
+        yield 'прямой вызов' => ['direct'];
+        yield 'command bus' => ['bus'];
+    }
+
     public function test_approval_rejects_changes_for_another_waybill_and_approves_matching_ids_atomically(): void
     {
         $periodA = $this->period('2026-10-01', '2026-10-10');
@@ -1065,6 +1187,7 @@ final class WaybillUseCasesTest extends KernelTestCase
         try {
             foreach ($migration->getSql() as $query) {
                 $sql = str_replace('CREATE TABLE IF NOT EXISTS', 'CREATE TEMPORARY TABLE IF NOT EXISTS', $query->getStatement());
+                $sql = str_replace('waybills_location_address_hash', 'pg_temp.waybills_location_address_hash', $sql);
                 $connection->executeStatement($sql, $query->getParameters(), $query->getTypes());
             }
             $connection->commit();

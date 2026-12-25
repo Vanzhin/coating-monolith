@@ -10,6 +10,7 @@ use App\Shared\Domain\Repository\Pager;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Waybills\Application\Service\AccessControl\LocationAccessControl;
 use App\Waybills\Application\Service\LocationCatalog;
+use App\Waybills\Application\Service\LocationEditReview;
 use App\Waybills\Application\Service\LocationSnapshotConflictException;
 use App\Waybills\Application\Service\LocationSnapshotSigner;
 use App\Waybills\Application\UseCase\Command\CreateLocation\CreateLocationCommand;
@@ -17,6 +18,7 @@ use App\Waybills\Application\UseCase\Command\CreateLocation\CreateLocationComman
 use App\Waybills\Application\UseCase\Command\UpdateLocation\UpdateLocationCommand;
 use App\Waybills\Application\UseCase\Command\UpdateLocation\UpdateLocationCommandResult;
 use App\Waybills\Application\UseCase\Query\GetPagedLocations\GetPagedLocationsQuery;
+use App\Waybills\Application\UseCase\Query\GetEditableLocation\GetEditableLocationQuery;
 use App\Waybills\Domain\Aggregate\Location\Location as CatalogLocation;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Repository\LocationFilter;
@@ -42,6 +44,7 @@ final class LocationController extends AbstractController
         private readonly LocationAccessControl $access,
         private readonly LocationCatalog $locations,
         private readonly LocationSnapshotSigner $signer,
+        private readonly LocationEditReview $review,
     ) {
     }
 
@@ -87,27 +90,53 @@ final class LocationController extends AbstractController
     #[Route('/{id}', name: 'app_cabinet_waybill_location_update', requirements: ['id' => '[0-9a-fA-F-]{36}'], methods: ['POST'])]
     public function update(Request $request, string $id): Response
     {
+        $input = [];
         try {
             if (!$this->isCsrfTokenValid(self::EDIT_TOKEN, $request->request->getString('_token'))) {
                 throw new AppException('Сессия устарела, обновите страницу и повторите операцию.', Response::HTTP_FORBIDDEN);
             }
+            $payload = $request->request->all('location');
+            if ([] === $payload) {
+                $payload = $request->request->all();
+            }
+            $input = $payload;
+            $address = $this->mapper->fromArray($input);
+            $proof = $request->request->getString('locationProof');
+            $reviewProof = $request->request->getString('reviewProof');
+            if ('' !== $reviewProof) {
+                $original = $this->originalLocation($request, $id);
+                $current = $this->queries->execute(new GetEditableLocationQuery(Uuid::fromString($id)));
+                \assert($current instanceof Location);
+                $result = $this->review->propose($original, $proof, $address, $current);
+                $this->review->assertReviewed($current, $reviewProof, $result, $request->request->getString('reviewResultProof'));
+                $address = $result;
+                $proof = $reviewProof;
+            }
             $result = $this->commands->execute(new UpdateLocationCommand(
                 Uuid::fromString($id),
-                $this->address($request),
-                $request->request->getString('locationProof'),
+                $address,
+                $proof,
+                '' !== $reviewProof || array_key_exists('latitude', $payload) || array_key_exists('longitude', $payload),
             ));
             \assert($result instanceof UpdateLocationCommandResult);
         } catch (AppException $exception) {
             $payload = ['message' => $exception->getMessage()];
             if ($exception instanceof LocationSnapshotConflictException && null !== $exception->currentLocation()) {
                 $payload['current'] = $this->presentForSelection($exception->currentLocation());
+                try {
+                    $proposed = $this->review->propose($this->originalLocation($request, $id), $request->request->getString('locationProof'), $this->mapper->fromArray($input), $exception->currentLocation());
+                    $payload['proposed'] = $this->mapper->present($proposed);
+                    $payload['reviewResultProof'] = $this->review->signResult($proposed);
+                } catch (AppException $reviewException) {
+                    $payload['message'] = $reviewException->getMessage();
+                }
             }
 
             return new JsonResponse($payload, $exception->getCode() ?: Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
         $payload = $this->presentForSelection($result->location);
-        $receipt = $this->refreshReceipt($request, $result->location);
+        $receipt = $this->refreshReceipt($request, $result);
         if (null !== $receipt) {
             $payload['receipt'] = $receipt;
         }
@@ -115,14 +144,14 @@ final class LocationController extends AbstractController
         return $this->json($payload);
     }
 
-    private function address(Request $request): Location
+    private function originalLocation(Request $request, string $id): Location
     {
-        $payload = $request->request->all('location');
-        if ([] === $payload) {
-            $payload = $request->request->all();
+        $data = json_decode($request->request->getString('originalLocation'), true);
+        if (!is_array($data) || ($data['id'] ?? null) !== $id) {
+            throw new AppException('Не удалось подтвердить исходные данные точки. Откройте её заново.');
         }
 
-        return $this->mapper->fromArray($payload);
+        return $this->mapper->fromArray($data);
     }
 
     /** @return array<string, mixed> */
@@ -139,14 +168,14 @@ final class LocationController extends AbstractController
      * Обновлённая подпись увиденных точек: после явного сохранения точки форма
      * подтверждает уже новые данные, а не требует перезагрузки и потери ввода.
      */
-    private function refreshReceipt(Request $request, Location $location): ?string
+    private function refreshReceipt(Request $request, UpdateLocationCommandResult $result): ?string
     {
         $waybillId = $request->request->getString('waybillId');
         $receipt = $request->request->getString('receipt');
-        if ('' === $waybillId || '' === $receipt || !Uuid::isValid($waybillId)) {
+        if ('' === $waybillId || '' === $receipt || !Uuid::isValid($waybillId) || null === $result->before) {
             return null;
         }
 
-        return $this->signer->refresh('waybill-approve-v1|'.$this->access->currentUserId().'|'.$waybillId, $receipt, $location);
+        return $this->signer->refreshTransition('waybill-approve-v1|'.$this->access->currentUserId().'|'.$waybillId, $receipt, $result->before, $result->location);
     }
 }

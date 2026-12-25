@@ -8,6 +8,8 @@ use App\Shared\Infrastructure\Exception\AppException;
 
 final readonly class Settlement implements \JsonSerializable
 {
+    private const int MAX_NAME_LENGTH = 255;
+
     public string $name;
 
     public function __construct(string $name, public ?SettlementType $type = null)
@@ -15,6 +17,9 @@ final readonly class Settlement implements \JsonSerializable
         $name = trim($name);
         if ('' === $name) {
             throw new AppException('Укажите название населённого пункта.');
+        }
+        if (mb_strlen($name) > self::MAX_NAME_LENGTH) {
+            throw new AppException('Название населённого пункта не должно превышать 255 символов.');
         }
         $this->name = $name;
     }

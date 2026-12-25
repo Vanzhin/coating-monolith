@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Shared\Infrastructure\DaData;
 
+use App\Shared\Application\DaData\DaDataServiceInterface;
 use App\Shared\Application\DaData\SuggestAddressResult;
 use App\Shared\Infrastructure\DaData\AddressSuggestionMapper;
 use App\Shared\Infrastructure\DaData\DaDataService;
@@ -28,6 +29,22 @@ use Symfony\Component\RateLimiter\RateLimit;
 final class DaDataServiceTest extends TestCase
 {
     private const string BASE_URI = 'https://suggestions.dadata.ru/suggestions/api/4_1/rs/';
+
+    public function test_public_service_returns_coordinates_with_one_request(): void
+    {
+        $transport = new MockHttpClient(new MockResponse('{"suggestions":[{"value":"Тестоград, Примерная","unrestricted_value":"Тестоград, Примерная","data":{"city":"Тестоград","street":"Примерная","geo_lat":"56.8","geo_lon":"60.6"}}]}'));
+        $service = $this->service($transport);
+        self::assertInstanceOf(DaDataServiceInterface::class, $service);
+
+        $result = $service->suggestAddress('Тестоград Примерная');
+        self::assertTrue($result->isSuccess());
+        $address = $result->getBody()?->first()?->data;
+        self::assertNotNull($address);
+        self::assertSame(56.8, $address->latitude);
+        self::assertSame(60.6, $address->longitude);
+        self::assertNull($address->house);
+        self::assertSame(1, $transport->getRequestsCount());
+    }
 
     public function test_search_and_explicit_details_request_preserve_the_input_and_use_the_same_endpoint(): void
     {

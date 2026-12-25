@@ -84,9 +84,39 @@ final class AddressSuggestionMapperTest extends TestCase
             subArea: new AddressPart('Пробное', 'сп', 'сельское поселение'),
             stead: new AddressPart('0', 'уч', 'участок'),
             sourceLevel: '75',
+            latitude: 0.0,
+            longitude: 0.0,
         ), $data);
         self::assertSame('0', $this->mapData('{"fias_level":"0"}')->sourceLevel);
         self::assertSame('65', $this->mapData('{"fias_level":"65"}')->sourceLevel);
+    }
+
+    #[DataProvider('coordinates')]
+    public function test_coordinates_are_mapped_independently_without_losing_address(string $json, ?float $latitude, ?float $longitude): void
+    {
+        $data = $this->mapData($json);
+        self::assertSame('Тестоград', $data->city?->name);
+        self::assertSame($latitude, $data->latitude);
+        self::assertSame($longitude, $data->longitude);
+    }
+
+    /** @return iterable<string, array{string, ?float, ?float}> */
+    public static function coordinates(): iterable
+    {
+        yield 'missing' => ['{"city":"Тестоград"}', null, null];
+        yield 'null' => ['{"city":"Тестоград","geo_lat":null,"geo_lon":null}', null, null];
+        yield 'empty' => ['{"city":"Тестоград","geo_lat":"","geo_lon":" "}', null, null];
+        yield 'street without house' => ['{"city":"Тестоград","street":"Примерная","geo_lat":"56.8","geo_lon":"60.6"}', 56.8, 60.6];
+        yield 'house and negative coordinates' => ['{"city":"Тестоград","house":"2А","geo_lat":"-56.8","geo_lon":"-60.6"}', -56.8, -60.6];
+        yield 'half pair' => ['{"city":"Тестоград","geo_lat":"12.5"}', 12.5, null];
+        yield 'zero' => ['{"city":"Тестоград","geo_lat":"0","geo_lon":"0"}', 0.0, 0.0];
+        yield 'positive bounds' => ['{"city":"Тестоград","geo_lat":"90","geo_lon":"180"}', 90.0, 180.0];
+        yield 'negative bounds' => ['{"city":"Тестоград","geo_lat":"-90","geo_lon":"-180"}', -90.0, -180.0];
+        yield 'out of bounds' => ['{"city":"Тестоград","geo_lat":"90.01","geo_lon":"-180.01"}', null, null];
+        yield 'invalid strings' => ['{"city":"Тестоград","geo_lat":"abc","geo_lon":"NaN"}', null, null];
+        yield 'infinite' => ['{"city":"Тестоград","geo_lat":"1e999","geo_lon":"-1e999"}', null, null];
+        yield 'invalid types' => ['{"city":"Тестоград","geo_lat":0,"geo_lon":false}', null, null];
+        yield 'invalid objects' => ['{"city":"Тестоград","geo_lat":{},"geo_lon":[]}', null, null];
     }
 
     public function test_unmapped_parts_contain_only_unique_field_names(): void

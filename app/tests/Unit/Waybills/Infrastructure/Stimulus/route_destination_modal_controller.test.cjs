@@ -3,9 +3,12 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const addressFields = require('./location_fields_fixture.cjs');
 
 const source = fs.readFileSync(path.resolve(__dirname, '../../../../../assets/controllers/route_destination_modal_controller.js'), 'utf8')
     .replace("import { Controller } from '@hotwired/stimulus';", 'class Controller {}')
+    .replace("import { conflictValues } from '../location_conflict.js';", fs.readFileSync(path.resolve(__dirname, '../../../../../assets/location_conflict.js'), 'utf8').replaceAll('export ', ''))
+    .replace(/import \{[^}]+\} from '\.\.\/location_address\.js';/, fs.readFileSync(path.resolve(__dirname, '../../../../../assets/location_address.js'), 'utf8').replaceAll('export ', ''))
     .replace("import { showToast } from '../flash_toast.js';", 'function showToast(message, type) { toasts.push({ message, type }); }')
     .replace("import { updateLocationRouteState } from '../location_card.js';", fs.readFileSync(path.resolve(__dirname, '../../../../../assets/location_card.js'), 'utf8').replaceAll('export function ', 'function '))
     .replace("import { formatDestinationSelection } from './destination_selection_controller.js';", fs.readFileSync(path.resolve(__dirname, '../../../../../assets/controllers/destination_selection_controller.js'), 'utf8').match(/export function formatDestinationSelection\([\s\S]*?\n\}/)[0].replace('export function', 'function'))
@@ -22,7 +25,34 @@ const context = {
 };
 const RouteDestinationModalController = vm.runInNewContext(`${source}\nRouteDestinationModalController;`, context);
 
-const fields = ['country', 'cityType', 'city', 'street', 'house', 'enterprise', 'latitude', 'longitude', 'distance', 'index'];
+const fields = ['country', 'cityType', 'city', 'streetType', 'street', 'house', 'enterprise', 'latitude', 'longitude', 'distance', 'index'];
+
+test('карточки базы и направления показывают тип улицы после обновления', () => {
+    const controller = modal();
+    const values = { country: 'Россия', city: 'Омск', streetType: 'avenue', street: 'Мира', house: '1', distance: '5' };
+    const address = { textContent: '' };
+    const title = { textContent: '' };
+    const distance = { textContent: '' };
+    const card = { dataset: {}, querySelector: (selector) => ({ '.wb-route-title': title, '.wb-route-addr': address, '.wb-route-km': distance })[selector] };
+    const row = { dataset: {}, hidden: false };
+    controller.draftInput = (_, field) => ({ value: values[field] || '', name: 'destinations[0][distance]' });
+    controller.hasBaseCardTarget = controller.hasBaseFieldsTarget = controller.hasDraftCardsTarget = true;
+    controller.baseCardTarget = card;
+    controller.baseFieldsTarget = row;
+    controller.renderBaseCard();
+    assert.equal(address.textContent, 'Россия, Омск, просп. Мира, 1');
+    controller.draftFieldsTargets = [row];
+    controller.draftCardTemplateTarget = { content: { firstElementChild: { cloneNode: () => card } } };
+    controller.draftCardsTarget = { replaceChildren() {}, append() {} };
+    controller.element = { querySelector: () => null };
+    values.street = 'просп. Мира';
+    controller.renderDraftCards();
+    assert.equal(address.textContent, 'Россия, Омск, просп. Мира, 1');
+    values.streetType = '';
+    values.street = 'Мира';
+    controller.renderDraftCards();
+    assert.equal(address.textContent, 'Россия, Омск, Мира, 1');
+});
 
 test('база редактируется в общей модалке без расстояния и сохраняется в черновик с подписью', async () => {
     const controller = modal();
@@ -51,7 +81,7 @@ test('база редактируется в общей модалке без р
     assert.equal(controller.distanceTarget.required, false);
 
     catalogId.value = 'new-id';
-    controller.select({ detail: { country: 'Россия', city: 'Новая база', approvalProof: 'new-proof' } });
+    selectLocation(controller, { id: 'new-id', country: 'Россия', city: 'Новая база', approvalProof: 'new-proof' });
     await controller.submit({ preventDefault() {} });
     assert.equal(values.city.value, 'Новая база');
     assert.equal(values.id.value, 'new-id');
@@ -157,9 +187,18 @@ function modal(values = {}) {
     shown.length = 0;
     const controller = new RouteDestinationModalController();
     controller.modalTarget = {};
+    const shared = addressFields(controller);
+    controller.addressFields = () => shared;
+    shared.element = { closest: () => null };
+    shared.locationIdTarget = { value: '', dispatchEvent() {} };
+    shared.hasLocationIdTarget = true;
+    Object.defineProperty(shared, 'locationProofTarget', { get: () => controller.locationProofTarget });
+    Object.defineProperty(shared, 'hasLocationProofTarget', { get: () => !!controller.locationProofTarget });
+    Object.defineProperty(shared, 'selectedIndicatorTarget', { get: () => controller.selectedTarget });
+    shared.hasSelectedIndicatorTarget = true;
     controller.hasModalTarget = true;
     for (const field of fields) {
-        controller[`${field}Target`] = { value: values[field] ?? '' };
+        controller[`${field}Target`] = { value: values[field] ?? '', dispatchEvent(event) { shared.refresh({ target: this }); } };
         controller[`has${field.charAt(0).toUpperCase() + field.slice(1)}Target`] = true;
     }
     controller.cityTypeTarget.dataset = { defaultCityType: 'city' };
@@ -171,6 +210,11 @@ function modal(values = {}) {
     controller.hasSelectedTarget = true;
 
     return controller;
+}
+
+function selectLocation(controller, location) {
+    controller.addressFields().locationIdTarget.value = location.id ?? '';
+    controller.addressFields().select({ detail: location });
 }
 
 test('создание: поля сбрасываются, заголовок и кнопка — как у новой точки', () => {
@@ -222,12 +266,77 @@ test('редактирование: поля заполнены адресом, 
 test('выбор из справочника заполняет адрес и показывает пометку', () => {
     const controller = modal();
 
-    controller.select({ detail: { country: 'Россия', cityType: 'city', city: 'Курган', street: 'Пичугина', house: '6', enterprise: 'Склад', latitude: 55.44, longitude: 65.34 } });
+    selectLocation(controller, { id: 'catalog-id', country: 'Россия', cityType: 'city', city: 'Курган', street: 'Пичугина', house: '6', enterprise: 'Склад', latitude: 55.44, longitude: 65.34 });
 
     assert.equal(controller.cityTarget.value, 'Курган');
     assert.equal(controller.latitudeTarget.value, 55.44);
     assert.equal(controller.selectedTarget.hidden, false);
     assert.equal(controller.submitTarget.textContent, 'Добавить точку');
+});
+
+test('подсказка DaData сохраняет предприятие и не считается точкой справочника', () => {
+    const controller = modal();
+    controller.enterpriseTarget.value = 'Склад';
+    controller.addressFields().locationIdTarget.value = 'old';
+    selectLocation(controller, { source: 'dadata', country: 'Россия', city: 'Курган', cityType: '', streetType: 'street', street: 'Пичугина', house: '', latitude: 0, longitude: 0 });
+    assert.equal(controller.addressFields().locationIdTarget.value, '');
+    assert.equal(controller.enterpriseTarget.value, 'Склад');
+    assert.equal(controller.cityTypeTarget.value, '');
+    assert.equal(controller.latitudeTarget.value, 0);
+    assert.equal(controller.longitudeTarget.value, 0);
+    assert.equal(controller.selectedTarget.hidden, true);
+});
+
+test('общий адрес направления отвязывает точку при ручной правке и не меняет соседний адрес', () => {
+    const controller = modal({ distance: '45' });
+    const other = modal({ city: 'Казань', latitude: '55', longitude: '49' });
+    controller.locationProofTarget = { value: '' };
+    selectLocation(controller, { id: 'catalog', approvalProof: 'signed', city: 'Курган', streetType: 'street', street: 'Лесная', enterprise: 'Склад', latitude: '55', longitude: '65' });
+    assert.equal(controller.addressFields().locationIdTarget.value, 'catalog');
+    assert.equal(controller.locationProofTarget.value, 'signed');
+    assert.equal(controller.selectedTarget.hidden, false);
+
+    controller.streetTypeTarget.value = 'lane';
+    controller.addressFields().refresh({ target: controller.streetTypeTarget });
+    assert.equal(controller.addressFields().locationIdTarget.value, '');
+    assert.equal(controller.locationProofTarget.value, '');
+    assert.equal(controller.selectedTarget.hidden, true);
+    assert.equal(controller.latitudeTarget.value, '');
+    assert.equal(controller.longitudeTarget.value, '');
+    assert.equal(controller.distanceTarget.value, '45');
+    assert.equal(other.cityTarget.value, 'Казань');
+    assert.equal(other.latitudeTarget.value, '55');
+});
+
+test('выбор неполной подсказки очищает привязку, сохраняет предприятие, расстояние и нулевые координаты', () => {
+    const controller = modal({ distance: '45' });
+    controller.locationProofTarget = { value: '' };
+    selectLocation(controller, { id: 'catalog', approvalProof: 'signed', enterprise: 'Склад', city: 'Курган' });
+    selectLocation(controller, { source: 'dadata', city: 'Москва', streetType: 'street', street: 'Лесная', house: '', latitude: 0, longitude: 0 });
+    assert.equal(controller.addressFields().locationIdTarget.value, '');
+    assert.equal(controller.locationProofTarget.value, '');
+    assert.equal(controller.selectedTarget.hidden, true);
+    assert.equal(controller.enterpriseTarget.value, 'Склад');
+    assert.equal(controller.houseTarget.value, '');
+    assert.equal(controller.latitudeTarget.value, 0);
+    assert.equal(controller.longitudeTarget.value, 0);
+    assert.equal(controller.distanceTarget.value, '45');
+    controller.houseTarget.value = '2';
+    controller.addressFields().refresh({ target: controller.houseTarget });
+    assert.equal(controller.latitudeTarget.value, '');
+    assert.equal(controller.longitudeTarget.value, '');
+});
+
+test('изменение предприятия отвязывает выбранную точку, но сохраняет координаты', () => {
+    const controller = modal();
+    controller.locationProofTarget = { value: '' };
+    selectLocation(controller, { id: 'catalog', approvalProof: 'signed', city: 'Курган', enterprise: 'Склад', latitude: '55', longitude: '65' });
+    controller.enterpriseTarget.value = 'Другой склад';
+    controller.addressFields().refresh({ target: controller.enterpriseTarget });
+    assert.equal(controller.addressFields().locationIdTarget.value, '');
+    assert.equal(controller.locationProofTarget.value, '');
+    assert.equal(controller.latitudeTarget.value, '55');
+    assert.equal(controller.longitudeTarget.value, '65');
 });
 
 test('координаты сохраняются при переименовании и очищаются при изменении адреса', () => {
@@ -251,8 +360,9 @@ test('координаты сохраняются при переименова�
     assert.equal(controller.formData(form).get('longitude'), '65.34');
 
     controller.streetTarget.value = 'Другая улица';
-    assert.equal(controller.formData(form).get('latitude'), '');
-    assert.equal(controller.formData(form).get('longitude'), '');
+    controller.addressFields().refresh({ target: controller.streetTarget });
+    assert.equal(controller.latitudeTarget.value, '');
+    assert.equal(controller.longitudeTarget.value, '');
 });
 
 test('клик по строке не открывает редактирование из меню действий', () => {
@@ -378,7 +488,7 @@ function setupSend() {
 test('unselected route search cannot submit the previous address and preserves distance and input', async () => {
     const { controller } = setupSend();
     const search = { id: 'route-search', value: 'Новый поиск' };
-    const id = { name: 'id', value: '' };
+    const id = { name: 'id', value: '', dispatchEvent() {} };
     controller.locationProofTarget = { value: 'proof-A' };
     controller.hasLocationProofTarget = true;
     controller.distanceTarget.value = '25';
@@ -388,7 +498,12 @@ test('unselected route search cannot submit the previous address and preserves d
     let focused = false;
     controller.cityTarget.focus = () => { focused = true; };
     controller.application = { getControllerForElementAndIdentifier: () => ({ ensureSelection: () => manual, acceptManualInput: () => { manual = true; } }) };
-    controller.searchChanged({ target: id });
+    const shared = controller.addressFields();
+    shared.locationIdTarget = id;
+    shared.searchInputTarget = search;
+    shared.hasSearchInputTarget = true;
+    shared.application = controller.application;
+    shared.refresh({ target: id });
     let sent = false;
     context.fetch = async () => { sent = true; };
     await controller.send({ action: '/update' }, controller.modalTarget);
@@ -402,7 +517,7 @@ test('unselected route search cannot submit the previous address and preserves d
     assert.equal(shown.length, 0);
     assert.equal(controller.distanceTarget.value, '25');
     assert.equal(search.value, 'Новый поиск');
-    controller.manualInput({ target: controller.cityTarget });
+    shared.refresh({ target: controller.cityTarget });
     assert.equal(manual, true);
 });
 
@@ -591,7 +706,7 @@ test('редактирование и выбор из справочника п�
     } } });
     assert.equal(controller.locationProofTarget.value, 'row-proof');
 
-    controller.select({ detail: { country: 'Россия', city: 'Курган', approvalProof: 'catalog-proof' } });
+    selectLocation(controller, { id: 'catalog-id', country: 'Россия', city: 'Курган', approvalProof: 'catalog-proof' });
     assert.equal(controller.locationProofTarget.value, 'catalog-proof');
 
     controller.addLocation({ currentTarget: { dataset: {
@@ -730,8 +845,9 @@ test('конфликт точки показывает актуальную ве
     controller.hasConflictAddressTarget = true;
     const sent = [];
     controller.formData = () => {
-        sent.push({ proof: controller.locationProofTarget.value, signature: signatureInput.value });
-        return { set() {} };
+        const entry = { proof: controller.locationProofTarget.value, signature: signatureInput.value };
+        sent.push(entry);
+        return { set(key, value) { if (key === 'locationProof') entry.proof = value; if (key === 'snapshotSignature') entry.signature = value; } };
     };
     inputs['input[name="destinationSnapshotSignature"]'] = { value: 'old' };
     let calls = 0;
@@ -743,7 +859,7 @@ test('конфликт точки показывает актуальную ве
                 status: 422,
                 json: async () => ({
                     result: 'error', status: 422,
-                    data: { current: { id: 'location-id', title: 'Актуальный адрес', approvalProof: 'fresh-proof' }, signature: 'fresh-signature' },
+                    data: { current: { id: 'location-id', streetType: 'avenue', latitude: 0, longitude: 37, approvalProof: 'fresh-proof' }, signature: 'fresh-signature' },
                     message: 'Точка изменилась.',
                 }),
             };
@@ -757,7 +873,8 @@ test('конфликт точки показывает актуальную ве
     assert.equal(sent[0].proof, 'old-proof');
     assert.equal(sent[0].signature, 'old');
     assert.equal(conflictBox.hidden, false);
-    assert.equal(controller.conflictAddressTarget.textContent, 'Актуальный адрес');
+    assert.match(controller.conflictAddressTarget.textContent, /Тип улицы: avenue/);
+    assert.match(controller.conflictAddressTarget.textContent, /Широта: 0/);
     assert.equal(controller.locationProofTarget.value, 'old-proof');
     assert.equal(controller.cityTarget.value, 'Введённый город');
 
@@ -767,6 +884,28 @@ test('конфликт точки показывает актуальную ве
     assert.equal(sent.length, 2);
     assert.equal(sent[1].proof, 'fresh-proof');
     assert.equal(sent[1].signature, 'fresh-signature');
+    assert.equal(controller.locationProofTarget.value, 'old-proof');
+    assert.equal(signatureInput.value, 'after-save-signature');
     assert.equal(conflictBox.hidden, true);
     assert.equal(controller.cityTarget.value, 'Введённый город');
+});
+
+test('изменение ввода после обзора направления требует повторного просмотра без подмены proof', async () => {
+    const controller = modal({ city: 'Старый ввод', latitude: '55', longitude: '37' });
+    controller.locationProofTarget = { value: 'original' };
+    controller.hasLocationProofTarget = true;
+    controller.conflictProposedTarget = { textContent: '' };
+    controller.hasConflictProposedTarget = true;
+    let sent = 0;
+    controller.modalTarget.querySelector = () => ({});
+    controller.send = async () => { sent++; };
+    controller.showConflict({ id: 'one', latitude: 0, longitude: 0, approvalProof: 'fresh' }, 'signature');
+    controller.latitudeTarget.value = '42';
+    await controller.retryWithCurrent({ preventDefault() {} });
+    assert.equal(sent, 0);
+    assert.match(controller.conflictProposedTarget.textContent, /Широта: 42/);
+    assert.equal(controller.locationProofTarget.value, 'original');
+    await controller.retryWithCurrent({ preventDefault() {} });
+    assert.equal(sent, 1);
+    assert.equal(controller.locationProofTarget.value, 'original');
 });

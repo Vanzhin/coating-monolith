@@ -7,11 +7,13 @@ namespace App\Waybills\Application\UseCase\Command\ApproveWaybill;
 use App\Shared\Application\Command\CommandHandlerInterface;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Shared\Infrastructure\Exception\ForbiddenException;
+use App\Waybills\Application\DTO\TripInput;
 use App\Waybills\Application\Service\AccessControl\WaybillAccessControl;
 use App\Waybills\Application\Service\LocationSnapshotSigner;
 use App\Waybills\Application\Service\WaybillDraftSaver;
 use App\Waybills\Application\UseCase\Command\UpdateWaybill\UpdateWaybillCommand;
 use App\Waybills\Domain\Aggregate\Waybill\Waybill;
+use App\Waybills\Domain\Aggregate\Route\RouteLog;
 use App\Waybills\Domain\Repository\LocationRepositoryInterface;
 use App\Waybills\Domain\Repository\VehicleRepositoryInterface;
 use App\Waybills\Domain\Repository\WaybillRepositoryInterface;
@@ -35,9 +37,8 @@ final readonly class ApproveWaybillCommandHandler implements CommandHandlerInter
             if (null !== $command->changes && $command->changes->waybillId !== $command->waybillId) {
                 throw new AppException('Нельзя утвердить один путевой лист, сохранив изменения другого.');
             }
-            if (null !== $command->changes) {
-                $this->saver->save($command->changes);
-            }
+            $seen = $this->seenLocations($command);
+            $coordinateUpdates = null === $command->changes ? [] : $this->saver->save($command->changes, ...array_keys($seen));
 
             $waybill = $this->waybills->findOneById($command->waybillId)
                 ?? throw new AppException('Путевой лист не найден.', Response::HTTP_NOT_FOUND);
@@ -51,7 +52,7 @@ final readonly class ApproveWaybillCommandHandler implements CommandHandlerInter
                 throw new AppException('Путевой лист изменился. Обновите данные и повторите операцию.');
             }
 
-            $this->assertSeenLocationsUnchanged($waybill, $command);
+            $this->assertSeenLocationsUnchanged($waybill, $command, $coordinateUpdates, $seen);
 
             return $this->waybills->finalize($waybill);
         });
@@ -62,9 +63,10 @@ final readonly class ApproveWaybillCommandHandler implements CommandHandlerInter
      * в той же транзакции, что и утверждение. Изменение любой из них требует
      * явного подтверждения — иначе лист зафиксировал бы не то, что видел водитель.
      */
-    private function assertSeenLocationsUnchanged(Waybill $waybill, ApproveWaybillCommand $command): void
+    /** @return array<string, string> */
+    private function seenLocations(ApproveWaybillCommand $command): array
     {
-        $seen = $this->signer->verify($this->context($waybill->getId()), $command->locationsReceipt ?? '');
+        $seen = $this->signer->verify($this->context($command->waybillId), $command->locationsReceipt ?? '');
         if (null === $seen) {
             throw $this->locationsChanged();
         }
@@ -79,6 +81,20 @@ final readonly class ApproveWaybillCommandHandler implements CommandHandlerInter
                 }
                 $seen[$id] = $hash;
             }
+        }
+
+        return $seen;
+    }
+
+    /** @param array<string, array{before: string, after: string}> $coordinateUpdates
+     *  @param array<string, string> $seen */
+    private function assertSeenLocationsUnchanged(Waybill $waybill, ApproveWaybillCommand $command, array $coordinateUpdates, array $seen): void
+    {
+        foreach ($coordinateUpdates as $id => $update) {
+            if (!isset($seen[$id]) || !hash_equals($seen[$id], $update['before'])) {
+                throw $this->locationsChanged();
+            }
+            $seen[$id] = $update['after'];
         }
         $this->addManuallyEnteredLocations($seen, $waybill, $command->changes);
         $departure = $waybill->hasRoute() ? $waybill->route()->first()?->departure() : null;
@@ -115,17 +131,37 @@ final readonly class ApproveWaybillCommandHandler implements CommandHandlerInter
         if (null === $changes) {
             return;
         }
-        foreach ($waybill->trips() as $index => $trip) {
-            $input = $changes->trips[$index] ?? null;
+        $usedInputs = [];
+        foreach ($waybill->trips() as $trip) {
             $location = $trip->destination->location;
-            if (null === $input || null !== $input->destination->location->id || null === $location->id) {
+            if (null === $location->id || isset($seen[(string) $location->id])) {
                 continue;
             }
-            if (!$input->destination->location->hasSameDescription($location)) {
+            $matches = [];
+            foreach ($changes->trips as $index => $input) {
+                if (!isset($usedInputs[$index]) && $this->isMatchingManualInput($input, $trip)) {
+                    $matches[] = $index;
+                }
+            }
+            if (1 !== count($matches)) {
                 throw $this->locationsChanged();
             }
-            $seen[(string) $location->id] ??= $location->snapshotHash();
+            $usedInputs[$matches[0]] = true;
+            $seen[(string) $location->id] = $location->snapshotHash();
         }
+    }
+
+    private function isMatchingManualInput(TripInput $input, RouteLog $trip): bool
+    {
+        $entered = $input->destination->location;
+        $resolved = $trip->destination->location;
+
+        return null === $entered->id
+            && (null === $input->id || $input->id->equals($trip->id))
+            && $input->date == $trip->date
+            && $input->destination->distance === $trip->destination->distance
+            && $entered->hasSameDescription($resolved)
+            && $entered->hasSameCoordinates($resolved);
     }
 
     private function locationsChanged(): AppException

@@ -95,12 +95,17 @@ final class WaybillFormMapper
     public function withRoute(array $input, Route $route): array
     {
         $previousRows = [];
+        $newRows = [];
         foreach ($input['trips'] ?? [] as $row) {
             if (is_array($row) && isset($row['id']) && is_string($row['id'])) {
-                $previousRows[$row['id']] = $row;
+                if ('' === $row['id']) {
+                    $newRows[] = $row;
+                } else {
+                    $previousRows[$row['id']] = $row;
+                }
             }
         }
-        $input['trips'] = $this->tripRows($route, $previousRows);
+        $input['trips'] = $this->tripRows($route, $previousRows, $newRows);
         $input['initialLocation'] = $this->locationMapper->present($route->predecessor()?->destination->location ?? $route->vehicle()->currentLocation());
 
         return $input;
@@ -228,9 +233,11 @@ final class WaybillFormMapper
     /**
      * @param array<string, array<string, mixed>>|null $previousRows
      *
-     * @return list<array<string, string>>
+     * @param list<array<string, mixed>> $newRows
+     *
+     * @return list<array<string, string|null>>
      */
-    private function tripRows(Route $route, ?array $previousRows = null): array
+    private function tripRows(Route $route, ?array $previousRows = null, array $newRows = []): array
     {
         $rows = [];
         $pairId = null;
@@ -251,21 +258,37 @@ final class WaybillFormMapper
             $location = $trip->destination->location;
             $previous = $previousRows[(string) $trip->id] ?? [];
             $newManual = null !== $previousRows && RouteLogOrigin::Manual === $trip->origin && !isset($previousRows[(string) $trip->id]);
+            if ($newManual && null !== $location->id) {
+                foreach ($newRows as $key => $row) {
+                    if (($row['locationId'] ?? '') === (string) $location->id && ($row['linked'] ?? '') === '1') {
+                        $previous = $row;
+                        unset($newRows[$key]);
+                        break;
+                    }
+                }
+            }
+            $samePreviousLocation = null !== $location->id && ($previous['locationId'] ?? '') === (string) $location->id;
+            $coordinatesOmitted = $samePreviousLocation && !array_key_exists('latitude', $previous) && !array_key_exists('longitude', $previous);
             $rows[] = [
                 'id' => $newManual ? '' : (string) $trip->id,
                 'date' => $trip->date->format('Y-m-d'),
                 'locationId' => null === $location->id ? '' : (string) $location->id,
-                'locationProof' => null !== $location->id && ($previous['locationId'] ?? '') === (string) $location->id ? ($previous['locationProof'] ?? '') : '',
+                'locationProof' => null !== $location->id && ($previous['locationId'] ?? '') === (string) $location->id ? ($previous['locationProof'] ?? '') : null,
+                'coordinateOriginal' => null !== $location->id && ($previous['locationId'] ?? '') === (string) $location->id && array_key_exists('coordinateOriginal', $previous)
+                    ? $previous['coordinateOriginal'] : json_encode($location->jsonSerialize(), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+                'coordinatesOmitted' => $coordinatesOmitted ? '1' : ($previous['coordinatesOmitted'] ?? ''),
+                'editCoordinates' => $previous['editCoordinates'] ?? '',
                 'seenAddress' => $this->addressKey($location),
                 'linked' => null === $location->id ? '0' : '1',
                 'country' => $location->country,
                 'city' => null === $location->city ? '' : $location->city->name,
                 'cityType' => null === $location->city || null === $location->city->type ? '' : $location->city->type->value,
+                'streetType' => $location->streetType->value ?? '',
                 'street' => $location->street,
                 'house' => $location->house,
                 'enterprise' => $trip->destination->enterprise ?? '',
-                'latitude' => null === $location->latitude ? '' : (string) $location->latitude,
-                'longitude' => null === $location->longitude ? '' : (string) $location->longitude,
+                'latitude' => $coordinatesOmitted ? '' : ($samePreviousLocation && array_key_exists('coordinateOriginal', $previous) ? ($previous['latitude'] ?? '') : (null === $location->latitude ? '' : (string) $location->latitude)),
+                'longitude' => $coordinatesOmitted ? '' : ($samePreviousLocation && array_key_exists('coordinateOriginal', $previous) ? ($previous['longitude'] ?? '') : (null === $location->longitude ? '' : (string) $location->longitude)),
                 'distance' => (string) $trip->distanceInKilometers(),
                 'origin' => $trip->origin->value,
                 'pairId' => $automatic ? (string) $currentPairId : ($previous['pairId'] ?? ''),
@@ -275,6 +298,7 @@ final class WaybillFormMapper
                 'originalCountry' => $automatic ? $location->country : ($previous['originalCountry'] ?? ''),
                 'originalCity' => $automatic ? (null === $location->city ? '' : $location->city->name) : ($previous['originalCity'] ?? ''),
                 'originalCityType' => $automatic ? (null === $location->city || null === $location->city->type ? '' : $location->city->type->value) : ($previous['originalCityType'] ?? ''),
+                'originalStreetType' => $automatic ? ($location->streetType->value ?? '') : ($previous['originalStreetType'] ?? ''),
                 'originalStreet' => $automatic ? $location->street : ($previous['originalStreet'] ?? ''),
                 'originalHouse' => $automatic ? $location->house : ($previous['originalHouse'] ?? ''),
                 'originalEnterprise' => $automatic ? ($trip->destination->enterprise ?? '') : ($previous['originalEnterprise'] ?? ''),
@@ -334,7 +358,7 @@ final class WaybillFormMapper
             ]),
         ]];
         foreach ([
-            'trips' => ['Поездка', ['date' => 'Дата', 'distance' => 'Расстояние, км', 'country' => 'Страна', 'cityType' => 'Тип населённого пункта', 'city' => 'Населённый пункт', 'street' => 'Улица', 'house' => 'Дом', 'enterprise' => 'Предприятие']],
+            'trips' => ['Поездка', ['date' => 'Дата', 'distance' => 'Расстояние, км', 'country' => 'Страна', 'cityType' => 'Тип населённого пункта', 'city' => 'Населённый пункт', 'streetType' => 'Тип улицы', 'street' => 'Улица', 'house' => 'Дом', 'enterprise' => 'Предприятие', 'latitude' => 'Широта', 'longitude' => 'Долгота']],
             'refuelings' => ['Заправка', ['date' => 'Дата', 'fuelType' => 'Вид топлива', 'quantity' => 'Количество, л']],
             'absences' => ['Период без поездок', ['from' => 'Начало', 'to' => 'Окончание']],
         ] as $key => [$title, $fields]) {
@@ -474,10 +498,54 @@ final class WaybillFormMapper
                 '' === $pairId ? null : Uuid::fromString($pairId),
                 $originalDate,
                 $originalDestination,
+                $this->coordinateUpdate($row, $location),
+                $this->text($row, 'locationProof'),
+                $this->coordinateOriginal($row, $location),
             );
         }
 
         return $trips;
+    }
+
+    /** @param array<string, mixed> $row */
+    private function coordinateOriginal(array $row, Location $location): ?Location
+    {
+        $encoded = $this->text($row, 'coordinateOriginal');
+        if ('' === $encoded || !$location->isReference()) {
+            return null;
+        }
+        try {
+            $data = json_decode($encoded, true, 512, JSON_THROW_ON_ERROR);
+        } catch (\JsonException $exception) {
+            throw new AppException('Некорректный исходный снимок точки.', previous: $exception);
+        }
+        if (!is_array($data)) {
+            throw new AppException('Некорректный исходный снимок точки.');
+        }
+
+        return Location::fromArray($data);
+    }
+
+    /** @param array<string, mixed> $row */
+    private function coordinateUpdate(array $row, Location $location): ?Location
+    {
+        if (!$location->isReference() || (!array_key_exists('latitude', $row) && !array_key_exists('longitude', $row))) {
+            return null;
+        }
+        if (array_key_exists('latitude', $row) !== array_key_exists('longitude', $row)) {
+            throw new AppException('Укажите и широту, и долготу.');
+        }
+        if ('1' === $this->text($row, 'coordinatesOmitted') && '1' !== $this->text($row, 'editCoordinates')
+            && '' === trim($this->text($row, 'latitude')) && '' === trim($this->text($row, 'longitude'))) {
+            return null;
+        }
+
+        return $this->locationMapper->fromArray([
+            'id' => (string) $location->id,
+            'country' => '', 'city' => null, 'street' => '', 'house' => '',
+            'latitude' => $this->text($row, 'latitude'),
+            'longitude' => $this->text($row, 'longitude'),
+        ]);
     }
 
     /** @param array<string, mixed> $row */
@@ -489,20 +557,25 @@ final class WaybillFormMapper
             'country' => $this->text($row, $field('Country')),
             'city' => $this->text($row, $field('City')),
             'cityType' => $this->text($row, $field('CityType')),
+            'streetType' => $this->text($row, $field('StreetType')),
             'street' => $this->text($row, $field('Street')),
             'house' => $this->text($row, $field('House')),
             'enterprise' => $this->text($row, $field('Enterprise')),
-            'latitude' => '' === $prefix ? null : $this->text($row, $field('Latitude')),
-            'longitude' => '' === $prefix ? null : $this->text($row, $field('Longitude')),
+            'latitude' => $this->text($row, $field('Latitude')),
+            'longitude' => $this->text($row, $field('Longitude')),
         ];
         if ('' !== $id && '1' === $this->text($row, $field('Linked'))) {
             if (!Uuid::isValid($id)) {
                 throw new AppException('Некорректный идентификатор точки маршрута.');
             }
             $seen = $this->text($row, $field('SeenAddress'));
-            if ('' !== $seen && $this->addressKey($this->locationMapper->fromArray(['id' => ''] + $addressData)) !== $seen) {
-                // Адрес изменили вручную без JS — это новая точка, а не правка справочника.
-                return $this->locationMapper->fromArray(['id' => ''] + $addressData);
+            if ('' !== $seen) {
+                $address = $this->locationMapper->fromArray(['id' => ''] + $addressData);
+                $matchesSeen = $this->matchesSeenAddress($seen, $this->locationMapper->present($address), array_key_exists($field('StreetType'), $row));
+                if (!$matchesSeen) {
+                    // Адрес изменили вручную без JS — это новая точка, а не правка справочника.
+                    return $address;
+                }
             }
 
             return Location::reference(Uuid::fromString($id));
@@ -517,19 +590,31 @@ final class WaybillFormMapper
             $location->country,
             null === $location->city ? '' : $location->city->name,
             null === $location->city || null === $location->city->type ? '' : $location->city->type->value,
+            $location->streetType->value ?? '',
             $location->street,
             $location->house,
             $location->enterprise ?? '',
         ]);
     }
 
+    /** @param array<string, mixed> $address */
+    public function matchesSeenAddress(string $seen, array $address, bool $streetTypeProvided): bool
+    {
+        $text = static fn (string $key): string => is_string($address[$key] ?? null) ? $address[$key] : '';
+        $prefix = [$text('country'), $text('city'), $text('cityType')];
+        $suffix = [$text('street'), $text('house'), $text('enterprise')];
+
+        return $seen === implode('|', [...$prefix, $text('streetType'), ...$suffix])
+            || (!$streetTypeProvided && $seen === implode('|', [...$prefix, ...$suffix]));
+    }
+
     /** @return array<string, string> */
     public function blankTrip(): array
     {
         return [
-            'id' => '', 'date' => '', 'locationId' => '', 'locationProof' => '', 'linked' => '', 'seenAddress' => '', 'country' => '', 'city' => '', 'cityType' => '', 'street' => '', 'house' => '', 'enterprise' => '',
+            'id' => '', 'date' => '', 'locationId' => '', 'locationProof' => '', 'coordinateOriginal' => '', 'coordinatesOmitted' => '', 'editCoordinates' => '', 'linked' => '', 'seenAddress' => '', 'country' => '', 'city' => '', 'cityType' => '', 'streetType' => '', 'street' => '', 'house' => '', 'enterprise' => '',
             'latitude' => '', 'longitude' => '', 'distance' => '', 'origin' => RouteLogOrigin::Manual->value, 'pairId' => '',
-            'originalDate' => '', 'originalDistance' => '', 'originalLocationId' => '', 'originalCountry' => '', 'originalCity' => '', 'originalCityType' => '', 'originalStreet' => '', 'originalHouse' => '', 'originalEnterprise' => '',
+            'originalDate' => '', 'originalDistance' => '', 'originalLocationId' => '', 'originalCountry' => '', 'originalCity' => '', 'originalCityType' => '', 'originalStreetType' => '', 'originalStreet' => '', 'originalHouse' => '', 'originalEnterprise' => '',
             'originalLatitude' => '', 'originalLongitude' => '',
         ];
     }

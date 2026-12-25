@@ -87,10 +87,13 @@ test('edit modal uses the POST endpoint', () => {
     const controllerSource = fs.readFileSync(path.join(assets, 'controllers/location_edit_controller.js'), 'utf8')
         .replace("import { Controller } from '@hotwired/stimulus';", 'class Controller {}')
         .replace("import { showToast } from '../flash_toast.js';", 'function showToast() {}')
+        .replace("import { conflictValues } from '../location_conflict.js';", fs.readFileSync(path.join(assets, 'location_conflict.js'), 'utf8').replaceAll('export ', ''))
+        .replace("import { clearCoordinatesOnAddressChange } from '../location_address.js';", 'function clearCoordinatesOnAddressChange() {}')
         .replace('export default class extends Controller', 'class LocationEdit extends Controller');
     const Controller = vm.runInNewContext(`${controllerSource}\nLocationEdit;`, { window: {}, document: { querySelector: () => null } });
     const controller = new Controller();
     controller.formTarget = {};
+    controller.application = { getControllerForElementAndIdentifier: () => ({ fill() {}, read() { return {}; } }) };
     controller.element = { querySelector: () => null };
     controller.open({ preventDefault() {}, currentTarget: { dataset: { locationId: 'new', updateUrl: '/locations/new' } } });
     assert.equal(controller.formTarget.action, '/locations/new');

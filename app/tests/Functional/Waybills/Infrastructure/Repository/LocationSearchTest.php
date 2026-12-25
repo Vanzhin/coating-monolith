@@ -13,6 +13,7 @@ use App\Waybills\Domain\Aggregate\Location\Location;
 use App\Waybills\Domain\Aggregate\Route\Location as Address;
 use App\Waybills\Domain\Aggregate\Route\Settlement;
 use App\Waybills\Domain\Aggregate\Route\SettlementType;
+use App\Waybills\Domain\Aggregate\Route\StreetType;
 use App\Waybills\Domain\Repository\LocationFilter;
 use App\Waybills\Domain\Repository\LocationRepositoryInterface;
 use Doctrine\ORM\EntityManagerInterface;
@@ -34,7 +35,7 @@ final class LocationSearchTest extends KernelTestCase
         $this->repository = static::getContainer()->get(LocationRepositoryInterface::class);
         $this->em->getConnection()->beginTransaction();
         $this->em->getConnection()->executeStatement('CREATE EXTENSION IF NOT EXISTS pg_trgm');
-        $this->em->getConnection()->executeStatement('CREATE TEMPORARY TABLE waybills_location (id UUID PRIMARY KEY, owner_id TEXT NOT NULL, country TEXT NOT NULL, city TEXT NOT NULL, city_type TEXT, street TEXT NOT NULL, house TEXT NOT NULL, enterprise TEXT, latitude DOUBLE PRECISION, longitude DOUBLE PRECISION, created_at TIMESTAMPTZ NOT NULL, updated_at TIMESTAMPTZ NOT NULL) ON COMMIT DROP');
+        $this->em->getConnection()->executeStatement('CREATE TEMPORARY TABLE waybills_location (id UUID PRIMARY KEY, owner_id TEXT NOT NULL, country TEXT NOT NULL, city TEXT NOT NULL, city_type TEXT, street_type TEXT, street TEXT NOT NULL, house TEXT NOT NULL, enterprise TEXT, latitude DOUBLE PRECISION, longitude DOUBLE PRECISION, created_at TIMESTAMPTZ NOT NULL, updated_at TIMESTAMPTZ NOT NULL) ON COMMIT DROP');
         $this->owner = (string) Uuid::v7();
     }
 
@@ -63,6 +64,61 @@ final class LocationSearchTest extends KernelTestCase
         self::assertNotNull($loaded);
         self::assertSame(56.12345, $loaded->snapshot()->latitude);
         self::assertSame(60.54321, $loaded->snapshot()->longitude);
+    }
+
+    public function test_search_and_reload_different_street_types(): void
+    {
+        $street = $this->add('Москва', 'Лесная', '2', streetType: StreetType::Street);
+        $avenue = $this->add('Москва', 'Лесная', '2', streetType: StreetType::Avenue);
+        $boulevard = $this->add('Москва', 'Лесная', '2', streetType: StreetType::Boulevard);
+        $this->add('Москва', 'Лесная', '2', owner: 'other', streetType: StreetType::Street);
+        $this->em->clear();
+
+        self::assertSame([$street->getId()], $this->ids('ул. Лесная'));
+        self::assertSame([$street->getId()], $this->ids('улица Лесная'));
+        self::assertSame([$avenue->getId()], $this->ids('проспект Лесная'));
+        self::assertSame([$street->getId()], $this->ids($street->snapshot()->title()));
+        self::assertSame([$boulevard->getId()], $this->ids($boulevard->snapshot()->title()));
+        self::assertSame(StreetType::Street, $this->repository->findOneById($street->getId())->snapshot()->streetType);
+    }
+
+    public function test_editing_type_persists_enterprise_coordinates_and_identity(): void
+    {
+        $location = $this->add('Москва', 'Лесная', '2', 'Склад', 0.0, 0.0, streetType: StreetType::Street);
+        $id = $location->getId();
+        $location->change(new Address('Россия', new Settlement('Москва', SettlementType::City), 'Лесная', '2', 'Склад', 0.0, 0.0, streetType: StreetType::Avenue), new \DateTimeImmutable());
+        $this->repository->add($location);
+        $this->em->clear();
+
+        $snapshot = $this->repository->findOneById($id)->snapshot();
+        self::assertSame($id, (string) $snapshot->id);
+        self::assertSame(StreetType::Avenue, $snapshot->streetType);
+        self::assertSame('Склад', $snapshot->enterprise);
+        self::assertSame(0.0, $snapshot->latitude);
+        self::assertSame(0.0, $snapshot->longitude);
+    }
+
+    public function test_search_street_type_aliases_without_splitting_hyphens(): void
+    {
+        $avenue = $this->add('Москва', 'Лесная', '2', streetType: StreetType::Avenue);
+        $passage = $this->add('Москва', 'Лесная', '2', streetType: StreetType::Passage);
+        $boulevard = $this->add('Москва', 'Лесная', '2', streetType: StreetType::Boulevard);
+        $alley = $this->add('Москва', 'Лесная', '2', streetType: StreetType::Alley);
+        $this->add('Москва', 'Лесная', '2', owner: 'other', streetType: StreetType::Avenue);
+        $this->em->clear();
+
+        foreach (['пр-кт', 'ПР-КТ.', 'пр-т', 'проспект', 'просп.'] as $alias) {
+            self::assertSame([$avenue->getId()], $this->ids($alias.' Лесная 2'), $alias);
+        }
+        foreach (['пр-д', 'ПР-Д.', 'проезд'] as $alias) {
+            self::assertSame([$passage->getId()], $this->ids($alias.' Лесная 2'), $alias);
+        }
+        foreach (['б-р', 'бул', 'БУЛ.', 'бульв', 'бульвар'] as $alias) {
+            self::assertSame([$boulevard->getId()], $this->ids($alias.' Лесная 2'), $alias);
+        }
+        foreach (['алл', 'АЛЛ.', 'аллея'] as $alias) {
+            self::assertSame([$alley->getId()], $this->ids($alias.' Лесная 2'), $alias);
+        }
     }
 
     public function test_fuzzy_ranking_numbers_and_stable_pages(): void
@@ -199,9 +255,9 @@ final class LocationSearchTest extends KernelTestCase
         self::assertSame([$second->getId()], array_map(static fn (Location $item): string => $item->getId(), $result->items));
     }
 
-    private function add(string $city, string $street, string $house, ?string $enterprise = null, ?float $latitude = null, ?float $longitude = null, SettlementType $type = SettlementType::City, ?string $owner = null): Location
+    private function add(string $city, string $street, string $house, ?string $enterprise = null, ?float $latitude = null, ?float $longitude = null, SettlementType $type = SettlementType::City, ?string $owner = null, ?StreetType $streetType = null): Location
     {
-        $location = new Location(Uuid::v7(), $owner ?? $this->owner, new Address('Россия', new Settlement($city, $type), $street, $house, $enterprise, $latitude, $longitude), new \DateTimeImmutable());
+        $location = new Location(Uuid::v7(), $owner ?? $this->owner, new Address('Россия', new Settlement($city, $type), $street, $house, $enterprise, $latitude, $longitude, streetType: $streetType), new \DateTimeImmutable());
         $this->repository->add($location);
 
         return $location;

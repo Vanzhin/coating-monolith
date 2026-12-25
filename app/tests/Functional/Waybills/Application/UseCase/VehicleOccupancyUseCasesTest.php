@@ -74,6 +74,7 @@ final class VehicleOccupancyUseCasesTest extends KernelTestCase
             }
         }
 
+        $connection->executeStatement('ALTER TABLE pg_temp.waybills_location ADD COLUMN street_type TEXT');
         $first = $this->vehicle('a123bc77');
         $second = $this->vehicle('a124bc77');
         $this->firstVehicleId = $first->getId();

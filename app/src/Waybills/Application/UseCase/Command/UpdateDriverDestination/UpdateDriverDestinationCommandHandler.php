@@ -7,6 +7,7 @@ namespace App\Waybills\Application\UseCase\Command\UpdateDriverDestination;
 use App\Shared\Application\Command\CommandHandlerInterface;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Shared\Infrastructure\Exception\ForbiddenException;
+use App\Waybills\Application\DTO\DestinationChangeResult;
 use App\Waybills\Application\Service\AccessControl\DriverProfileAccessControl;
 use App\Waybills\Application\Service\LocationCatalog;
 use App\Waybills\Application\Service\LocationSnapshotConflictException;
@@ -25,12 +26,14 @@ final readonly class UpdateDriverDestinationCommandHandler implements CommandHan
     ) {
     }
 
-    public function __invoke(UpdateDriverDestinationCommand $command): void
+    public function __invoke(UpdateDriverDestinationCommand $command): ?DestinationChangeResult
     {
-        $this->profiles->withLockedOwner($this->access->currentUserId(), fn (?DriverProfile $profile) => $this->write($profile, $command));
+        $result = $this->profiles->withLockedOwner($this->access->currentUserId(), fn (?DriverProfile $profile): DestinationChangeResult => $this->write($profile, $command));
+
+        return $command->withTransitions ? $result : null;
     }
 
-    private function write(?DriverProfile $profile, UpdateDriverDestinationCommand $command): void
+    private function write(?DriverProfile $profile, UpdateDriverDestinationCommand $command): DestinationChangeResult
     {
         $profile = $profile ?? throw new AppException('Сначала заполните карточку водителя.');
         if (!$this->access->canEdit($profile)) {
@@ -52,8 +55,13 @@ final readonly class UpdateDriverDestinationCommandHandler implements CommandHan
         }
         $destinations[$command->index] = $command->destination;
 
-        $route = $this->locations->synchronizeSettings(new RouteSettings($settings->base, ...$destinations), $settings, $seen);
+        $transitions = [];
+        $route = $this->locations->synchronizeSettings(new RouteSettings($settings->base, ...$destinations), $settings, $seen, destinationCoordinatesProvided: [$command->index => $command->coordinatesProvided], transitions: $transitions);
         $profile->replaceDestinations(...$route->destinations());
         $this->profiles->add($profile);
+
+        $signature = $command->withTransitions ? $this->signer->sign($profile->getId(), $this->locations->actualizeSettings($profile->getRouteSettings())) : '';
+
+        return new DestinationChangeResult($signature, $transitions);
     }
 }

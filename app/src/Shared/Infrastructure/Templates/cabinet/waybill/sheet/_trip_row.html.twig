@@ -1,6 +1,12 @@
 {% set automatic = trip.origin|default('manual') == 'automatic' %}
-{% set departureText = [departure.country, departure.city, departure.street, departure.house, departure.enterprise|default('')]|filter(value => value)|join(', ') %}
-{% set destinationText = [trip.country|default(''), trip.city|default(''), trip.street|default(''), trip.house|default(''), trip.enterprise|default('')]|filter(value => value)|join(', ') %}
+{% set departureStreetType = enum('App\\Waybills\\Domain\\Aggregate\\Route\\StreetType').tryFrom(departure.streetType|default('')) %}
+{% set destinationStreetType = enum('App\\Waybills\\Domain\\Aggregate\\Route\\StreetType').tryFrom(trip.streetType|default('')) %}
+{% set departureStreet = departure.street|default('') %}
+{% set destinationStreet = trip.street|default('') %}
+{% if departureStreet and departureStreetType and not (departureStreet|lower starts with (departureStreetType.abbreviation()|lower ~ ' ')) %}{% set departureStreet = departureStreetType.abbreviation() ~ ' ' ~ departureStreet %}{% endif %}
+{% if destinationStreet and destinationStreetType and not (destinationStreet|lower starts with (destinationStreetType.abbreviation()|lower ~ ' ')) %}{% set destinationStreet = destinationStreetType.abbreviation() ~ ' ' ~ destinationStreet %}{% endif %}
+{% set departureText = [departure.country, departure.city, departureStreet, departure.house, departure.enterprise|default('')]|filter(value => value)|join(', ') %}
+{% set destinationText = [trip.country|default(''), trip.city|default(''), destinationStreet, trip.house|default(''), trip.enterprise|default('')]|filter(value => value)|join(', ') %}
 {% set hasContent = trip.date or trip.distance or destinationText %}
 {% set locationId = trip.locationId|default('') %}
 {% set linked = trip.linked is defined ? trip.linked == '1' : locationId is not empty %}
@@ -26,7 +32,12 @@
             <input type="hidden" name="trips[{{ index }}][id]" value="{{ trip.id }}">
             <input type="hidden" name="trips[{{ index }}][origin]" value="{{ automatic ? 'automatic' : 'manual' }}">
             <input type="hidden" name="trips[{{ index }}][seenAddress]" value="{{ trip.seenAddress|default('')|e('html_attr') }}">
-            <input type="hidden" name="trips[{{ index }}][locationProof]" value="{{ linked ? trip.locationProof|default(locationProofs[locationId]|default('')) : '' }}">
+            <input type="hidden" name="trips[{{ index }}][locationProof]" value="{{ linked ? (trip.locationProof is defined and trip.locationProof is not null ? trip.locationProof : locationProofs[locationId]|default('')) : '' }}">
+            <input type="hidden" name="trips[{{ index }}][coordinateOriginal]" value="{{ trip.coordinateOriginal|default('')|e('html_attr') }}">
+            {% if linked and ((trip.latitude is not defined and trip.longitude is not defined) or trip.coordinatesOmitted|default('') == '1') %}
+                <input type="hidden" name="trips[{{ index }}][coordinatesOmitted]" value="1">
+                <label class="wb-hint"><input type="checkbox" name="trips[{{ index }}][editCoordinates]" value="1" {{ trip.editCoordinates|default('') == '1' ? 'checked' : '' }}> Изменить или очистить координаты точки</label>
+            {% endif %}
             <input type="hidden" name="trips[{{ index }}][pairId]" value="{{ trip.pairId|default('') }}">
             <input type="hidden" name="trips[{{ index }}][originalDate]" value="{{ trip.originalDate|default('') }}">
             <input type="hidden" name="trips[{{ index }}][originalDistance]" value="{{ trip.originalDistance|default('') }}">
@@ -34,6 +45,7 @@
             <input type="hidden" name="trips[{{ index }}][originalCountry]" value="{{ trip.originalCountry|default('') }}">
             <input type="hidden" name="trips[{{ index }}][originalCity]" value="{{ trip.originalCity|default('') }}">
             <input type="hidden" name="trips[{{ index }}][originalCityType]" value="{{ trip.originalCityType|default('') }}">
+            <input type="hidden" name="trips[{{ index }}][originalStreetType]" value="{{ trip.originalStreetType|default('') }}">
             <input type="hidden" name="trips[{{ index }}][originalStreet]" value="{{ trip.originalStreet|default('') }}">
             <input type="hidden" name="trips[{{ index }}][originalHouse]" value="{{ trip.originalHouse|default('') }}">
             <input type="hidden" name="trips[{{ index }}][originalEnterprise]" value="{{ trip.originalEnterprise|default('') }}">

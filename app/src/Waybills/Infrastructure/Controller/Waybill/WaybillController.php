@@ -32,6 +32,7 @@ use App\Waybills\Application\UseCase\Query\GetWaybillRenderData\GetWaybillRender
 use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\RouteLog;
+use App\Waybills\Domain\Aggregate\Route\RouteLogOrigin;
 use App\Waybills\Domain\Aggregate\Route\RouteSettings;
 use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Domain\Aggregate\Waybill\Waybill;
@@ -321,12 +322,6 @@ final class WaybillController extends AbstractController
             }
         }
 
-        if ($request->isMethod('POST') && null !== $error) {
-            // Показываем актуальные данные точек, сохраняя введённые даты, расстояния
-            // и остальные поля: повторное утверждение не должно требовать потери ввода.
-            $this->refreshLinkedTripRows($input, $editData->locations);
-            $input['initialLocation'] = $this->locationMapper->present($this->actualDeparture($waybill, $editData->predecessor ?? null));
-        }
         try {
             $routes = $this->queries->execute(new GetWaybillDriverRoutesQuery($waybill->vehicleId()));
         } catch (\Throwable $exception) {
@@ -335,7 +330,9 @@ final class WaybillController extends AbstractController
         $routeContext = $this->routeSelectionContext($routes->driverId, $routes->driverOwnerId, $routes->routeSettings);
         [$selectedIndexes, $selectionMode, $selectionJson, $selectionError, $renderedSnapshotSignature] = $this->selectionForRender($input, $routeContext);
         $error = $this->formError($error, $selectionError);
-        $locationsReceipt = $this->approvalReceipt($waybill, $editData->predecessor ?? null, $routeContext['routeDestinations']);
+        $locationsReceipt = $request->isMethod('POST')
+            ? ($input['locationsReceipt'] ?? '')
+            : $this->approvalReceipt($waybill, $editData->predecessor ?? null, $routeContext['routeDestinations']);
 
         return $this->render('cabinet/waybill/sheet/form.html.twig', [
             'creating' => false,
@@ -391,11 +388,42 @@ final class WaybillController extends AbstractController
             throw new \LogicException('Успешный результат заполнения не содержит маршрут.');
         }
 
-        $input = $this->mapper->withRoute($input, $route);
-        $index = 0;
+        $pending = $this->locations->pendingTripCoordinateChanges(...$command->trips);
+        $visible = [];
         foreach ($route->logs() as $trip) {
             if (null !== $trip->destination->location->id) {
-                $input['trips'][$index]['locationProof'] = $this->locationSigner->sign(LocationSnapshotSigner::SELECTION_CONTEXT.$this->access->currentUserId(), $trip->destination->location);
+                $visible[(string) $trip->destination->location->id] = true;
+            }
+        }
+        $pendingSeen = [];
+        foreach ($pending as $id => $change) {
+            $pendingSeen[$id] = $this->locations->seenLocations(...$change['proofs'])[$id] ?? null;
+            if (!isset($visible[$id])) {
+                throw new AppException('Сохраните изменение координат точки перед заполнением маршрута.');
+            }
+        }
+        $input = $this->mapper->withRoute($input, $route);
+        $this->assertPendingChangesRetained($input['trips'], $pending);
+        $index = 0;
+        foreach ($route->logs() as $trip) {
+            $location = $trip->destination->location;
+            if (null !== $location->id) {
+                $change = $pending[(string) $location->id] ?? null;
+                if (null !== $change) {
+                    if (null === $input['trips'][$index]['locationProof']) {
+                        $id = (string) $location->id;
+                        if (RouteLogOrigin::Automatic !== $trip->origin || !$location->hasSameSnapshot($change['before'])
+                            || null === $pendingSeen[$id] || !hash_equals($pendingSeen[$id], $change['before']->snapshotHash())) {
+                            throw new AppException('Сохраните изменение координат точки перед заполнением маршрута.');
+                        }
+                        // Новая автопоездка получает собственное доказательство фактически показанного
+                        // исходного снимка, а не proof и ввод другой строки.
+                        $input['trips'][$index]['locationProof'] = $this->locationSigner->sign(LocationSnapshotSigner::SELECTION_CONTEXT.$this->access->currentUserId(), $location);
+                        $input['trips'][$index]['coordinateOriginal'] = json_encode($location->jsonSerialize(), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+                    }
+                } elseif (null === $input['trips'][$index]['locationProof']) {
+                    $input['trips'][$index]['locationProof'] = $this->locationSigner->sign(LocationSnapshotSigner::SELECTION_CONTEXT.$this->access->currentUserId(), $location);
+                }
             }
             ++$index;
         }
@@ -410,6 +438,30 @@ final class WaybillController extends AbstractController
         ]);
 
         return $input;
+    }
+
+    /** @param list<array<string, mixed>> $rows
+     *  @param array<string, array{before: Location, after: Location, proofs: list<string>}> $pending */
+    private function assertPendingChangesRetained(array $rows, array $pending): void
+    {
+        $retainedChanges = [];
+        foreach ($rows as $row) {
+            $change = $pending[$row['locationId']] ?? null;
+            if (null === $change || null === $row['locationProof']) {
+                continue;
+            }
+            $latitude = '' === $row['latitude'] ? null : (float) $row['latitude'];
+            $longitude = '' === $row['longitude'] ? null : (float) $row['longitude'];
+            if (in_array($row['locationProof'], $change['proofs'], true)
+                && $latitude === $change['after']->latitude && $longitude === $change['after']->longitude) {
+                $retainedChanges[$row['locationId']] = true;
+            }
+        }
+        foreach ($pending as $id => $change) {
+            if (!isset($retainedChanges[$id])) {
+                throw new AppException('Сохраните изменение координат точки перед заполнением маршрута.');
+            }
+        }
     }
 
     /** @param list<array{index: int, destination: Destination}> $used
@@ -625,59 +677,6 @@ final class WaybillController extends AbstractController
         return new StringCollection(...$proofs);
     }
 
-    /** @param array<string, mixed> $input
-     *  @param array<string, Location> $locations */
-    private function refreshLinkedTripRows(array &$input, array $locations): void
-    {
-        $rows = $input['trips'] ?? [];
-        if (!is_array($rows)) {
-            return;
-        }
-        foreach ($rows as $index => $row) {
-            if (!is_array($row) || '1' !== ($row['linked'] ?? '') || !is_string($row['locationId'] ?? null) || '' === $row['locationId']) {
-                continue;
-            }
-            $postedKey = $this->addressKey($row);
-            $seenKey = is_string($row['seenAddress'] ?? null) ? $row['seenAddress'] : '';
-            if ('' !== $seenKey && $postedKey !== $seenKey) {
-                // Пользователь изменил адрес вручную — сохраняем ввод и сохраним его как новую точку.
-                $rows[$index]['linked'] = '0';
-                $rows[$index]['seenAddress'] = '';
-                $rows[$index]['locationId'] = '';
-                $rows[$index]['locationProof'] = '';
-                continue;
-            }
-            if (!Uuid::isValid($row['locationId'])) {
-                $rows[$index]['linked'] = '0';
-                continue;
-            }
-            $rows[$index]['locationId'] = (string) Uuid::fromString($row['locationId']);
-            $snapshot = $locations[$rows[$index]['locationId']] ?? null;
-            if (null === $snapshot) {
-                continue;
-            }
-            $rows[$index]['country'] = $snapshot->country;
-            $rows[$index]['city'] = null === $snapshot->city ? '' : $snapshot->city->name;
-            $rows[$index]['cityType'] = null === $snapshot->city || null === $snapshot->city->type ? '' : $snapshot->city->type->value;
-            $rows[$index]['street'] = $snapshot->street;
-            $rows[$index]['house'] = $snapshot->house;
-            $rows[$index]['enterprise'] = $snapshot->enterprise ?? '';
-            $rows[$index]['latitude'] = null === $snapshot->latitude ? '' : (string) $snapshot->latitude;
-            $rows[$index]['longitude'] = null === $snapshot->longitude ? '' : (string) $snapshot->longitude;
-            $rows[$index]['seenAddress'] = $this->mapper->addressKey($snapshot);
-            $rows[$index]['locationProof'] = $this->locationSigner->sign(LocationSnapshotSigner::SELECTION_CONTEXT.$this->access->currentUserId(), $snapshot);
-        }
-        $input['trips'] = array_values($rows);
-    }
-
-    /** @param array<string, mixed> $row */
-    private function addressKey(array $row): string
-    {
-        $text = static fn (string $key): string => is_string($row[$key] ?? null) ? $row[$key] : '';
-
-        return implode('|', [$text('country'), $text('city'), $text('cityType'), $text('street'), $text('house'), $text('enterprise')]);
-    }
-
     /** @param array<string, mixed> $input */
     private function postedInput(Request $request, array &$input, bool $creating = false): void
     {
@@ -701,6 +700,9 @@ final class WaybillController extends AbstractController
             }
             $trip = [];
             foreach ($this->mapper->blankTrip() as $key => $unused) {
+                if (in_array($key, ['streetType', 'latitude', 'longitude'], true) && !array_key_exists($key, $row)) {
+                    continue;
+                }
                 $value = $row[$key] ?? '';
                 if (!is_string($value)) {
                     throw new AppException('Некорректные данные поездки.');

@@ -8,7 +8,7 @@ use App\Waybills\Domain\Aggregate\Route\Location;
 
 final readonly class UpdateLocationCommandResult
 {
-    public function __construct(public Location $location)
+    public function __construct(public Location $location, public ?Location $before = null)
     {
     }
 }

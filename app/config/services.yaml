@@ -50,6 +50,11 @@ services:
     exclude:
       - '../src/Shared/Infrastructure/Database/ES/config'
       - '../src/Waybills/Domain/Calendar/production_calendar.php'
+
+  App\Waybills\Infrastructure\Controller\Location\AddressSuggestionPrivacyListener:
+    arguments:
+      $profiler: '@?profiler'
+
   _instanceof:
     App\Shared\Application\Command\CommandHandlerInterface:
       tags:

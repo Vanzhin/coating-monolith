@@ -11,8 +11,9 @@ use Symfony\Component\Uid\Uuid;
 
 final readonly class UpdateDriverProfileCommand extends Command
 {
-    /** @param list<string> $locationProofs */
-    public function __construct(public Uuid $id, public DriverDetails $driverDetails, public RouteSettings $routeSettings, public ?string $snapshotSignature = null, public array $locationProofs = [])
+    /** @param list<string> $locationProofs
+     *  @param list<bool> $destinationCoordinatesProvided */
+    public function __construct(public Uuid $id, public DriverDetails $driverDetails, public RouteSettings $routeSettings, public ?string $snapshotSignature = null, public array $locationProofs = [], public bool $baseCoordinatesProvided = true, public array $destinationCoordinatesProvided = [])
     {
     }
 }

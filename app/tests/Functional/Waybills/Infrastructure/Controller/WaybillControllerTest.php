@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Functional\Waybills\Infrastructure\Controller;
 
 use App\Shared\Application\Command\CommandBusInterface;
+use App\Shared\Application\DaData\DaDataServiceInterface;
 use App\Shared\Application\Query\QueryBusInterface;
 use App\Shared\Domain\Aggregate\Collection\StringCollection;
 use App\Shared\Domain\Aggregate\ValueObject\PositiveNumber;
@@ -107,6 +108,7 @@ final class WaybillControllerTest extends WebTestCase
         foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000003::class, Version20261121000004::class, Version20261121000005::class, Version20261121000006::class, Version20261121000007::class, Version20261121000008::class, Version20261121000009::class, Version20261121000010::class, Version20261122000000::class, Version20261122000001::class, Version20261130000000::class, Version20261208000000::class, Version20261210000000::class, Version20261212000000::class] as $migrationClass) {
             $this->applyTemporaryMigration($migrationClass);
         }
+        $this->applyTemporaryMigration(\App\Shared\Infrastructure\Database\Migrations\Version20261224000000::class);
         foreach (['user_user', 'user_channel', 'notification', 'audit_tracked_class', 'waybills_vehicle', 'waybills_driver_profile', 'waybills_waybill', 'waybills_route_log'] as $table) {
             self::assertNotNull($this->connection->fetchOne('SELECT to_regclass(?)', ['pg_temp.'.$table]));
         }
@@ -155,6 +157,26 @@ final class WaybillControllerTest extends WebTestCase
         self::assertStringNotContainsString('@', (string) $crawler->filter('.wb-top .wb-topuser-name')->text());
     }
 
+    public function test_provider_failure_does_not_affect_local_search_save_or_approval(): void
+    {
+        $provider = $this->createMock(DaDataServiceInterface::class);
+        $provider->expects(self::once())->method('suggestAddress')->willThrowException(new \RuntimeException('synthetic provider failure'));
+        static::getContainer()->set(DaDataServiceInterface::class, $provider);
+        $this->client->request('POST', '/cabinet/waybill/locations/address/suggest', server: [
+            'CONTENT_TYPE' => 'application/json', 'HTTP_X_CSRF_TOKEN' => $this->csrfToken('waybill_address_suggest'),
+        ], content: '{"query":"Тестовый адрес"}');
+        self::assertResponseStatusCodeSame(503);
+        self::assertStringNotContainsString('synthetic provider failure', (string) $this->client->getResponse()->getContent());
+
+        $this->client->request('GET', '/cabinet/waybill/locations/suggest?q=Тест');
+        self::assertResponseIsSuccessful();
+        $showUrl = $this->draftWithSingleTrip();
+        $crawler = $this->client->request('GET', $showUrl);
+        $this->submitApproval($crawler);
+        self::assertResponseRedirects($showUrl);
+        self::assertSame(1, (int) $this->connection->fetchOne('SELECT locked FROM pg_temp.waybills_waybill'));
+    }
+
     public function test_route_point_can_be_added_from_the_sheet(): void
     {
         $crawler = $this->client->request('GET', '/cabinet/waybill/sheets/new/'.$this->vehicleId);
@@ -179,10 +201,57 @@ final class WaybillControllerTest extends WebTestCase
         $token = (string) $crawler->filter('#routeDestinationModal input[name="_token"]')->attr('value');
         $payload['_token'] = $token;
         $payload['snapshotSignature'] = (string) $crawler->filter('#routeDestinationModal input[name="snapshotSignature"]')->attr('value');
-        $this->client->request('POST', '/cabinet/waybills/profile/destinations', $payload);
+        $crawler = $this->client->request('POST', '/cabinet/waybills/profile/destinations', $payload);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorTextContains('#destination-error[role="alert"]', 'уже есть');
+        self::assertSelectorExists('#destination-conflict-form input[name="city"][value="Новый клиент"]');
+        self::assertSelectorExists('#destination-conflict-form input[name="distance"][value="25"]');
+        $settings = json_decode((string) $this->connection->fetchOne('SELECT route_settings::text FROM pg_temp.waybills_driver_profile'), true, flags: JSON_THROW_ON_ERROR);
+        self::assertCount(1, $settings['destinations']);
+        $retry = $crawler->filter('#destination-conflict-form')->form()->getPhpValues();
+        self::assertSame($payload['snapshotSignature'], $retry['snapshotSignature']);
+        $retry['city'] = 'Другой клиент';
+        $retry['action'] = 'save_destination';
+        $this->client->request('POST', '/cabinet/waybills/profile/destinations', $retry);
         self::assertResponseRedirects();
-        $this->client->followRedirect();
-        self::assertSelectorTextContains('.flash-toast', 'уже есть');
+        $settings = json_decode((string) $this->connection->fetchOne('SELECT route_settings::text FROM pg_temp.waybills_driver_profile'), true, flags: JSON_THROW_ON_ERROR);
+        self::assertCount(2, $settings['destinations']);
+    }
+
+    public function test_structured_route_destination_survives_validation_error_and_retry(): void
+    {
+        $sheetUrl = '/cabinet/waybill/sheets/new/'.$this->vehicleId;
+        $crawler = $this->client->request('GET', $sheetUrl);
+        $payload = [
+            '_token' => (string) $crawler->filter('#routeDestinationModal input[name="_token"]')->attr('value'),
+            'snapshotSignature' => (string) $crawler->filter('#routeDestinationModal input[name="snapshotSignature"]')->attr('value'),
+            'country' => 'Россия', 'cityType' => 'city', 'city' => 'Тестоград', 'streetType' => 'avenue',
+            'street' => 'Примерный', 'house' => '2, корп. 1', 'enterprise' => 'Склад',
+            'latitude' => '0', 'longitude' => '0', 'distance' => '0',
+        ];
+        $url = '/cabinet/waybills/profile/destinations';
+        $headers = ['HTTP_X_WAYBILL_ASYNC' => '1', 'HTTP_ACCEPT' => 'application/json'];
+        $this->client->request('POST', $url, $payload, server: $headers);
+        self::assertResponseStatusCodeSame(422);
+        $settings = json_decode((string) $this->connection->fetchOne('SELECT route_settings FROM pg_temp.waybills_driver_profile'), true, flags: JSON_THROW_ON_ERROR);
+        self::assertCount(0, $settings['destinations']);
+
+        $payload['distance'] = '25';
+        $this->client->request('POST', $url, $payload, server: $headers);
+        self::assertResponseIsSuccessful();
+        $settings = json_decode((string) $this->connection->fetchOne('SELECT route_settings FROM pg_temp.waybills_driver_profile'), true, flags: JSON_THROW_ON_ERROR);
+        self::assertCount(1, $settings['destinations']);
+        $location = $settings['destinations'][0]['location'];
+        self::assertSame('avenue', $location['streetType']);
+        self::assertSame('2, корп. 1', $location['house']);
+        self::assertEquals(0.0, $location['latitude']);
+        self::assertEquals(0.0, $location['longitude']);
+        self::assertSame(25, $settings['destinations'][0]['distance']);
+
+        $this->client->request('GET', $sheetUrl);
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('#sec-routes .wb-route-row[data-route-street-type="avenue"][data-route-latitude="0"][data-route-longitude="0"]');
+        self::assertSelectorTextContains('#sec-routes', 'Примерный');
     }
 
     public function test_catalog_point_can_be_added_to_routes_without_duplicating_it(): void
@@ -253,9 +322,11 @@ final class WaybillControllerTest extends WebTestCase
             'snapshotSignature' => (string) $crawler->filter('#routeDestinationModal input[name="snapshotSignature"]')->attr('value'),
             'index' => '7', 'distance' => '10',
         ]);
-        self::assertResponseRedirects();
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorTextContains('#destination-error[role="alert"]', 'Точка маршрута не найдена');
+        self::assertSelectorExists('#destination-conflict-form input[name="index"][value="7"]');
+        self::assertSelectorExists('#destination-conflict-form input[name="distance"][value="10"]');
         $crawler = $this->client->request('GET', '/cabinet/waybill/sheets/new/'.$this->vehicleId);
-        self::assertSelectorTextContains('.flash-messages', 'Точка маршрута не найдена');
         self::assertSelectorTextContains('#sec-routes .wb-route-km', '45 км');
     }
 
@@ -1453,8 +1524,8 @@ final class WaybillControllerTest extends WebTestCase
         $input['_token'] = 'invalid';
         $input['number'] = '0007';
         $input['trips'] = [
-            ['id' => (string) Uuid::v7(), 'date' => '2026-01-10', 'distance' => '15', 'linked' => '1', 'locationId' => (string) $foreignId, 'country' => 'Россия', 'city' => 'Введённый адрес', 'seenAddress' => 'Россия|Введённый адрес||||'],
-            ['date' => '2026-01-11', 'distance' => '16', 'linked' => '1', 'locationId' => (string) $ownId, 'country' => 'Россия', 'city' => 'Старая точка', 'seenAddress' => 'Россия|Старая точка||||'],
+            ['id' => (string) Uuid::v7(), 'date' => '2026-01-10', 'distance' => '15', 'linked' => '1', 'locationId' => (string) $foreignId, 'country' => 'Россия', 'city' => 'Введённый адрес', 'seenAddress' => 'Россия|Введённый адрес|||||'],
+            ['date' => '2026-01-11', 'distance' => '16', 'linked' => '1', 'locationId' => (string) $ownId, 'country' => 'Россия', 'city' => 'Старая точка', 'seenAddress' => 'Россия|Старая точка|||||'],
             ['date' => '2026-01-12', 'distance' => '17', 'linked' => '1', 'locationId' => 'not-a-uuid', 'country' => 'Россия', 'city' => 'Ручной адрес'],
         ];
 
@@ -1464,7 +1535,8 @@ final class WaybillControllerTest extends WebTestCase
         self::assertStringNotContainsString('СЕКРЕТНЫЙ АДРЕС', (string) $this->client->getResponse()->getContent());
         self::assertSame('Введённый адрес', $crawler->filter('input[name="trips[0][city]"]')->attr('value'));
         self::assertSame('15', $crawler->filter('input[name="trips[0][distance]"]')->attr('value'));
-        self::assertSame('Своя актуальная точка', $crawler->filter('input[name="trips[1][city]"]')->attr('value'));
+        self::assertSame('Старая точка', $crawler->filter('input[name="trips[1][city]"]')->attr('value'));
+        self::assertSame('', $crawler->filter('input[name="trips[1][locationProof]"]')->attr('value'));
         self::assertSame('Ручной адрес', $crawler->filter('input[name="trips[2][city]"]')->attr('value'));
         self::assertSame('0007', $crawler->filter('#number')->attr('value'));
     }
@@ -1496,7 +1568,7 @@ final class WaybillControllerTest extends WebTestCase
         $queries->execute($query);
     }
 
-    public function test_failed_post_refreshes_previously_linked_foreign_location_but_keeps_manual_address(): void
+    public function test_failed_post_preserves_previously_linked_foreign_location_and_manual_address(): void
     {
         $em = static::getContainer()->get(EntityManagerInterface::class);
         $vehicle = $em->find(Vehicle::class, $this->vehicleId);
@@ -1515,8 +1587,8 @@ final class WaybillControllerTest extends WebTestCase
         $input = $this->editInput($crawler);
         $input['_token'] = 'invalid';
         $input['trips'] = [
-            ['id' => (string) $trip->id, 'date' => '2026-01-10', 'distance' => '19', 'linked' => '1', 'locationId' => (string) $locationId, 'country' => 'Россия', 'city' => 'Старая точка', 'cityType' => 'city', 'street' => 'Транспортная', 'house' => '1', 'seenAddress' => 'Россия|Старая точка|city|Транспортная|1|'],
-            ['date' => '2026-01-11', 'distance' => '21', 'linked' => '1', 'locationId' => (string) $locationId, 'country' => 'Россия', 'city' => 'Изменено вручную', 'cityType' => 'city', 'street' => 'Транспортная', 'house' => '1', 'seenAddress' => 'Россия|Старая точка|city|Транспортная|1|'],
+            ['id' => (string) $trip->id, 'date' => '2026-01-10', 'distance' => '19', 'linked' => '1', 'locationId' => (string) $locationId, 'country' => 'Россия', 'city' => 'Старая точка', 'cityType' => 'city', 'street' => 'Транспортная', 'house' => '1', 'seenAddress' => 'Россия|Старая точка|city||Транспортная|1|'],
+            ['date' => '2026-01-11', 'distance' => '21', 'linked' => '1', 'locationId' => (string) $locationId, 'country' => 'Россия', 'city' => 'Изменено вручную', 'cityType' => 'city', 'street' => 'Транспортная', 'house' => '1', 'seenAddress' => 'Россия|Старая точка|city||Транспортная|1|'],
         ];
         $em = static::getContainer()->get(EntityManagerInterface::class);
         $em->find(CatalogLocation::class, $locationId)->change($this->address('Новая точка'), new \DateTimeImmutable());
@@ -1526,11 +1598,12 @@ final class WaybillControllerTest extends WebTestCase
         $crawler = $this->postAsWaybillDriver($url, $input);
 
         self::assertResponseStatusCodeSame(403);
-        self::assertSame('Новая точка', $crawler->filter('input[name="trips[0][city]"]')->attr('value'));
+        self::assertSame('Старая точка', $crawler->filter('input[name="trips[0][city]"]')->attr('value'));
+        self::assertSame('', $crawler->filter('input[name="trips[0][locationProof]"]')->attr('value'));
         self::assertSame('19', $crawler->filter('input[name="trips[0][distance]"]')->attr('value'));
         self::assertSame('Изменено вручную', $crawler->filter('input[name="trips[1][city]"]')->attr('value'));
         self::assertSame('21', $crawler->filter('input[name="trips[1][distance]"]')->attr('value'));
-        self::assertSame('', $crawler->filter('input[name="trips[1][locationId]"]')->attr('value'));
+        self::assertSame((string) $locationId, $crawler->filter('input[name="trips[1][locationId]"]')->attr('value'));
 
         $retry = $crawler->filter('#waybill-form')->form()->getPhpValues();
         $retry['odometerEnd'] = '';
@@ -1543,7 +1616,7 @@ final class WaybillControllerTest extends WebTestCase
         self::assertSame(1, (int) $this->connection->fetchOne("SELECT COUNT(*) FROM pg_temp.waybills_route_log WHERE draft_waybill_id = ? AND location->'city'->>'name' = 'Изменено вручную'", [$draft->getId()]));
     }
 
-    public function test_failed_post_refreshes_foreign_locations_linked_to_driver_settings_and_predecessor(): void
+    public function test_failed_post_preserves_foreign_locations_linked_to_driver_settings_and_predecessor(): void
     {
         $em = static::getContainer()->get(EntityManagerInterface::class);
         $vehicle = $em->find(Vehicle::class, $this->vehicleId);
@@ -1563,14 +1636,15 @@ final class WaybillControllerTest extends WebTestCase
         $input = $this->editInput($this->client->request('GET', $url));
         $input['_token'] = 'invalid';
         foreach (['Старая база', 'Старое направление', 'Старое отправление'] as $index => $city) {
-            $input['trips'][] = ['date' => '2026-01-10', 'distance' => '15', 'linked' => '1', 'locationId' => (string) $ids[$index], 'country' => 'Россия', 'city' => $city, 'seenAddress' => 'Россия|'.$city.'||||'];
+            $input['trips'][] = ['date' => '2026-01-10', 'distance' => '15', 'linked' => '1', 'locationId' => (string) $ids[$index], 'country' => 'Россия', 'city' => $city, 'seenAddress' => 'Россия|'.$city.'|||||'];
         }
 
         $crawler = $this->postAsWaybillDriver($url, $input);
 
         self::assertResponseStatusCodeSame(403);
-        foreach (['Актуальная база', 'Актуальное направление', 'Актуальное отправление'] as $index => $city) {
+        foreach (['Старая база', 'Старое направление', 'Старое отправление'] as $index => $city) {
             self::assertSame($city, $crawler->filter('input[name="trips['.$index.'][city]"]')->attr('value'));
+            self::assertSame('', $crawler->filter('input[name="trips['.$index.'][locationProof]"]')->attr('value'));
         }
     }
 
@@ -2332,6 +2406,134 @@ final class WaybillControllerTest extends WebTestCase
         }
     }
 
+    public function test_coordinate_edits_survive_route_preview_and_update_the_same_point(): void
+    {
+        [$base, $destination] = $this->prepareCatalogRoute();
+        $user = static::getContainer()->get(AuthUserFetcherInterface::class)->getAuthUserId();
+        $signer = static::getContainer()->get(LocationSnapshotSigner::class);
+        $url = '/cabinet/waybill/sheets/new/'.$this->vehicleId;
+        $input = $this->creationInput($this->client->request('GET', $url));
+        $input['odometerEnd'] = '140';
+        $input['trips'] = [];
+        foreach ([$destination, $base] as $location) {
+            $input['trips'][] = [
+                'id' => '', 'date' => '2026-01-10', 'distance' => '10', 'locationId' => (string) $location->id,
+                'linked' => '1', 'locationProof' => $signer->sign(LocationSnapshotSigner::SELECTION_CONTEXT.$user, $location),
+                'country' => $location->country, 'city' => $location->city->name, 'cityType' => $location->city->type->value,
+                'street' => $location->street, 'house' => $location->house, 'enterprise' => '',
+                'latitude' => $location->id->equals($destination->id) ? '0' : (string) $location->latitude,
+                'longitude' => $location->id->equals($destination->id) ? '0' : (string) $location->longitude,
+            ];
+        }
+        $originalProof = $input['trips'][0]['locationProof'];
+
+        for ($i = 0; $i < 2; ++$i) {
+            $crawler = $this->client->request('POST', $url, $input + ['action' => 'fill_route']);
+            self::assertResponseIsSuccessful();
+            self::assertSame(56.8, (float) $this->connection->fetchOne('SELECT latitude FROM pg_temp.waybills_location WHERE id = ?', [(string) $destination->id]));
+            $trips = $this->postedTrips($crawler);
+            $edited = array_values(array_filter($trips, static fn (array $trip): bool => $trip['locationId'] === (string) $destination->id));
+            self::assertNotEmpty($edited);
+            self::assertSame('0', $edited[0]['latitude']);
+            self::assertSame('0', $edited[0]['longitude']);
+            self::assertSame($originalProof, $edited[0]['locationProof']);
+            foreach (array_slice($edited, 1) as $trip) {
+                self::assertSame('56.8', $trip['latitude']);
+                self::assertSame('60.6', $trip['longitude']);
+                self::assertNotEmpty($trip['locationProof']);
+                self::assertNotEmpty($trip['coordinateOriginal']);
+                self::assertSame(
+                    [(string) $destination->id => $destination->snapshotHash()],
+                    $signer->verify(LocationSnapshotSigner::SELECTION_CONTEXT.$user, $trip['locationProof']),
+                );
+            }
+            $input = $this->creationInput($crawler);
+            $input['trips'] = $trips;
+        }
+
+        $this->client->request('POST', $url, $input);
+        self::assertResponseRedirects();
+        self::assertSame(2, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM pg_temp.waybills_location'));
+        self::assertSame(0.0, (float) $this->connection->fetchOne('SELECT latitude FROM pg_temp.waybills_location WHERE id = ?', [(string) $destination->id]));
+        self::assertSame(0.0, (float) $this->connection->fetchOne('SELECT longitude FROM pg_temp.waybills_location WHERE id = ?', [(string) $destination->id]));
+    }
+
+    public function test_preview_does_not_sign_new_automatic_rows_from_an_unseen_concurrent_snapshot(): void
+    {
+        [$base, $destination] = $this->prepareCatalogRoute();
+        $user = static::getContainer()->get(AuthUserFetcherInterface::class)->getAuthUserId();
+        $signer = static::getContainer()->get(LocationSnapshotSigner::class);
+        $url = '/cabinet/waybill/sheets/new/'.$this->vehicleId;
+        $input = $this->creationInput($this->client->request('GET', $url));
+        $input['odometerEnd'] = '140';
+        $input['trips'] = [];
+        foreach ([$destination, $base] as $location) {
+            $input['trips'][] = [
+                'id' => '', 'date' => '2026-01-10', 'distance' => '10', 'locationId' => (string) $location->id,
+                'linked' => '1', 'locationProof' => $signer->sign(LocationSnapshotSigner::SELECTION_CONTEXT.$user, $location),
+                'coordinateOriginal' => json_encode($location->jsonSerialize(), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+                'country' => $location->country, 'city' => $location->city->name, 'cityType' => $location->city->type->value,
+                'street' => $location->street, 'house' => $location->house, 'enterprise' => '',
+                'latitude' => $location->id->equals($destination->id) ? '0' : (string) $location->latitude,
+                'longitude' => $location->id->equals($destination->id) ? '0' : (string) $location->longitude,
+            ];
+        }
+        $this->connection->executeStatement('UPDATE pg_temp.waybills_location SET latitude = 1, longitude = 2 WHERE id = ?', [(string) $destination->id]);
+        static::getContainer()->get(EntityManagerInterface::class)->clear();
+        $crawler = $this->client->request('POST', $url, $input + ['action' => 'fill_route']);
+
+        self::assertResponseStatusCodeSame(422);
+        $rows = $this->postedTrips($crawler);
+        self::assertCount(2, $rows);
+        self::assertSame($input['trips'][0]['locationProof'], $rows[0]['locationProof']);
+        self::assertSame($input['trips'][0]['coordinateOriginal'], $rows[0]['coordinateOriginal']);
+        self::assertSame('0', $rows[0]['latitude']);
+        self::assertSame(1.0, (float) $this->connection->fetchOne('SELECT latitude FROM pg_temp.waybills_location WHERE id = ?', [(string) $destination->id]));
+    }
+
+    public function test_approval_saves_coordinates_on_the_existing_point(): void
+    {
+        $url = $this->draftWithSingleTrip();
+        $crawler = $this->client->request('GET', $url);
+        $form = $crawler->filter('#waybill-form')->form();
+        $values = $form->getPhpValues();
+        $pointId = $values['trips'][0]['locationId'];
+        $values['trips'][0]['latitude'] = '0';
+        $values['trips'][0]['longitude'] = '0';
+        $values['action'] = 'approve';
+
+        $this->client->request('POST', $form->getUri(), $values);
+
+        self::assertResponseRedirects($url);
+        self::assertSame(1, (int) $this->connection->fetchOne('SELECT locked FROM pg_temp.waybills_waybill'));
+        self::assertSame(0.0, (float) $this->connection->fetchOne('SELECT latitude FROM pg_temp.waybills_location WHERE id = ?', [$pointId]));
+        $snapshot = json_decode((string) $this->connection->fetchOne('SELECT location FROM pg_temp.waybills_route_log WHERE location->>\'id\' = ?', [$pointId]), true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame(0, $snapshot['latitude']);
+        self::assertSame(0, $snapshot['longitude']);
+    }
+
+    public function test_validation_error_preserves_pending_coordinates_and_original_proof(): void
+    {
+        $url = $this->draftWithSingleTrip();
+        $crawler = $this->client->request('GET', $url);
+        $form = $crawler->filter('#waybill-form')->form();
+        $values = $form->getPhpValues();
+        $proof = $values['trips'][0]['locationProof'];
+        self::assertNotSame('', $proof);
+        $values['trips'][0]['latitude'] = '0';
+        $values['trips'][0]['longitude'] = '0';
+        $values['trips'][0]['distance'] = '0';
+
+        $crawler = $this->client->request('POST', $form->getUri(), $values);
+
+        self::assertResponseStatusCodeSame(422);
+        $trip = $this->postedTrips($crawler)[0];
+        self::assertSame('0', $trip['latitude']);
+        self::assertSame('0', $trip['longitude']);
+        self::assertSame($proof, $trip['locationProof']);
+        self::assertNull($this->connection->fetchOne('SELECT latitude FROM pg_temp.waybills_location WHERE id = ?', [$trip['locationId']]));
+    }
+
     public function test_manual_return_preserves_legacy_initial_location_coordinates(): void
     {
         $em = static::getContainer()->get(EntityManagerInterface::class);
@@ -2378,6 +2580,87 @@ final class WaybillControllerTest extends WebTestCase
 
         $this->expectException(ForbiddenException::class);
         $catalog->resolveTrips($waybill, null, new TripInput(null, $date, new Destination($this->address('Чужая', id: $foreignId), 15)));
+    }
+
+    public function test_legacy_client_omitted_coordinates_survive_fill_and_save(): void
+    {
+        $this->quickLocation(['country' => 'Россия', 'city' => 'Клиент', 'cityType' => 'city', 'street' => 'Транспортная', 'house' => '1', 'latitude' => '56.8', 'longitude' => '60.6']);
+        $response = json_decode($this->client->getResponse()->getContent(), true, flags: JSON_THROW_ON_ERROR);
+        $locationId = Uuid::fromString(($response['data'] ?? $response)['id']);
+        $em = static::getContainer()->get(EntityManagerInterface::class);
+        $vehicle = $em->find(Vehicle::class, $this->vehicleId);
+        $vehicle->driver()->replaceDestinations(new Destination($this->address('Клиент', latitude: 56.8, longitude: 60.6, id: $locationId), 15));
+        $em->flush();
+        $url = '/cabinet/waybill/sheets/new/'.$this->vehicleId;
+        $input = $this->creationInput($this->client->request('GET', $url));
+        $input['action'] = 'fill_route';
+        $input['odometerEnd'] = '160';
+        $crawler = $this->client->request('POST', $url, $input);
+        self::assertResponseIsSuccessful();
+
+        $trip = $this->postedTrips($crawler)[0];
+        self::assertSame((string) $locationId, $trip['locationId']);
+        $trip['id'] = '';
+        $trip['origin'] = 'manual';
+        unset($trip['latitude'], $trip['longitude'], $trip['coordinateOriginal'], $trip['coordinatesOmitted'], $trip['editCoordinates']);
+        $input = $this->creationInput($crawler);
+        $input['trips'] = [$trip];
+        $input['action'] = 'fill_route';
+        $crawler = $this->client->request('POST', $url, $input);
+        self::assertResponseIsSuccessful();
+        self::assertCount(0, $crawler->filter('.form-alert'));
+        $trips = $this->postedTrips($crawler);
+        $manual = array_values(array_filter($trips, static fn (array $row): bool => 'manual' === $row['origin'] && (string) $locationId === $row['locationId']));
+        self::assertCount(1, $manual);
+        self::assertSame('1', $manual[0]['coordinatesOmitted']);
+        $input = $this->creationInput($crawler);
+        $input['trips'] = $trips;
+        $this->client->request('POST', $url, $input);
+        self::assertResponseRedirects();
+        $stored = $this->connection->fetchAssociative('SELECT latitude, longitude FROM pg_temp.waybills_location WHERE id = ?', [(string) $locationId]);
+        self::assertEquals(56.8, $stored['latitude']);
+        self::assertEquals(60.6, $stored['longitude']);
+    }
+
+    public function test_repeated_fill_and_save_preserve_structured_address_and_zero_coordinates(): void
+    {
+        $em = static::getContainer()->get(EntityManagerInterface::class);
+        $vehicle = $em->find(Vehicle::class, $this->vehicleId);
+        $address = Location::fromArray([
+            'country' => 'Россия', 'city' => ['name' => 'Клиент', 'type' => 'city'],
+            'streetType' => 'avenue', 'street' => 'Примерный', 'house' => '2, корп. 1',
+            'latitude' => 0.0, 'longitude' => 0.0,
+        ]);
+        $vehicle->driver()->replaceDestinations(new Destination($address, 15));
+        $em->flush();
+
+        $url = '/cabinet/waybill/sheets/new/'.$this->vehicleId;
+        $input = $this->creationInput($this->client->request('GET', $url));
+        $input['action'] = 'fill_route';
+        $input['odometerEnd'] = '160';
+        $crawler = $this->client->request('POST', $url, $input);
+        self::assertResponseIsSuccessful();
+
+        $input = $this->creationInput($crawler);
+        $input['action'] = 'fill_route';
+        $input['trips'] = $this->postedTrips($crawler);
+        $crawler = $this->client->request('POST', $url, $input);
+        self::assertResponseIsSuccessful();
+        $trips = $this->postedTrips($crawler);
+        $destinations = array_values(array_filter($trips, static fn (array $trip): bool => 'Клиент' === $trip['city']));
+        self::assertCount(2, $destinations);
+        foreach ($destinations as $destination) {
+            self::assertSame('avenue', $destination['streetType']);
+            self::assertSame('2, корп. 1', $destination['house']);
+            self::assertSame('0', $destination['latitude']);
+            self::assertSame('0', $destination['longitude']);
+        }
+
+        $input = $this->creationInput($crawler);
+        $input['trips'] = $trips;
+        $this->client->request('POST', $url, $input);
+        self::assertResponseRedirects();
+        self::assertSame(2, (int) $this->connection->fetchOne("SELECT COUNT(*) FROM pg_temp.waybills_route_log WHERE location->>'streetType' = 'avenue' AND location->>'latitude' = '0' AND location->>'longitude' = '0'"));
     }
 
     public function test_repeated_fill_preserves_coordinates_of_legacy_points_without_ids(): void
@@ -2490,8 +2773,6 @@ final class WaybillControllerTest extends WebTestCase
 
         $input = $this->creationInput($crawler);
         $input['trips'] = $this->postedTrips($crawler);
-        $input['trips'][1]['latitude'] = '1.1';
-        $input['trips'][1]['longitude'] = '2.2';
         $this->client->request('POST', $url, $input);
 
         self::assertResponseRedirects();
@@ -2501,7 +2782,35 @@ final class WaybillControllerTest extends WebTestCase
         self::assertSame(60.6, $saved['longitude']);
     }
 
-    public function test_converted_unsaved_pair_restores_coordinates_from_settings_not_post(): void
+    public function test_editing_automatic_trip_coordinates_converts_pair_to_manual(): void
+    {
+        $em = static::getContainer()->get(EntityManagerInterface::class);
+        $vehicle = $em->find(Vehicle::class, $this->vehicleId);
+        $vehicle->driver()->replaceDestinations(new Destination($this->address('Клиент', latitude: 56.8, longitude: 60.6), 15));
+        $em->flush();
+        $url = '/cabinet/waybill/sheets/new/'.$this->vehicleId;
+        $crawler = $this->client->request('GET', $url);
+        $input = $this->creationInput($crawler);
+        $input['action'] = 'fill_route';
+        $input['odometerEnd'] = '130';
+        $crawler = $this->client->request('POST', $url, $input);
+        self::assertResponseIsSuccessful();
+
+        $input = $this->creationInput($crawler);
+        $input['trips'] = $this->postedTrips($crawler);
+        self::assertSame(['automatic', 'automatic'], array_column($input['trips'], 'origin'));
+        $input['trips'][0]['latitude'] = '1.1';
+        $input['trips'][0]['longitude'] = '2.2';
+        $this->client->request('POST', $url, $input);
+
+        self::assertResponseRedirects();
+        self::assertSame(2, (int) $this->connection->fetchOne("SELECT COUNT(*) FROM pg_temp.waybills_route_log WHERE origin = 'manual'"));
+        $saved = json_decode((string) $this->connection->fetchOne("SELECT location FROM pg_temp.waybills_route_log WHERE location->'city'->>'name' = 'Клиент'"), true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame(1.1, $saved['latitude']);
+        self::assertSame(2.2, $saved['longitude']);
+    }
+
+    public function test_converted_unsaved_pair_preserves_explicit_coordinate_changes(): void
     {
         $em = static::getContainer()->get(EntityManagerInterface::class);
         $vehicle = $em->find(Vehicle::class, $this->vehicleId);
@@ -2536,8 +2845,8 @@ final class WaybillControllerTest extends WebTestCase
         self::assertResponseRedirects();
         self::assertSame(2, (int) $this->connection->fetchOne("SELECT COUNT(*) FROM pg_temp.waybills_route_log WHERE origin = 'manual'"));
         $saved = json_decode((string) $this->connection->fetchOne("SELECT location FROM pg_temp.waybills_route_log WHERE location->'city'->>'name' = 'Клиент'"), true, flags: JSON_THROW_ON_ERROR);
-        self::assertSame(56.8, $saved['latitude']);
-        self::assertSame(60.6, $saved['longitude']);
+        self::assertSame(1.1, $saved['latitude']);
+        self::assertSame(2.2, $saved['longitude']);
     }
 
     public function test_return_reuses_only_actual_predecessor_snapshot_after_driver_change(): void
@@ -2672,10 +2981,10 @@ final class WaybillControllerTest extends WebTestCase
         $this->assertOrdinaryLocationFields($crawler, 'initial', nested: false);
         self::assertSelectorExists('select[name="initialCityType"] option[value="city"][selected]');
         self::assertSelectorExists('#locationCreateModal select[data-location-create-modal-target="cityType"] option[value="city"][selected]');
-        self::assertSelectorNotExists('input[name="initialLatitude"]');
-        self::assertSelectorNotExists('input[name="initialLongitude"]');
-        self::assertSelectorNotExists('[data-location-create-modal-target="latitude"]');
-        self::assertSelectorNotExists('[data-location-create-modal-target="longitude"]');
+        self::assertSelectorExists('input[name="initialLatitude"]');
+        self::assertSelectorExists('input[name="initialLongitude"]');
+        self::assertSelectorExists('[data-location-create-modal-target="latitude"]');
+        self::assertSelectorExists('[data-location-create-modal-target="longitude"]');
 
         $input = [
             '_token' => $crawler->filter('input[name="_token"]')->attr('value'),
@@ -2792,8 +3101,8 @@ final class WaybillControllerTest extends WebTestCase
         self::assertSame($locationId, $settings['base']['id']);
         self::assertSame(['name' => 'Екатеринбург', 'type' => 'selo'], $settings['base']['city']);
         self::assertSame('Екатеринбург', $this->connection->fetchOne('SELECT city FROM pg_temp.waybills_location WHERE id = ?', [$locationId]));
-        self::assertNull($this->connection->fetchOne('SELECT latitude FROM pg_temp.waybills_location WHERE id = ?', [$locationId]));
-        self::assertNull($this->connection->fetchOne('SELECT longitude FROM pg_temp.waybills_location WHERE id = ?', [$locationId]));
+        self::assertSame(56.8, (float) $this->connection->fetchOne('SELECT latitude FROM pg_temp.waybills_location WHERE id = ?', [$locationId]));
+        self::assertSame(60.6, (float) $this->connection->fetchOne('SELECT longitude FROM pg_temp.waybills_location WHERE id = ?', [$locationId]));
     }
 
     public function test_driver_destination_keeps_ordinary_editable_fields_without_javascript(): void
@@ -2877,6 +3186,90 @@ final class WaybillControllerTest extends WebTestCase
         self::assertResponseIsSuccessful();
         self::assertSelectorExists('input[name="trips[0][street]"][value="Новая улица"]');
         self::assertSelectorTextContains('[data-role="destination"]', 'Новая улица');
+    }
+
+    public function test_structured_location_edit_can_be_retried_after_validation_error(): void
+    {
+        $showUrl = $this->draftWithSingleTrip();
+        $crawler = $this->client->request('GET', $showUrl.'/edit');
+        $id = (string) $this->connection->fetchOne("SELECT location->>'id' FROM pg_temp.waybills_route_log");
+        $payload = [
+            '_token' => (string) $crawler->filter('#locationEditModal input[name="_token"]')->attr('value'),
+            'locationProof' => (string) $crawler->filter('[data-role="location-edit"][data-location-id="'.$id.'"]')->first()->attr('data-location-proof'),
+            'location' => [
+                'country' => 'Россия', 'city' => 'Первая', 'cityType' => 'city', 'streetType' => 'avenue',
+                'street' => 'Примерный', 'house' => str_repeat('1', 26), 'enterprise' => 'Склад', 'latitude' => '0', 'longitude' => '0',
+            ],
+        ];
+        $url = '/cabinet/waybill/locations/'.$id;
+        $this->client->request('POST', $url, $payload);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame('Старая улица', $this->connection->fetchOne('SELECT street FROM pg_temp.waybills_location WHERE id = ?', [$id]));
+
+        $payload['location']['house'] = '2, корп. 1';
+        $this->client->request('POST', $url, $payload);
+        self::assertResponseIsSuccessful();
+        $response = json_decode((string) $this->client->getResponse()->getContent(), true, flags: JSON_THROW_ON_ERROR);
+        $location = $response['data'] ?? $response;
+        self::assertSame($id, $location['id']);
+        self::assertSame('avenue', $location['streetType']);
+        self::assertSame('2, корп. 1', $location['house']);
+        self::assertEquals(0.0, $location['latitude']);
+        self::assertEquals(0.0, $location['longitude']);
+        self::assertNotSame($payload['locationProof'], $location['approvalProof']);
+
+        $items = $this->locationSuggestions('Примерный')['items'];
+        self::assertCount(1, $items);
+        self::assertSame($id, $items[0]['id']);
+        self::assertSame('avenue', $items[0]['streetType']);
+        self::assertSame('Склад', $items[0]['enterprise']);
+        self::assertEquals(0.0, $items[0]['latitude']);
+        self::assertEquals(0.0, $items[0]['longitude']);
+    }
+
+    public function test_location_edit_review_merges_intent_and_rechecks_both_proofs(): void
+    {
+        $crawler = $this->client->request('GET', '/cabinet/waybill/sheets/new/'.$this->vehicleId);
+        $token = (string) $crawler->filter('#locationEditModal input[name="_token"]')->attr('value');
+        $this->quickLocation(['country' => 'Россия', 'city' => 'Москва', 'cityType' => 'city', 'street' => 'Лесная', 'house' => '1', 'enterprise' => 'Склад', 'latitude' => '55', 'longitude' => '37']);
+        $response = json_decode((string) $this->client->getResponse()->getContent(), true, flags: JSON_THROW_ON_ERROR);
+        $original = $response['data'] ?? $response;
+        $id = $original['id'];
+        $payload = [
+            '_token' => $token, 'locationProof' => $original['approvalProof'],
+            'originalLocation' => json_encode($original, JSON_THROW_ON_ERROR),
+            'location' => ['country' => 'Россия', 'city' => 'Москва', 'cityType' => 'city', 'street' => 'Лесная', 'house' => '1', 'enterprise' => 'Моё', 'latitude' => '55', 'longitude' => '37'],
+        ];
+        $url = '/cabinet/waybill/locations/'.$id;
+        $headers = ['HTTP_X_WAYBILL_ASYNC' => '1', 'HTTP_ACCEPT' => 'application/json'];
+        $this->connection->executeStatement('UPDATE pg_temp.waybills_location SET latitude = 0, longitude = 0 WHERE id = ?', [$id]);
+        $this->client->request('POST', $url, $payload, server: $headers);
+        self::assertResponseStatusCodeSame(422);
+        $result = json_decode((string) $this->client->getResponse()->getContent(), true, flags: JSON_THROW_ON_ERROR);
+        $review = $result['data'] ?? $result;
+        self::assertEquals(0, $review['proposed']['latitude']);
+        self::assertEquals(0, $review['proposed']['longitude']);
+        self::assertSame('Моё', $review['proposed']['enterprise']);
+        $payload['reviewProof'] = $review['current']['approvalProof'];
+        $payload['reviewResultProof'] = $review['reviewResultProof'];
+        $tampered = $payload;
+        $tampered['location']['enterprise'] = 'Подмена';
+        $this->client->request('POST', $url, $tampered, server: $headers);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame('Склад', $this->connection->fetchOne('SELECT enterprise FROM pg_temp.waybills_location WHERE id = ?', [$id]));
+        $this->connection->executeStatement('UPDATE pg_temp.waybills_location SET latitude = 1, longitude = 2 WHERE id = ?', [$id]);
+        $this->client->request('POST', $url, $payload, server: $headers);
+        self::assertResponseStatusCodeSame(422);
+        $response = json_decode((string) $this->client->getResponse()->getContent(), true, flags: JSON_THROW_ON_ERROR);
+        $review = $response['data'] ?? $response;
+        self::assertEquals(1, $review['proposed']['latitude']);
+        self::assertEquals(2, $review['proposed']['longitude']);
+        $payload['reviewProof'] = $review['current']['approvalProof'];
+        $payload['reviewResultProof'] = $review['reviewResultProof'];
+        $this->client->request('POST', $url, $payload, server: $headers);
+        self::assertResponseIsSuccessful();
+        self::assertEquals(1, $this->connection->fetchOne('SELECT latitude FROM pg_temp.waybills_location WHERE id = ?', [$id]));
+        self::assertSame('Моё', $this->connection->fetchOne('SELECT enterprise FROM pg_temp.waybills_location WHERE id = ?', [$id]));
     }
 
     public function test_location_edit_endpoint_requires_a_signed_snapshot(): void
@@ -2998,7 +3391,7 @@ final class WaybillControllerTest extends WebTestCase
         self::assertSame(1, (int) $this->connection->fetchOne('SELECT locked FROM pg_temp.waybills_waybill'));
     }
 
-    public function test_concurrent_location_change_on_approval_keeps_input_and_refreshes_the_point(): void
+    public function test_concurrent_location_change_on_approval_keeps_input_and_original_receipts(): void
     {
         [$base, $destination] = $this->prepareCatalogRoute();
         $url = '/cabinet/waybill/sheets/new/'.$this->vehicleId;
@@ -3023,22 +3416,199 @@ final class WaybillControllerTest extends WebTestCase
         $this->client->request('POST', $form->getUri(), $values);
 
         self::assertResponseStatusCodeSame(422);
-        self::assertSelectorTextContains('.form-alert', 'изменились');
+        self::assertSelectorTextContains('.form-alert', 'изменил');
         self::assertSelectorExists('input[name="odometerEnd"][value="110"]');
         self::assertSelectorExists('input[name="trips[0][city]"][value="Клиент"]');
-        self::assertSelectorExists('input[name="trips[0][street]"][value="Конкурентная"]');
+        self::assertSelectorExists('input[name="trips[0][street]"][value="Транспортная"]');
         self::assertSame(0, (int) $this->connection->fetchOne('SELECT locked FROM pg_temp.waybills_waybill'));
 
         $crawler = $this->client->getCrawler();
         $form = $crawler->filter('#waybill-form')->form();
-        $values = $form->getPhpValues();
-        $values['action'] = 'approve';
-        $this->client->request('POST', $form->getUri(), $values);
+        $retry = $form->getPhpValues();
+        self::assertSame($values['locationsReceipt'], $retry['locationsReceipt']);
+        self::assertSame($values['trips'][0]['locationProof'], $retry['trips'][0]['locationProof']);
+        self::assertSame($values['trips'][0]['coordinateOriginal'], $retry['trips'][0]['coordinateOriginal']);
+        $retry['action'] = 'approve';
+        $this->client->request('POST', $form->getUri(), $retry);
 
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame(0, (int) $this->connection->fetchOne('SELECT locked FROM pg_temp.waybills_waybill'));
+    }
+
+    public function test_invalid_form_preserves_proof_when_entered_coordinates_equal_concurrent_change(): void
+    {
+        [, $destination] = $this->prepareCatalogRoute();
+        $url = '/cabinet/waybill/sheets/new/'.$this->vehicleId;
+        $crawler = $this->client->request('GET', $url);
+        $input = $this->creationInput($crawler);
+        $input['trips'] = [[
+            'id' => '', 'date' => '2026-01-10', 'distance' => '10', 'locationId' => (string) $destination->id,
+            'country' => 'Россия', 'city' => 'Клиент', 'cityType' => 'city', 'street' => 'Транспортная', 'house' => '1', 'enterprise' => '',
+        ]];
+        $this->client->request('POST', $url, $input);
+        self::assertResponseRedirects();
+        $showUrl = (string) $this->client->getResponse()->headers->get('Location');
+        $crawler = $this->client->request('GET', $showUrl.'/edit');
+        $form = $crawler->filter('#waybill-form')->form();
+        $values = $form->getPhpValues();
+        $values['trips'][0]['latitude'] = '1';
+        $values['trips'][0]['longitude'] = '2';
+        $values['trips'][0]['distance'] = 'not-a-number';
+        $this->connection->executeStatement('UPDATE pg_temp.waybills_location SET latitude = 1, longitude = 2 WHERE id = ?', [(string) $destination->id]);
+
+        $crawler = $this->client->request('POST', $form->getUri(), $values);
+        self::assertResponseStatusCodeSame(422);
+        $retry = $crawler->filter('#waybill-form')->form()->getPhpValues();
+        self::assertSame($values['locationsReceipt'], $retry['locationsReceipt']);
+        self::assertSame($values['trips'][0]['locationProof'], $retry['trips'][0]['locationProof']);
+        self::assertSame($values['trips'][0]['coordinateOriginal'], $retry['trips'][0]['coordinateOriginal']);
+        self::assertSame('1', $retry['trips'][0]['latitude']);
+        self::assertSame('2', $retry['trips'][0]['longitude']);
+        $retry['trips'][0]['distance'] = '10';
+        $this->client->request('POST', $form->getUri(), $retry);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame(1.0, (float) $this->connection->fetchOne('SELECT latitude FROM pg_temp.waybills_location WHERE id = ?', [(string) $destination->id]));
+    }
+
+    public function test_legacy_missing_coordinates_stay_omitted_after_error_and_clear_requires_proof(): void
+    {
+        [, $destination] = $this->prepareCatalogRoute();
+        $url = '/cabinet/waybill/sheets/new/'.$this->vehicleId;
+        $input = $this->creationInput($this->client->request('GET', $url));
+        $input['odometerEnd'] = '110';
+        $input['trips'] = [[
+            'id' => '', 'date' => '2026-01-10', 'distance' => '10', 'locationId' => (string) $destination->id,
+            'linked' => '1', 'country' => 'Россия', 'city' => 'Клиент', 'cityType' => 'city',
+            'street' => 'Транспортная', 'house' => '1', 'enterprise' => '',
+        ]];
+        $this->client->request('POST', $url, $input);
+        self::assertResponseRedirects();
+        $showUrl = (string) $this->client->getResponse()->headers->get('Location');
+        $crawler = $this->client->request('GET', $showUrl.'/edit');
+        $form = $crawler->filter('#waybill-form')->form();
+        $legacy = $form->getPhpValues();
+        unset($legacy['trips'][0]['latitude'], $legacy['trips'][0]['longitude'], $legacy['trips'][0]['coordinateOriginal']);
+        $legacy['trips'][0]['locationProof'] = '';
+        $legacy['odometerEnd'] = 'invalid';
+
+        $crawler = $this->client->request('POST', $form->getUri(), $legacy);
+        self::assertResponseStatusCodeSame(422);
+        $retry = $crawler->filter('#waybill-form')->form()->getPhpValues();
+        self::assertSame('1', $retry['trips'][0]['coordinatesOmitted']);
+        self::assertSame('', $retry['trips'][0]['locationProof']);
+        self::assertArrayNotHasKey('editCoordinates', $retry['trips'][0]);
+        self::assertSelectorExists('input[name="trips[0][editCoordinates]"]');
+        $retry['odometerEnd'] = '110';
+        $attemptedClear = $retry;
+        $attemptedClear['trips'][0]['editCoordinates'] = '1';
+        $this->client->request('POST', $form->getUri(), $attemptedClear);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame(56.8, (float) $this->connection->fetchOne('SELECT latitude FROM pg_temp.waybills_location WHERE id = ?', [(string) $destination->id]));
+        $this->client->request('POST', $form->getUri(), $retry);
         self::assertResponseRedirects($showUrl);
-        self::assertSame('Конкурентная', $this->connection->fetchOne("SELECT location->>'street' FROM pg_temp.waybills_route_log"));
-        $this->client->followRedirect();
-        self::assertSelectorTextContains('#trip-rows .wb-trip-from [data-role="departure"]', 'База');
+        self::assertSame(56.8, (float) $this->connection->fetchOne('SELECT latitude FROM pg_temp.waybills_location WHERE id = ?', [(string) $destination->id]));
+        self::assertSame(60.6, (float) $this->connection->fetchOne('SELECT longitude FROM pg_temp.waybills_location WHERE id = ?', [(string) $destination->id]));
+
+        $crawler = $this->client->request('GET', $showUrl.'/edit');
+        $form = $crawler->filter('#waybill-form')->form();
+        $clear = $form->getPhpValues();
+        $proof = $clear['trips'][0]['locationProof'];
+        $clear['trips'][0]['coordinatesOmitted'] = '1';
+        $clear['trips'][0]['editCoordinates'] = '1';
+        $clear['trips'][0]['latitude'] = '';
+        $clear['trips'][0]['longitude'] = '';
+        $clear['trips'][0]['locationProof'] = '';
+        $this->client->request('POST', $form->getUri(), $clear);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame(56.8, (float) $this->connection->fetchOne('SELECT latitude FROM pg_temp.waybills_location WHERE id = ?', [(string) $destination->id]));
+        $clear['trips'][0]['locationProof'] = $proof;
+        $this->client->request('POST', $form->getUri(), $clear);
+        self::assertResponseRedirects($showUrl);
+        self::assertNull($this->connection->fetchOne('SELECT latitude FROM pg_temp.waybills_location WHERE id = ?', [(string) $destination->id]));
+        self::assertNull($this->connection->fetchOne('SELECT longitude FROM pg_temp.waybills_location WHERE id = ?', [(string) $destination->id]));
+    }
+
+    public function test_large_route_can_be_saved_and_reopened_without_a_trip_limit(): void
+    {
+        $ids = [];
+        $user = static::getContainer()->get(AuthUserFetcherInterface::class)->getAuthUserId();
+        $em = static::getContainer()->get(EntityManagerInterface::class);
+        for ($index = 0; $index < 120; ++$index) {
+            $id = Uuid::v7();
+            $ids[] = (string) $id;
+            $em->persist(new CatalogLocation($id, $user, $this->address('Точка '.$index), new \DateTimeImmutable()));
+        }
+        $em->flush();
+        $em->clear();
+        $url = '/cabinet/waybill/sheets/new/'.$this->vehicleId;
+        $crawler = $this->client->request('GET', $url);
+        $input = $this->creationInput($crawler);
+        $input['odometerEnd'] = '220';
+        $input['trips'] = [];
+        for ($index = 0; $index < 120; ++$index) {
+            $input['trips'][] = [
+                'id' => '', 'date' => '2026-01-10', 'distance' => '1',
+                'locationId' => $ids[$index], 'linked' => '1', 'seenAddress' => '',
+                'country' => 'Россия', 'city' => 'Точка '.$index,
+                'cityType' => 'city', 'street' => 'Транспортная', 'house' => '1', 'enterprise' => '',
+            ];
+        }
+
+        $started = hrtime(true);
+        $this->client->request('POST', $url, $input);
+        self::assertResponseRedirects();
+        $saveSeconds = (hrtime(true) - $started) / 1_000_000_000;
+        self::assertSame(120, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM pg_temp.waybills_route_log'));
+        self::assertSame(120, (int) $this->connection->fetchOne("SELECT COUNT(DISTINCT location->>'id') FROM pg_temp.waybills_route_log"));
+        $showUrl = (string) $this->client->getResponse()->headers->get('Location');
+        $started = hrtime(true);
+        $crawler = $this->client->request('GET', $showUrl.'/edit');
+        $readSeconds = (hrtime(true) - $started) / 1_000_000_000;
+        fwrite(STDERR, sprintf("\n120 уникальных точек: сохранение %.3f с, повторное чтение %.3f с\n", $saveSeconds, $readSeconds));
+        self::assertResponseIsSuccessful();
+        self::assertCount(120, $crawler->filter('#trip-rows [data-waybill-form-target~="tripRow"]'));
+        $rows = $this->postedTrips($crawler);
+        self::assertSame($ids[0], $rows[0]['locationId']);
+        self::assertSame($ids[119], $rows[119]['locationId']);
+    }
+
+    public function test_fill_keeps_each_duplicate_row_proof_and_original_snapshot(): void
+    {
+        [$base, $destination] = $this->prepareCatalogRoute();
+        $url = '/cabinet/waybill/sheets/new/'.$this->vehicleId;
+        $crawler = $this->client->request('GET', $url);
+        $input = $this->creationInput($crawler);
+        $input['odometerEnd'] = '130';
+        $input['trips'] = [];
+        foreach ([$destination, $base, $destination] as $location) {
+            $input['trips'][] = [
+                'id' => '', 'date' => '2026-01-10', 'distance' => '10', 'locationId' => (string) $location->id,
+                'linked' => '1', 'seenAddress' => '', 'country' => $location->country,
+                'city' => $location->city->name, 'cityType' => $location->city->type->value,
+                'street' => $location->street, 'house' => $location->house, 'enterprise' => $location->enterprise ?? '',
+            ];
+        }
+        $this->client->request('POST', $url, $input);
+        self::assertResponseRedirects();
+        $showUrl = (string) $this->client->getResponse()->headers->get('Location');
+        $crawler = $this->client->request('GET', $showUrl.'/edit');
+        $form = $crawler->filter('#waybill-form')->form();
+        $values = $form->getPhpValues();
+        $values['trips'][0]['latitude'] = '0';
+        $values['trips'][0]['longitude'] = '0';
+        $values['trips'][2]['locationProof'] = '';
+        $values['trips'][2]['coordinateOriginal'] = '';
+        $values['action'] = 'fill_route';
+
+        $crawler = $this->client->request('POST', $form->getUri(), $values);
+        self::assertResponseIsSuccessful();
+        $rows = $this->postedTrips($crawler);
+        self::assertCount(3, $rows);
+        self::assertSame($values['trips'][0]['locationProof'], $rows[0]['locationProof']);
+        self::assertSame($values['trips'][0]['coordinateOriginal'], $rows[0]['coordinateOriginal']);
+        self::assertSame('0', $rows[0]['latitude']);
+        self::assertSame('', $rows[2]['locationProof']);
+        self::assertSame('', $rows[2]['coordinateOriginal']);
     }
 
     public function test_approval_accepts_a_point_selected_after_the_form_was_opened(): void
@@ -3090,16 +3660,19 @@ final class WaybillControllerTest extends WebTestCase
 
         $crawler = $this->client->request('POST', $formUrl, $values);
         self::assertResponseStatusCodeSame(422);
-        self::assertSelectorTextContains('.form-alert', 'изменились');
-        self::assertSelectorExists('input[name="trips[0][street]"][value="Изменённая улица"]');
+        self::assertSelectorTextContains('.form-alert', 'изменил');
+        self::assertSelectorExists('input[name="trips[0][street]"][value="Новая улица"]');
         self::assertSame(0, (int) $this->connection->fetchOne('SELECT locked FROM pg_temp.waybills_waybill'));
 
         $retry = $crawler->filter('#waybill-form')->form();
         $retryValues = $retry->getPhpValues();
+        self::assertSame($values['locationsReceipt'], $retryValues['locationsReceipt']);
+        self::assertSame($values['trips'][0]['locationProof'], $retryValues['trips'][0]['locationProof']);
+        self::assertSame($values['trips'][0]['coordinateOriginal'], $retryValues['trips'][0]['coordinateOriginal']);
         $retryValues['action'] = 'approve';
         $this->client->request('POST', $retry->getUri(), $retryValues);
-        self::assertResponseRedirects($showUrl);
-        self::assertSame('Изменённая улица', $this->connection->fetchOne("SELECT location->>'street' FROM pg_temp.waybills_route_log"));
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame(0, (int) $this->connection->fetchOne('SELECT locked FROM pg_temp.waybills_waybill'));
     }
 
     public function test_approval_rejects_missing_or_invalid_proofs_without_saving_changes(): void
@@ -3120,9 +3693,13 @@ final class WaybillControllerTest extends WebTestCase
         );
 
         foreach ([$missingReceipt, $missingProof, $invalidProof, $otherActorProof] as $input) {
-            $this->client->request('POST', $formUrl, $input);
+            $crawler = $this->client->request('POST', $formUrl, $input);
             self::assertResponseStatusCodeSame(422);
-            self::assertSelectorTextContains('.form-alert', 'изменились');
+            self::assertSelectorTextContains('.form-alert', 'изменил');
+            $retry = $crawler->filter('#waybill-form')->form()->getPhpValues();
+            self::assertSame($input['locationsReceipt'], $retry['locationsReceipt']);
+            self::assertSame($input['trips'][0]['locationProof'], $retry['trips'][0]['locationProof']);
+            self::assertSame($input['trips'][0]['coordinateOriginal'], $retry['trips'][0]['coordinateOriginal']);
             self::assertSame(0, (int) $this->connection->fetchOne('SELECT locked FROM pg_temp.waybills_waybill'));
             self::assertSame($original, $this->connection->fetchOne("SELECT location->>'id' FROM pg_temp.waybills_route_log"));
         }
@@ -3184,6 +3761,8 @@ final class WaybillControllerTest extends WebTestCase
         $values['trips'][0] = array_replace($values['trips'][0], [
             'locationId' => $location['id'], 'locationProof' => $location['approvalProof'], 'linked' => '1', 'seenAddress' => '',
             'country' => 'Россия', 'city' => 'Новый клиент', 'cityType' => 'city', 'street' => 'Новая улица', 'house' => '5', 'enterprise' => '',
+            'latitude' => '', 'longitude' => '',
+            'coordinateOriginal' => json_encode(['id' => $location['id'], 'country' => 'Россия', 'city' => ['name' => 'Новый клиент', 'type' => 'city'], 'street' => 'Новая улица', 'house' => '5', 'enterprise' => null, 'latitude' => null, 'longitude' => null], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
         ]);
         $values['action'] = 'approve';
 
@@ -3260,6 +3839,37 @@ final class WaybillControllerTest extends WebTestCase
         self::assertResponseStatusCodeSame(403);
     }
 
+    public function test_quick_create_structured_location_can_be_retried_after_validation_error(): void
+    {
+        $payload = [
+            'country' => 'Россия', 'city' => 'Тестоград', 'cityType' => 'city', 'streetType' => 'street',
+            'street' => 'Примерная', 'house' => '', 'enterprise' => 'Склад', 'latitude' => '0', 'longitude' => '0',
+        ];
+        $this->quickLocation($payload);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame(0, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM pg_temp.waybills_location WHERE city = ?', [$payload['city']]));
+
+        $payload['house'] = '2, корп. 1';
+        $this->quickLocation($payload);
+        self::assertResponseStatusCodeSame(201);
+        $response = json_decode((string) $this->client->getResponse()->getContent(), true, flags: JSON_THROW_ON_ERROR);
+        $location = $response['data'] ?? $response;
+        self::assertTrue(Uuid::isValid($location['id']));
+        self::assertSame('street', $location['streetType']);
+        self::assertSame('2, корп. 1', $location['house']);
+        self::assertEquals(0.0, $location['latitude']);
+        self::assertEquals(0.0, $location['longitude']);
+        self::assertNotEmpty($location['approvalProof']);
+
+        $items = $this->locationSuggestions('Тестоград')['items'];
+        self::assertCount(1, $items);
+        self::assertSame($location['id'], $items[0]['id']);
+        self::assertSame('street', $items[0]['streetType']);
+        self::assertSame('Склад', $items[0]['enterprise']);
+        self::assertEquals(0.0, $items[0]['latitude']);
+        self::assertEquals(0.0, $items[0]['longitude']);
+    }
+
     public function test_quick_location_requires_json_and_csrf_token(): void
     {
         $validToken = $this->csrfToken('waybill_location_quick');
@@ -3313,6 +3923,38 @@ final class WaybillControllerTest extends WebTestCase
         self::assertCount(1, $house['items']);
         self::assertSame('11', $house['items'][0]['house']);
         self::assertFalse($house['hasMore']);
+    }
+
+    public function test_structured_trip_survives_validation_error_and_retry_without_javascript(): void
+    {
+        $url = '/cabinet/waybill/sheets/new/'.$this->vehicleId;
+        $input = $this->creationInput($this->client->request('GET', $url));
+        $input['odometerEnd'] = '115';
+        $input['trips'] = [[
+            'date' => '2026-01-10', 'distance' => '15', 'country' => 'Россия', 'city' => 'Тестоград',
+            'cityType' => 'city', 'streetType' => 'street', 'street' => 'Примерная', 'house' => '',
+            'enterprise' => 'Склад', 'latitude' => '0', 'longitude' => '0',
+        ]];
+        $crawler = $this->client->request('POST', $url, $input);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame(0, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM pg_temp.waybills_waybill'));
+        $trip = $this->postedTrips($crawler)[0];
+        self::assertSame('street', $trip['streetType']);
+        self::assertSame('Склад', $trip['enterprise']);
+        self::assertSame('0', $trip['latitude']);
+        self::assertSame('0', $trip['longitude']);
+
+        $form = $crawler->filter('#waybill-form')->form();
+        $form['trips[0][house]'] = '2, корп. 1';
+        $this->client->submit($form);
+        self::assertResponseRedirects();
+        $showUrl = (string) $this->client->getResponse()->headers->get('Location');
+        $trip = $this->postedTrips($this->client->request('GET', $showUrl.'/edit'))[0];
+        self::assertSame('street', $trip['streetType']);
+        self::assertSame('2, корп. 1', $trip['house']);
+        self::assertSame('Склад', $trip['enterprise']);
+        self::assertSame('0', $trip['latitude']);
+        self::assertSame('0', $trip['longitude']);
     }
 
     public function test_trip_with_date_and_distance_but_no_location_is_rejected_without_writes_and_can_be_corrected_without_javascript(): void
@@ -4236,6 +4878,33 @@ final class WaybillControllerTest extends WebTestCase
         $crawler = $this->client->request('GET', $showUrl.'/edit');
         self::assertStringNotContainsString('Актуальный выезд', '');
         self::assertSelectorTextContains('#trip-rows', 'Актуальный выезд');
+    }
+
+    public function test_xlsx_and_reopened_form_preserve_legacy_and_structured_addresses(): void
+    {
+        $url = '/cabinet/waybill/sheets/new/'.$this->vehicleId;
+        $input = $this->creationInput($this->client->request('GET', $url));
+        $input['trips'] = [
+            ['date' => '2026-01-10', 'distance' => '5', 'country' => 'Россия', 'city' => 'Староград', 'cityType' => 'city', 'street' => 'ул. Старая', 'house' => '1'],
+            ['date' => '2026-01-10', 'distance' => '5', 'country' => 'Россия', 'city' => 'Новоград', 'cityType' => 'city', 'streetType' => 'street', 'street' => 'Новая', 'house' => '2, корп. 1', 'latitude' => '0', 'longitude' => '0'],
+        ];
+        $this->client->request('POST', $url, $input);
+        self::assertResponseRedirects();
+        $showUrl = (string) $this->client->getResponse()->headers->get('Location');
+
+        $trips = $this->postedTrips($this->client->request('GET', $showUrl.'/edit'));
+        self::assertCount(2, $trips);
+        self::assertSame('', $trips[0]['streetType']);
+        self::assertSame('ул. Старая', $trips[0]['street']);
+        self::assertSame('street', $trips[1]['streetType']);
+        self::assertSame('2, корп. 1', $trips[1]['house']);
+        self::assertSame('0', $trips[1]['latitude']);
+        self::assertSame('0', $trips[1]['longitude']);
+
+        $text = $this->downloadXlsxText($showUrl);
+        self::assertStringContainsString('Россия, г. Староград, ул. Старая, 1', $text);
+        self::assertStringNotContainsString('ул. ул. Старая', $text);
+        self::assertStringContainsString('Россия, г. Новоград, ул. Новая, д. 2, корп. 1', $text);
     }
 
     public function test_xlsx_uses_actual_initial_departure_in_draft_and_freezes_it_on_approval(): void
@@ -5333,7 +6002,7 @@ final class WaybillControllerTest extends WebTestCase
     /** @return list<array<string, string>> */
     private function postedTrips(Crawler $crawler): array
     {
-        $fields = ['id', 'date', 'distance', 'locationId', 'country', 'city', 'cityType', 'street', 'house', 'enterprise', 'origin', 'pairId', 'originalDate', 'originalDistance', 'originalLocationId', 'originalCountry', 'originalCity', 'originalCityType', 'originalStreet', 'originalHouse', 'originalEnterprise', 'originalLatitude', 'originalLongitude'];
+        $fields = ['id', 'date', 'distance', 'locationId', 'linked', 'seenAddress', 'locationProof', 'coordinateOriginal', 'country', 'city', 'cityType', 'streetType', 'street', 'house', 'enterprise', 'latitude', 'longitude', 'origin', 'pairId', 'originalDate', 'originalDistance', 'originalLocationId', 'originalCountry', 'originalCity', 'originalCityType', 'originalStreetType', 'originalStreet', 'originalHouse', 'originalEnterprise', 'originalLatitude', 'originalLongitude'];
 
         return $crawler->filter('#trip-rows [data-waybill-form-target~="tripRow"]')->each(static function (Crawler $row) use ($fields): array {
             $trip = [];
@@ -5343,6 +6012,12 @@ final class WaybillControllerTest extends WebTestCase
                     $selected = $node->filter('option[selected]');
                     $trip[$field] = $selected->count() ? $selected->attr('value') : '';
                 } else {
+                    $trip[$field] = $node->attr('value') ?? '';
+                }
+            }
+            foreach (['coordinatesOmitted', 'editCoordinates'] as $field) {
+                $node = $row->filter(sprintf('input[name$="[%s]"]', $field));
+                if ($node->count()) {
                     $trip[$field] = $node->attr('value') ?? '';
                 }
             }
@@ -5645,6 +6320,7 @@ final class WaybillControllerTest extends WebTestCase
         try {
             foreach ($migration->getSql() as $query) {
                 $sql = str_replace('CREATE TABLE IF NOT EXISTS', 'CREATE TEMPORARY TABLE IF NOT EXISTS', $query->getStatement());
+                $sql = str_replace('waybills_location_address_hash', 'pg_temp.waybills_location_address_hash', $sql);
                 $this->connection->executeStatement($sql, $query->getParameters(), $query->getTypes());
             }
             $this->connection->commit();

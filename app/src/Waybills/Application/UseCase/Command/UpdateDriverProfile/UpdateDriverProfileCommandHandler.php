@@ -47,7 +47,7 @@ final readonly class UpdateDriverProfileCommandHandler implements CommandHandler
             throw new LocationSnapshotConflictException(message: 'Направления изменились. Проверьте актуальные данные и повторите операцию.');
         }
         $seen = $this->locations->seenLocations(...$command->locationProofs);
-        $route = $this->locations->synchronizeSettings($command->routeSettings, $currentSettings, $seen);
+        $route = $this->locations->synchronizeSettings($command->routeSettings, $currentSettings, $seen, $command->baseCoordinatesProvided, $command->destinationCoordinatesProvided);
         $profile->changeRouteSettings($route->base, ...$route->destinations());
         $profile->changeDriverDetails($command->driverDetails);
         $this->profiles->add($profile);

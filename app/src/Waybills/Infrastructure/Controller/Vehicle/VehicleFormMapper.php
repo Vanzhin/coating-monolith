@@ -29,7 +29,7 @@ final class VehicleFormMapper
             'model' => '', 'registrationNumber' => '', 'consumptionRate' => '', 'vehicleType' => '',
             'defaultFuelType' => FuelType::Ai95->value, 'initialAt' => '',
             'initialLocationId' => '', 'initialCountry' => '', 'initialCity' => '', 'initialCityType' => SettlementType::City->value, 'initialStreet' => '', 'initialHouse' => '',
-            'initialEnterprise' => '',
+            'initialStreetType' => '', 'initialEnterprise' => '', 'initialLatitude' => '', 'initialLongitude' => '',
             'initialOdometer' => '', 'initialFuelRemaining' => '',
         ];
     }
@@ -53,7 +53,8 @@ final class VehicleFormMapper
 
         $location = $this->locationMapper->fromArray([
             'id' => $input['initialLocationId'], 'country' => $input['initialCountry'], 'city' => $input['initialCity'], 'cityType' => $input['initialCityType'],
-            'street' => $input['initialStreet'], 'house' => $input['initialHouse'], 'enterprise' => $input['initialEnterprise'],
+            'streetType' => $input['initialStreetType'] ?? '', 'street' => $input['initialStreet'], 'house' => $input['initialHouse'], 'enterprise' => $input['initialEnterprise'],
+            'latitude' => $input['initialLatitude'] ?? '', 'longitude' => $input['initialLongitude'] ?? '',
         ]);
 
         return new CreateVehicleCommand(

@@ -26,6 +26,8 @@ final readonly class AddressData
         public ?string $sourceId = null,
         public ?string $sourceLevel = null,
         public StringCollection $unmappedParts = new StringCollection(),
+        public ?float $latitude = null,
+        public ?float $longitude = null,
     ) {
     }
 }

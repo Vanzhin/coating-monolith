@@ -3,12 +3,14 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const addressFields = require('./location_fields_fixture.cjs');
 
 const modal = { shown: 0, hidden: 0, show() { ++this.shown; }, hide() { ++this.hidden; } };
 const window = { bootstrap: { Modal: { getOrCreateInstance: () => modal } } };
 const document = { getElementById: () => ({}) };
 const source = fs.readFileSync(path.resolve(__dirname, '../../../../../assets/controllers/location_create_modal_controller.js'), 'utf8')
     .replace("import { Controller } from '@hotwired/stimulus';", 'class Controller {}')
+    .replace(/import \{[^}]+\} from '\.\.\/location_address\.js';/, fs.readFileSync(path.resolve(__dirname, '../../../../../assets/location_address.js'), 'utf8').replaceAll('export ', ''))
     .replace('export default class extends Controller', 'class LocationCreateModalController extends Controller');
 const context = { Event, window, document, setTimeout, fetch: null };
 const LocationCreateModalController = vm.runInNewContext(`${source}\nLocationCreateModalController;`, context);
@@ -19,7 +21,10 @@ function input() {
 
 function modalController() {
     const controller = new LocationCreateModalController();
-    for (const field of ['country', 'city', 'cityType', 'street', 'house', 'enterprise', 'searchInput']) controller[`${field}Target`] = input();
+    for (const field of ['country', 'city', 'cityType', 'streetType', 'street', 'house', 'enterprise', 'latitude', 'longitude', 'searchInput']) {
+        controller[`${field}Target`] = input();
+        controller[`has${field.charAt(0).toUpperCase() + field.slice(1)}Target`] = true;
+    }
     controller.cityTypeTarget.dataset = { defaultCityType: 'city' };
     controller.errorBoxTarget = { textContent: '', classList: { add() {}, remove() {} } };
     controller.titleTarget = { textContent: '' };
@@ -28,8 +33,43 @@ function modalController() {
     controller.createButtonTarget = { hidden: true };
     controller.backButtonTarget = { hidden: true };
     controller.submitButtonTarget = { hidden: false };
+    controller.addressFields = () => addressFields(controller);
     return controller;
 }
+
+test('DaData selection opens the editor without creating or closing and preserves the enterprise', () => {
+    const controller = modalController();
+    const shown = modal.shown;
+    let selected = false;
+    controller.openPicker({ addCreated() { selected = true; } });
+    controller.enterpriseTarget.value = 'Склад';
+    const before = modal.hidden;
+    controller.selectLocation({ target: controller.searchInputTarget, detail: { source: 'dadata', city: 'Москва', cityType: '', streetType: 'street', street: 'Лесная', house: '', latitude: 0, longitude: 0 } });
+    assert.equal(selected, false);
+    assert.equal(modal.hidden, before);
+    assert.equal(controller.formPanelTarget.hidden, false);
+    assert.equal(controller.enterpriseTarget.value, 'Склад');
+    assert.equal(controller.cityTypeTarget.value, '');
+    assert.equal(controller.countryTarget.focused, true);
+    assert.equal(controller.streetTypeTarget.value, 'street');
+    assert.equal(controller.latitudeTarget.value, 0);
+    controller.addressFields().manualInput({ target: controller.houseTarget });
+    assert.equal(controller.latitudeTarget.value, '');
+    assert.equal(controller.longitudeTarget.value, '');
+    modal.shown = shown;
+});
+
+test('delayed picker focus does not return to the hidden search after choosing DaData', async () => {
+    const controller = modalController();
+    const shown = modal.shown;
+    controller.openPicker({ addCreated() {} });
+    controller.selectLocation({ target: controller.searchInputTarget, detail: { source: 'dadata', country: 'Россия', city: 'Москва', cityType: 'city', street: 'Лесная', house: '' } });
+
+    assert.equal(controller.houseTarget.focused, true);
+    await new Promise(resolve => setTimeout(resolve, 230));
+    assert.equal(controller.searchInputTarget.focused, false);
+    modal.shown = shown;
+});
 
 test('picker opens the standard modal with search and create actions', () => {
     const controller = modalController();
@@ -123,6 +163,39 @@ test('создание точки отправляет JSON с CSRF-токено
     assert.equal(body.city, 'Город');
     assert.equal(body.cityType, 'city');
     assert.equal(created.id, 'location-id');
+});
+
+test('validation error keeps structured address and zero coordinates for retry', async () => {
+    const controller = modalController();
+    controller.element = { dataset: { quickToken: 'csrf-token' } };
+    let created = null;
+    controller.open('', { createUrlValue: '/quick', addCreated(value) { created = value; } });
+    Object.assign(controller.cityTarget, { value: 'Тестоград' });
+    controller.streetTypeTarget.value = 'avenue';
+    controller.streetTarget.value = 'Примерный';
+    controller.latitudeTarget.value = '0';
+    controller.longitudeTarget.value = '0';
+    const requests = [];
+    context.fetch = async (_url, options) => {
+        requests.push(JSON.parse(options.body));
+        return requests.length === 1
+            ? { status: 422, json: async () => ({ message: 'Укажите дом' }) }
+            : { status: 201, json: async () => ({ data: { id: 'new-location' } }) };
+    };
+    const hidden = modal.hidden;
+    await controller.submit();
+    assert.equal(modal.hidden, hidden);
+    assert.equal(controller.errorBoxTarget.textContent, 'Укажите дом');
+    assert.equal(controller.streetTypeTarget.value, 'avenue');
+    assert.equal(controller.latitudeTarget.value, '0');
+    assert.equal(controller.longitudeTarget.value, '0');
+    controller.houseTarget.value = '2, корп. 1';
+    await controller.submit();
+    assert.equal(requests[1].streetType, 'avenue');
+    assert.equal(requests[1].house, '2, корп. 1');
+    assert.equal(requests[1].latitude, '0');
+    assert.equal(requests[1].longitude, '0');
+    assert.equal(created.id, 'new-location');
 });
 
 test('a late response cannot replace a newer modal session', async () => {

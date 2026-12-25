@@ -171,6 +171,9 @@ final class WaybillRouteBuilder
                     $input->pairId,
                     $input->originalDate,
                     $input->originalDestination,
+                    $input->coordinateUpdate,
+                    $input->locationProof,
+                    $input->coordinateOriginal,
                 );
             }
         }
@@ -205,6 +208,8 @@ final class WaybillRouteBuilder
             return $left->distance === $right->distance && $left->enterprise === $right->enterprise;
         }
 
-        return $left == $right;
+        return $left->distance === $right->distance
+            && $left->enterprise === $right->enterprise
+            && $left->location->hasSameSnapshot($right->location);
     }
 }

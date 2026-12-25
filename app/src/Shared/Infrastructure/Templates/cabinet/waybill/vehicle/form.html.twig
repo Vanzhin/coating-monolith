@@ -120,7 +120,7 @@
                                 <div class="wb-hint">Укажите страну, тип и название населённого пункта, улицу и дом.</div>
                             </div></div>
                         </div>
-                        {% include 'cabinet/waybill/location/_fields.html.twig' with {flatPrefix: 'initial', location: {id: input.initialLocationId, country: input.initialCountry, city: input.initialCity, cityType: input.initialCityType, street: input.initialStreet, house: input.initialHouse, enterprise: input.initialEnterprise}, key: 'vehicle-initial', settlementTypes: settlementTypes, styled: true} %}
+                        {% include 'cabinet/waybill/location/_fields.html.twig' with {flatPrefix: 'initial', location: {id: input.initialLocationId, country: input.initialCountry, city: input.initialCity, cityType: input.initialCityType, streetType: input.initialStreetType, street: input.initialStreet, house: input.initialHouse, enterprise: input.initialEnterprise, latitude: input.initialLatitude, longitude: input.initialLongitude}, key: 'vehicle-initial', settlementTypes: settlementTypes, styled: true} %}
                     </div>
                 </section>
             {% endif %}

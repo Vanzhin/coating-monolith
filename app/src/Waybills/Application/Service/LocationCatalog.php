@@ -150,21 +150,64 @@ final readonly class LocationCatalog
 
     /**
      * @param array<string, string> $seenLocations проверенные хеши точек, которые видел пользователь
+     * @param array<int, bool> $destinationCoordinatesProvided наличие полей координат по индексам направлений
+     * @param array<string, array{Location, Location}>|null $transitions
      */
-    public function synchronizeSettings(RouteSettings $settings, ?RouteSettings $previous = null, array $seenLocations = []): RouteSettings
+    public function synchronizeSettings(RouteSettings $settings, ?RouteSettings $previous = null, array $seenLocations = [], bool $baseCoordinatesProvided = true, array $destinationCoordinatesProvided = [], ?array &$transitions = null): RouteSettings
     {
         $linkedIds = $this->linkedIds($previous);
         $this->assertSettingsLocationsAccessible($settings, $linkedIds);
         $this->lockSettingsLocations($settings);
+        $base = $this->restoreOmittedFields($settings->base, $baseCoordinatesProvided);
+        $submitted = [];
+        foreach ($settings->destinations() as $index => $destination) {
+            $submitted[] = new Destination($this->restoreOmittedFields($destination->location, $destinationCoordinatesProvided[$index] ?? true), $destination->distance);
+        }
+        $settings = new RouteSettings($base, ...$submitted);
+        $changes = $this->settingsChanges($settings);
         $destinations = [];
         foreach ($settings->destinations() as $destination) {
+            $address = $destination->location;
             $destinations[] = new Destination(
-                $this->synchronize($destination->location, $linkedIds, $previous, $seenLocations),
+                $this->synchronize(null === $address->id ? $address : ($changes[(string) $address->id] ?? $address), $linkedIds, $previous, $seenLocations, $transitions),
                 $destination->distance,
             );
         }
 
-        return new RouteSettings($this->synchronize($settings->base, $linkedIds, $previous, $seenLocations), ...$destinations);
+        $base = $settings->base;
+
+        return new RouteSettings($this->synchronize(null === $base->id ? $base : ($changes[(string) $base->id] ?? $base), $linkedIds, $previous, $seenLocations, $transitions), ...$destinations);
+    }
+
+    private function restoreOmittedFields(Location $address, bool $provided): Location
+    {
+        if (null === $address->id || $address->isReference()) {
+            return $address;
+        }
+
+        return $address->withOmittedFieldsFrom($this->findById($address->id)->snapshot(), $provided ? null : false);
+    }
+
+    /** @return array<string, Location> */
+    private function settingsChanges(RouteSettings $settings): array
+    {
+        $changes = [];
+        $locations = [$settings->base, ...array_map(static fn (Destination $destination): Location => $destination->location, $settings->destinations())];
+        foreach ($locations as $address) {
+            if (null === $address->id || $address->isReference()) {
+                continue;
+            }
+            $id = (string) $address->id;
+            if ($this->sameAddress($address, $this->findById($address->id)->snapshot())) {
+                continue;
+            }
+            if (isset($changes[$id]) && !$changes[$id]->hasSameSnapshot($address)) {
+                throw new LocationSnapshotConflictException(message: 'Для одной точки указаны разные данные.');
+            }
+            $changes[$id] = $address;
+        }
+
+        return $changes;
     }
 
     /** @param array<string, true> $linkedIds */
@@ -182,17 +225,123 @@ final readonly class LocationCatalog
         }
     }
 
+    /**
+     * Подготовка ввода не изменяет справочник и используется также при предпросмотре маршрута.
+     *
+     * @return array<string, array{before: Location, after: Location, proofs: list<string>}>
+     */
+    public function pendingTripCoordinateChanges(TripInput ...$trips): array
+    {
+        $changes = [];
+        $proofs = [];
+        foreach ($trips as $trip) {
+            $coordinates = $trip->coordinateUpdate;
+            $reference = $trip->destination->location;
+            $verified = [];
+            if ($reference->isReference() && null !== $reference->id && '' !== $trip->locationProof) {
+                $id = (string) $reference->id;
+                $verified = $this->seenLocations($trip->locationProof);
+                if (!isset($verified[$id])) {
+                    throw new LocationSnapshotConflictException();
+                }
+                $proofs[$id][] = $trip->locationProof;
+            }
+            if (null === $coordinates) {
+                continue;
+            }
+            if (!$reference->isReference() || null === $coordinates->id || !$reference->hasSameIdentity($coordinates)) {
+                throw new AppException('Некорректная точка для изменения координат.');
+            }
+            $id = (string) $coordinates->id;
+            $current = $this->findById($coordinates->id)->snapshot();
+            $original = $trip->coordinateOriginal;
+            if (null !== $original) {
+                if (!$reference->hasSameIdentity($original) || '' === $trip->locationProof
+                    || !isset($verified[$id]) || !hash_equals($verified[$id], $original->snapshotHash())) {
+                    throw new LocationSnapshotConflictException($current);
+                }
+            } elseif ('' !== $trip->locationProof && !hash_equals($verified[$id], $current->snapshotHash())) {
+                // Без исходной пары невозможно отличить неизменённый ввод старого
+                // клиента от правки, которую конкурент уже успел записать.
+                throw new LocationSnapshotConflictException($current);
+            }
+            if (($original ?? $current)->hasSameCoordinates($coordinates)) {
+                continue;
+            }
+            if ('' === $trip->locationProof || !isset($verified[$id])) {
+                throw new LocationSnapshotConflictException($current);
+            }
+            $updated = Location::fromArray([
+                ...$current->jsonSerialize(),
+                'latitude' => $coordinates->latitude,
+                'longitude' => $coordinates->longitude,
+            ]);
+            if (isset($changes[$id]) && !$changes[$id]['after']->hasSameCoordinates($updated)) {
+                throw new LocationSnapshotConflictException(message: 'Для одной точки указаны разные координаты.');
+            }
+            $changes[$id] ??= ['before' => $current, 'after' => $updated, 'proofs' => [], 'original' => $original ?? $current];
+            $changes[$id]['proofs'][] = $trip->locationProof;
+        }
+        foreach ($proofs as $id => $locationProofs) {
+            $this->seenLocations(...$locationProofs);
+            if (isset($changes[$id])) {
+                $changes[$id]['proofs'] = $locationProofs;
+            }
+        }
+        ksort($changes);
+
+        return $changes;
+    }
+
+    /** @return array<string, array{before: string, after: string}> */
+    public function updateTripCoordinates(TripInput ...$trips): array
+    {
+        $ids = [];
+        foreach ($trips as $trip) {
+            if (null !== $trip->coordinateUpdate?->id) {
+                if (!$trip->destination->location->isReference() || !$trip->destination->location->hasSameIdentity($trip->coordinateUpdate)) {
+                    throw new AppException('Некорректная точка для изменения координат.');
+                }
+                $ids[] = (string) $trip->coordinateUpdate->id;
+            }
+        }
+        $this->lockLocations(...$ids);
+        $updates = [];
+        foreach ($this->pendingTripCoordinateChanges(...$trips) as $id => $change) {
+            $seen = $this->seenLocations(...$change['proofs']);
+            [$before, $updated] = $this->updateExistingWithTransition($change['after'], $seen);
+            $updates[$id] = ['before' => $before->snapshotHash(), 'after' => $updated->snapshotHash()];
+        }
+
+        return $updates;
+    }
+
+    /** Блокирует точки в едином порядке до изменения или утверждения. */
+    public function lockLocations(string ...$ids): void
+    {
+        $ids = array_values(array_unique($ids));
+        sort($ids);
+        foreach ($ids as $id) {
+            $this->locations->findOneById($id, forUpdate: true);
+        }
+    }
+
     /** @return list<TripInput> */
     public function resolveTrips(?Waybill $waybill, ?RouteLog $previous, TripInput ...$trips): array
     {
+        $submitted = $trips;
         $trips = $this->restoreTripCoordinates($waybill, $waybill?->vehicle()->driver()?->getRouteSettings(), $previous, ...$trips);
         $originals = [];
         foreach ($waybill?->trips() ?? [] as $trip) {
             $originals[(string) $trip->id] = $trip->destination->location;
         }
 
-        return array_map(function (TripInput $trip) use ($originals, $waybill, $previous): TripInput {
+        return array_map(function (TripInput $trip, TripInput $input) use ($originals, $waybill, $previous): TripInput {
             $address = $trip->destination->location;
+            if ($input->destination->location->isReference()) {
+                // Ссылка уже разрешена из справочника, включая подтверждённую правку координат.
+                return $trip;
+            }
             $original = null === $trip->id ? null : ($originals[(string) $trip->id] ?? null);
             if (null !== $original && $original->hasSameIdentity($address) && $original->hasSameDescription($address)) {
                 // Форма не передаёт координаты: для той же точки они берутся из справочника.
@@ -206,7 +355,7 @@ final readonly class LocationCatalog
             }
 
             return $this->withTripLocation($trip, $location);
-        }, $trips);
+        }, $trips, $submitted);
     }
 
     /** @return list<TripInput> */
@@ -263,6 +412,9 @@ final readonly class LocationCatalog
             $trip->pairId,
             $trip->originalDate,
             $original,
+            $trip->coordinateUpdate,
+            $trip->locationProof,
+            $trip->coordinateOriginal,
         );
     }
 
@@ -273,8 +425,9 @@ final readonly class LocationCatalog
      *
      * @param array<string, true>   $linkedIds
      * @param array<string, string> $seenLocations
+     * @param array<string, array{Location, Location}>|null $transitions
      */
-    private function synchronize(Location $address, array $linkedIds, ?RouteSettings $previous, array $seenLocations): Location
+    private function synchronize(Location $address, array $linkedIds, ?RouteSettings $previous, array $seenLocations, ?array &$transitions): Location
     {
         if ($address->isReference()) {
             return $this->actualizeReference($address, $linkedIds);
@@ -295,7 +448,7 @@ final readonly class LocationCatalog
             throw new ForbiddenException();
         }
         $current = $location->snapshot();
-        if ($address->hasSameDescription($current)) {
+        if ($this->sameAddress($address, $current)) {
             if (!$wasLinked) {
                 $current->assertCompleteAddress();
             }
@@ -303,9 +456,48 @@ final readonly class LocationCatalog
             return $current;
         }
         if (!$canEdit) {
+            if ($address->hasSameDescription($current)) {
+                throw new ForbiddenException();
+            }
             return $this->resolve($address->withId(null));
         }
 
+        [$before, $after] = $this->updateExistingWithTransition($address, $seenLocations);
+        if (null !== $transitions) {
+            $transitions[(string) $before->id] = [$before, $after];
+        }
+
+        return $after;
+    }
+
+    /**
+     * Обновляет существующую точку внутри транзакции вызывающего кода.
+     *
+     * @param array<string, string> $seenLocations проверенные seenLocations() подписи
+     */
+    public function updateExisting(Location $address, array $seenLocations, ?bool $coordinatesProvided = null): Location
+    {
+        return $this->updateExistingWithTransition($address, $seenLocations, $coordinatesProvided)[1];
+    }
+
+    /**
+     * Пара снимков формируется исключительно из записи, перечитанной под блокировкой.
+     * Возвращать пару вызывающему коду можно только после успешной транзакции.
+     *
+     * @param array<string, string> $seenLocations
+     * @return array{Location, Location}
+     */
+    public function updateExistingWithTransition(Location $address, array $seenLocations, ?bool $coordinatesProvided = null): array
+    {
+        if (null === $address->id || $address->isReference()) {
+            throw new AppException('Укажите существующую точку маршрута.');
+        }
+        $location = $this->locations->findOneById((string) $address->id, forUpdate: true)
+            ?? throw new AppException('Точка маршрута не найдена.', \Symfony\Component\HttpFoundation\Response::HTTP_NOT_FOUND);
+        if (!$this->access->canEdit($location)) {
+            throw new ForbiddenException();
+        }
+        $current = $location->snapshot();
         $seenHash = $seenLocations[(string) $address->id] ?? null;
         if (null === $seenHash) {
             throw new LocationSnapshotConflictException($current);
@@ -315,10 +507,13 @@ final readonly class LocationCatalog
         if (!hash_equals($seenHash, $current->snapshotHash())) {
             throw new LocationSnapshotConflictException($current);
         }
-        $location->change($address->withCoordinatesFromUnchangedAddress($current), new \DateTimeImmutable());
+        if (!$address->hasAddress()) {
+            throw new AppException('Укажите адрес точки маршрута.');
+        }
+        $location->change($address->withOmittedFieldsFrom($current, $coordinatesProvided), new \DateTimeImmutable());
         $this->locations->add($location);
 
-        return $location->snapshot();
+        return [$current, $location->snapshot()];
     }
 
     /**
@@ -399,6 +594,24 @@ final readonly class LocationCatalog
 
     private function resolveAddress(Location $address, bool $inferMissingCoordinates): Location
     {
+        [$address, $existing] = $this->planAddress($address, $inferMissingCoordinates);
+        if (null !== $existing) {
+            return $existing;
+        }
+
+        $location = new CatalogLocation(Uuid::v7(), $this->access->currentUserId(), $address, new \DateTimeImmutable());
+        $this->locations->add($location);
+
+        return $location->snapshot();
+    }
+
+    /**
+     * @param array<string, Location> $overlay проверенные вызывающим кодом виртуальные изменения существующих точек
+     * @param list<Location> $plannedNew точки, которые будут созданы ранее в этой операции
+     * @return array{Location, ?Location, ?Location} адрес, выбранная версия и исходный снимок БД
+     */
+    public function planAddress(Location $address, bool $inferMissingCoordinates, array $overlay = [], array $plannedNew = []): array
+    {
         if (!$address->isReference()) {
             $address = $address->validated();
         }
@@ -407,42 +620,55 @@ final readonly class LocationCatalog
             if (!$this->access->canEdit($location)) {
                 throw new ForbiddenException();
             }
-            $current = $location->snapshot();
+            $baseline = $location->snapshot();
+            $current = $overlay[(string) $address->id] ?? $baseline;
             if ($address->isReference()) {
                 $current->assertCompleteAddress();
 
-                return $current;
+                return [$address, $current, $baseline];
             }
             if ($inferMissingCoordinates) {
                 $address = $address->withCoordinatesFromUnchangedAddress($current);
             }
             if ($this->sameAddress($current, $address)) {
-                return $current;
+                return [$address, $current, $baseline];
             }
 
-            return $this->resolveAddress($address->withId(null), $inferMissingCoordinates);
+            return $this->planAddress($address->withId(null), $inferMissingCoordinates, $overlay, $plannedNew);
         }
 
         $ownerId = $this->access->currentUserId();
         $existing = $this->locations->findByFilter(new LocationFilter(ownerId: $ownerId));
-        $matchingAddresses = [];
+        $candidates = [];
         foreach ($existing->items as $location) {
-            $snapshot = $location->snapshot();
+            $baseline = $location->snapshot();
+            $candidates[(string) $baseline->id] = [$overlay[(string) $baseline->id] ?? $baseline, $baseline];
+        }
+        foreach ($plannedNew as $snapshot) {
+            if (null === $snapshot->id || isset($candidates[(string) $snapshot->id])) {
+                throw new \InvalidArgumentException('Запланированная точка должна иметь уникальный идентификатор.');
+            }
+            $candidates[(string) $snapshot->id] = [$snapshot, null];
+        }
+        if ([] !== $plannedNew) {
+            // Совпадающие адреса в репозитории упорядочены по id; запланированные
+            // точки участвуют в выборе так же, как уже вставленные в этой транзакции.
+            ksort($candidates);
+        }
+        $matchingAddresses = [];
+        foreach ($candidates as [$snapshot, $baseline]) {
             if ((!$inferMissingCoordinates || $address->hasCoordinates()) && $this->sameAddress($snapshot, $address)) {
-                return $snapshot;
+                return [$address, $snapshot, $baseline];
             }
             if ($inferMissingCoordinates && !$address->hasCoordinates() && $snapshot->hasSameDescription($address)) {
-                $matchingAddresses[] = $snapshot;
+                $matchingAddresses[] = [$snapshot, $baseline];
             }
         }
         if (1 === count($matchingAddresses)) {
-            return $matchingAddresses[0];
+            return [$address, ...$matchingAddresses[0]];
         }
 
-        $location = new CatalogLocation(Uuid::v7(), $ownerId, $address, new \DateTimeImmutable());
-        $this->locations->add($location);
-
-        return $location->snapshot();
+        return [$address, null, null];
     }
 
     private function findById(Uuid $id): CatalogLocation

@@ -24,7 +24,7 @@ final readonly class CreateDriverProfileCommandHandler implements CommandHandler
     {
         return $this->profiles->withLockedOwner($this->access->currentUserId(), function () use ($command): CreateDriverProfileCommandResult {
             $seen = $this->locations->seenLocations(...$command->locationProofs);
-            $route = $this->locations->synchronizeSettings($command->routeSettings, null, $seen);
+            $route = $this->locations->synchronizeSettings($command->routeSettings, null, $seen, $command->baseCoordinatesProvided, $command->destinationCoordinatesProvided);
             $profile = new DriverProfile(
                 Uuid::v7(), $this->access->currentUserId(), $command->driverDetails,
                 $route->base, ...$route->destinations(),

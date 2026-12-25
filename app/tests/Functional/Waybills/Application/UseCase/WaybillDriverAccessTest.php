@@ -7,11 +7,13 @@ namespace App\Tests\Functional\Waybills\Application\UseCase;
 use App\Shared\Application\Command\CommandBusInterface;
 use App\Shared\Application\Query\QueryBusInterface;
 use App\Shared\Domain\Aggregate\ValueObject\Email;
+use App\Shared\Domain\Audit\TrackedClassRepositoryInterface;
 use App\Shared\Domain\Repository\Pager;
 use App\Shared\Domain\Repository\PaginationResult;
 use App\Shared\Domain\Security\AuthUserInterface;
 use App\Shared\Domain\ValueObject\DateTimeInterval;
 use App\Shared\Domain\ValueObject\FullName;
+use App\Shared\Infrastructure\Audit\CachedAuditPolicy;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000001;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000002;
@@ -22,10 +24,12 @@ use App\Shared\Infrastructure\Database\Migrations\Version20261121000006;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000007;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000008;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000009;
+use App\Shared\Infrastructure\Database\Migrations\Version20261122000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261130000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261208000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261210000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261212000000;
+use App\Shared\Infrastructure\Database\Migrations\Version20261224000000;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Shared\Infrastructure\Exception\ForbiddenException;
 use App\Waybills\Application\Service\AccessControl\WaybillAccessControl;
@@ -62,6 +66,7 @@ use Doctrine\DBAL\Schema\Schema;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Security\Core\Authentication\Token\PreAuthenticatedToken;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 use Symfony\Component\Uid\Uuid;
@@ -80,6 +85,8 @@ final class WaybillDriverAccessTest extends KernelTestCase
     protected function setUp(): void
     {
         self::bootKernel();
+        $container = static::getContainer();
+        $container->set(CachedAuditPolicy::class, new CachedAuditPolicy($container->get(TrackedClassRepositoryInterface::class), new ArrayAdapter()));
         $this->em = static::getContainer()->get(EntityManagerInterface::class);
         $this->commands = static::getContainer()->get(CommandBusInterface::class);
         $this->queries = static::getContainer()->get(QueryBusInterface::class);
@@ -89,13 +96,15 @@ final class WaybillDriverAccessTest extends KernelTestCase
         $connection = $this->em->getConnection();
         self::assertSame('test_db', $connection->getParams()['host'] ?? null);
         self::assertSame('app_test', $connection->getParams()['dbname'] ?? null);
+        $connection->executeStatement('CREATE TEMPORARY TABLE audit_tracked_class (id UUID PRIMARY KEY, entity_class TEXT NOT NULL, fields JSON NOT NULL)');
 
-        foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000003::class, Version20261121000004::class, Version20261121000005::class, Version20261121000006::class, Version20261121000007::class, Version20261121000008::class, Version20261121000009::class, Version20261130000000::class, Version20261208000000::class, Version20261210000000::class, Version20261212000000::class] as $migrationClass) {
+        foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000003::class, Version20261121000004::class, Version20261121000005::class, Version20261121000006::class, Version20261121000007::class, Version20261121000008::class, Version20261121000009::class, Version20261122000000::class, Version20261130000000::class, Version20261208000000::class, Version20261210000000::class, Version20261212000000::class, Version20261224000000::class] as $migrationClass) {
             $migration = new $migrationClass($connection, new NullLogger());
             $migration->up(new Schema());
             $connection->transactional(function () use ($migration, $connection): void {
                 foreach ($migration->getSql() as $query) {
                     $sql = str_replace('CREATE TABLE IF NOT EXISTS', 'CREATE TEMPORARY TABLE IF NOT EXISTS', $query->getStatement());
+                    $sql = str_replace('waybills_location_address_hash', 'pg_temp.waybills_location_address_hash', $sql);
                     $connection->executeStatement($sql, $query->getParameters(), $query->getTypes());
                 }
             });
@@ -302,7 +311,8 @@ final class WaybillDriverAccessTest extends KernelTestCase
         $this->em->flush();
         $this->authenticateAs('first');
 
-        $this->commands->execute(new UpdateLocationCommand($id, self::address('Москва', 'Улица', '1', 'Новое название'), $this->locationProof($id)));
+        $updatedAddress = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Улица', '1', 'Новое название');
+        $this->commands->execute(new UpdateLocationCommand($id, $updatedAddress, $this->locationProof($id)));
 
         $this->em->clear();
         $updated = $this->em->find(CatalogLocation::class, $id);
@@ -312,7 +322,7 @@ final class WaybillDriverAccessTest extends KernelTestCase
         self::assertSame(37.61, $updated->snapshot()->longitude);
     }
 
-    public function test_updating_the_address_without_coordinates_does_not_keep_old_coordinates(): void
+    public function test_explicitly_clearing_coordinates_when_updating_address(): void
     {
         $id = Uuid::v7();
         $location = new CatalogLocation($id, 'first', self::address('Москва', 'Старая улица', '1', null, 55.75, 37.61), new \DateTimeImmutable());
@@ -327,6 +337,25 @@ final class WaybillDriverAccessTest extends KernelTestCase
         self::assertInstanceOf(CatalogLocation::class, $updated);
         self::assertNull($updated->snapshot()->latitude);
         self::assertNull($updated->snapshot()->longitude);
+    }
+
+    public function test_updating_the_address_with_omitted_coordinates_keeps_old_coordinates(): void
+    {
+        $id = Uuid::v7();
+        $location = new CatalogLocation($id, 'first', self::address('Москва', 'Старая улица', '1', null, 55.75, 37.61), new \DateTimeImmutable());
+        $this->em->persist($location);
+        $this->em->flush();
+        $this->authenticateAs('first');
+
+        $updatedAddress = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Новая улица', '1');
+        $this->commands->execute(new UpdateLocationCommand($id, $updatedAddress, $this->locationProof($id)));
+
+        $this->em->clear();
+        $updated = $this->em->find(CatalogLocation::class, $id);
+        self::assertInstanceOf(CatalogLocation::class, $updated);
+        self::assertSame('Новая улица', $updated->snapshot()->street);
+        self::assertSame(55.75, $updated->snapshot()->latitude);
+        self::assertSame(37.61, $updated->snapshot()->longitude);
     }
 
     private function countVisibleWaybills(?string $driverOwnerId = null): int
