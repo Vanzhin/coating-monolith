@@ -19,7 +19,7 @@ function card() {
 
 test('switching a card replaces every URL, id and address, then clearing hides actions', () => {
     const element = card();
-    const screen = { dataset: { routeLocationIds: 'old,new', destinationCurrentSignature: 'fresh', locationPermissions: '{"old":true,"new":true}' } };
+    const screen = { dataset: { routeLocationIds: 'old,new', locationPermissions: '{"old":true,"new":true}' } };
     update(element, { id: 'old', city: 'Старая' }, screen);
     update(element, { id: 'new', city: 'Новая', latitude: 55, longitude: 65 }, screen);
     assert.equal(element.dataset.locationCardId, 'new');
@@ -29,7 +29,6 @@ test('switching a card replaces every URL, id and address, then clearing hides a
     assert.equal(element.add.dataset.routeLatitude, 55);
     assert.equal(element.remove.dataset.bsUrl, '/routes/new');
     assert.equal(element.remove.dataset.bsLocationId, 'new');
-    assert.equal(element.remove.dataset.bsSnapshot, 'fresh');
     assert.equal(element.add.hidden, true);
     assert.equal(element.remove.hidden, false);
     update(element, {}, screen);
@@ -95,6 +94,6 @@ test('edit modal uses the POST endpoint', () => {
     controller.formTarget = {};
     controller.application = { getControllerForElementAndIdentifier: () => ({ fill() {}, read() { return {}; } }) };
     controller.element = { querySelector: () => null };
-    controller.open({ preventDefault() {}, currentTarget: { dataset: { locationId: 'new', updateUrl: '/locations/new' } } });
+    controller.openLocation({ locationId: 'new', updateUrl: '/locations/new' });
     assert.equal(controller.formTarget.action, '/locations/new');
 });

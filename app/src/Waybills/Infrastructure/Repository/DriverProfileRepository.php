@@ -31,7 +31,17 @@ final class DriverProfileRepository extends ServiceEntityRepository implements D
 
     public function withLocked(string $id, callable $operation): mixed
     {
-        return $this->lockedTransaction(fn (): mixed => $operation($this->find($id, LockMode::PESSIMISTIC_WRITE)));
+        return $this->lockedTransaction(function () use ($id, $operation): mixed {
+            $profile = $this->createQueryBuilder('p')
+                ->where('p.id = :id')
+                ->setParameter('id', $id)
+                ->getQuery()
+                ->setHint(Query::HINT_REFRESH, true)
+                ->setLockMode(LockMode::PESSIMISTIC_WRITE)
+                ->getOneOrNullResult();
+
+            return $operation($profile);
+        });
     }
 
     public function withLockedOwner(string $ownerId, callable $operation): mixed

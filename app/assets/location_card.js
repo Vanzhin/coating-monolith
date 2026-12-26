@@ -10,7 +10,6 @@ export function updateLocationRouteState(card, screen) {
     if (add) add.hidden = !id || inRoutes;
     if (remove) {
         remove.hidden = !id || !inRoutes;
-        remove.dataset.bsSnapshot = screen?.dataset.destinationCurrentSignature ?? '';
     }
     if (status) {
         status.hidden = !id;

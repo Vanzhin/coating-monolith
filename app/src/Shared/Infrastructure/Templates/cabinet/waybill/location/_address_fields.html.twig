@@ -26,7 +26,7 @@
         {% set fieldId = idPrefix ~ '-' ~ field ~ (idSuffix|default('')) %}
         <div class="col-md-6">{% if styled %}<div class="wb-field"><div class="wb-field-body">{% endif %}
             <label class="{{ styled ? 'wb-field-label' : 'form-label' }}" for="{{ fieldId }}">{{ label }}</label>
-            <input id="{{ fieldId }}" type="text" inputmode="decimal" {% if includeNames|default(true) %}name="{{ fieldName }}"{% endif %} class="{{ styled ? 'wb-field-control' : 'form-control' }}" value="{{ values[field]|default('') }}" data-{{ targetController }}-target="{{ field }}" {% if targetController != 'location-fields' %}data-location-fields-target="{{ field }}"{% endif %}>
+            <input id="{{ fieldId }}" type="text" inputmode="decimal" {% if includeNames|default(true) %}name="{{ fieldName }}"{% endif %} class="{{ styled ? 'wb-field-control' : 'form-control' }}" value="{{ values[field]|default('') }}" data-{{ targetController }}-target="{{ field }}" {% if targetController != 'location-fields' %}data-location-fields-target="{{ field }}"{% endif %}{% if coordinatesReadonly|default(false) %} readonly{% endif %}>
         {% if styled %}</div></div>{% endif %}</div>
     {% endfor %}
 {% endif %}

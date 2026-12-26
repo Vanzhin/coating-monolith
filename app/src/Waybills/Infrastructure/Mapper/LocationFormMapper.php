@@ -11,7 +11,7 @@ use Symfony\Component\Uid\Uuid;
 
 final class LocationFormMapper
 {
-    /** @return array{id: ?string, title: string, searchAddress: string, searchDetails: string, country: string, city: ?string, cityType: ?string, streetType: ?string, street: string, house: string, enterprise: ?string, latitude: ?float, longitude: ?float} */
+    /** @return array{id: ?string, title: string, address: string, searchAddress: string, searchDetails: string, country: string, city: ?string, cityType: ?string, streetType: ?string, street: string, house: string, enterprise: ?string, latitude: ?float, longitude: ?float} */
     public function present(Location $location): array
     {
         $street = null === $location->streetType ? $location->street : $location->streetType->abbreviation().' '.$location->street;
@@ -21,6 +21,7 @@ final class LocationFormMapper
 
         return [
             'title' => $location->title(),
+            'address' => $location->toString(),
             'searchAddress' => '' === $address ? $location->toString() : $address,
             'searchDetails' => '' === $address ? ($location->enterprise ?? '') : $details,
             ...$location->jsonSerialize(),

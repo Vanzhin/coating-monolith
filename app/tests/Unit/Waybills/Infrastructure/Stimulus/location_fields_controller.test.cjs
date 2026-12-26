@@ -46,6 +46,34 @@ test('shared address fields fill, read and clear coordinates without affecting a
     assert.equal(second.cityTarget.value, 'Казань');
 });
 
+test('поля существующей точки не отправляются вместе с профилем, новый адрес остаётся доступным', () => {
+    const controller = locationFields({ locationId: 'saved-id' }, false);
+    controller.referenceFieldsTarget = { disabled: false };
+    controller.hasReferenceFieldsTarget = true;
+    controller.refresh();
+    assert.equal(controller.referenceFieldsTarget.disabled, true);
+    controller.locationIdTarget.value = '';
+    controller.refresh();
+    assert.equal(controller.referenceFieldsTarget.disabled, false);
+});
+
+test('координаты доступны для незавершённого ручного адреса, но не для выбранной точки', () => {
+    const controller = locationFields({ locationId: 'saved-id', country: 'Россия', city: 'Москва', cityType: 'city', street: 'Новая', house: '1' });
+    controller.hasLinkedTarget = true;
+    controller.linkedTarget = input('1');
+    controller.seenAddressInput = () => ({ value: 'Россия|Москва|city||Старая|1|' });
+    controller.refresh();
+    assert.equal(controller.latitudeTarget.readOnly, false);
+    assert.equal(controller.longitudeTarget.readOnly, false);
+    controller.streetTarget.value = 'Старая';
+    controller.refresh();
+    assert.equal(controller.latitudeTarget.readOnly, true);
+    assert.equal(controller.longitudeTarget.readOnly, true);
+    controller.locationIdTarget.value = '';
+    controller.refresh();
+    assert.equal(controller.latitudeTarget.readOnly, false);
+});
+
 test('connect only updates clear visibility without changing location values', () => {
     const values = { locationId: 'location-id', country: 'Россия', city: 'Москва', cityType: 'city', street: 'Лесная', house: '1', enterprise: 'Склад' };
     const controller = locationFields(values);

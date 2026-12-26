@@ -68,6 +68,26 @@ class DriverProfile extends Aggregate
         $this->routeSettings = new RouteSettings($base, ...$destinations);
     }
 
+    /** Существующие точки изменяются отдельно от настроек маршрута. */
+    public static function routeWithLocationReferences(RouteSettings $settings): RouteSettings
+    {
+        $reference = static fn (Location $location): Location => null === $location->id ? $location : Location::reference($location->id);
+
+        return new RouteSettings(
+            $reference($settings->base),
+            ...array_map(static fn (Destination $destination): Destination => new Destination($reference($destination->location), $destination->distance), $settings->destinations()),
+        );
+    }
+
+    public static function assertNewDestination(RouteSettings $settings, Destination $destination): void
+    {
+        foreach ($settings->destinations() as $existing) {
+            if ($existing->location->samePlace($destination->location)) {
+                throw new AppException('Точка уже есть в «Моих маршрутах».');
+            }
+        }
+    }
+
     private function unchangedOrValidated(Location $address, Location ...$previous): Location
     {
         if ($address->isReference()) {

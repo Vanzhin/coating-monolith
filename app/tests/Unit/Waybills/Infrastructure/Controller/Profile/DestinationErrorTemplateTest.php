@@ -20,10 +20,11 @@ final class DestinationErrorTemplateTest extends TestCase
             '/cabinet/waybill/base.html.twig' => '<template><div role="alert"></div></template>{% block title %}{% endblock %}{% block content %}{% endblock %}',
             'page' => $template,
             'cabinet/waybill/location/_conflict_values.html.twig' => '',
+            'cabinet/waybill/location/_address_fields.html.twig' => '',
         ]));
         $twig->addFunction(new TwigFunction('csrf_token', static fn (): string => 'token'));
         $twig->addFunction(new TwigFunction('path', static fn (): string => '/destinations'));
-        $html = $twig->render('page', ['error' => 'Точка уже есть в «Моих маршрутах».', 'data' => [], 'destinations' => [], 'confirmation' => null, 'conflict' => false]);
+        $html = $twig->render('page', ['error' => 'Точка уже есть в «Моих маршрутах».', 'data' => [], 'settlementTypes' => []]);
         $alert = (new Crawler($html))->filter('#destination-error[role="alert"]');
         self::assertCount(1, $alert);
         self::assertStringContainsString('Точка уже есть', $alert->text());

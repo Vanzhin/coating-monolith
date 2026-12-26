@@ -7,8 +7,6 @@
                 <div class="modal-header"><h5 class="modal-title" id="locationEditModalLabel">Точка маршрута</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button></div>
                 <div class="modal-body">
                     <input type="hidden" name="_token" value="{{ editToken }}">
-                    <input type="hidden" name="waybillId" value="{{ waybillId|default('') }}">
-                    <input type="hidden" name="receipt" value="" data-location-edit-target="receipt">
                     <input type="hidden" name="locationProof" value="" data-location-edit-target="proof">
                     <div class="alert alert-danger d-none" data-location-edit-target="errorBox"></div>
                     <div class="alert alert-warning d-none" data-location-edit-target="conflictBox">

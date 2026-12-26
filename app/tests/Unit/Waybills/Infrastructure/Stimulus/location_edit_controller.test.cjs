@@ -58,15 +58,47 @@ function fixture(refreshResult = true, fetchImpl = null) {
     controller.hasConflictAddressTarget = true;
     controller.element = { dataset: { destinationsUrl: '/destinations' }, querySelector: () => null };
     controller.formTarget = { querySelector: () => null, querySelectorAll: () => [] };
-    controller.apply = () => calls.push('apply');
+    controller.dispatch = (name, options) => { controller.lastEvent = { name, ...options }; };
     controller.application = { getControllerForElementAndIdentifier: (_element, identifier) => identifier === 'location-fields' ? addressFields(controller) : ({ refreshRoutes: async () => { calls.push('refresh'); return refreshResult; } }) };
-    controller.open({ preventDefault() {}, currentTarget: { dataset: {
+    controller.openLocation({
         locationId: 'one', updateUrl: '/update', locationProof: 'seen-proof', locationCountry: 'Россия', locationCityType: 'city',
         locationCity: 'Москва', locationStreet: 'Лесная', locationHouse: '1', locationEnterprise: 'Склад',
         locationLatitude: '55', locationLongitude: '37',
-    } } });
+    });
     return { controller, calls, toasts };
 }
+
+test('общий редактор принимает данные точки и сообщает результат сохранения', async () => {
+    const { controller } = fixture(true, async () => ({ ok: true, json: async () => ({ id: 'other' }) }));
+    controller.openLocation({
+        locationId: 'other', updateUrl: '/locations/other', locationProof: 'other-proof',
+        locationCity: 'Казань', locationStreetType: 'avenue', locationLatitude: '0', locationLongitude: '0',
+    });
+    assert.equal(controller.formTarget.action, '/locations/other');
+    assert.equal(controller.cityTarget.value, 'Казань');
+    assert.equal(controller.streetTypeTarget.value, 'avenue');
+    assert.equal(controller.latitudeTarget.value, '0');
+    assert.equal(controller.proofTarget.value, 'other-proof');
+
+    await controller.submit({ preventDefault() {} });
+
+    assert.equal(controller.lastEvent.name, 'saved');
+    assert.equal(controller.lastEvent.detail.location.id, 'other');
+});
+
+test('отказ сервера и ответ с другим ID не сообщают об успешном сохранении', async () => {
+    for (const response of [
+        { ok: false, json: async () => ({ message: 'Недостаточно прав' }) },
+        { ok: true, json: async () => ({ id: 'other' }) },
+    ]) {
+        const { controller } = fixture(true, async () => response);
+        controller.cityTarget.value = 'Несохранённый город';
+        await controller.submit({ preventDefault() {} });
+        assert.equal(controller.lastEvent, undefined);
+        assert.equal(controller.cityTarget.value, 'Несохранённый город');
+        assert.equal(controller.errorBoxTarget.hidden, false);
+    }
+});
 
 test('поля и закрытие модалки заблокированы до завершения отложенного запроса', async () => {
     let resolveFetch;
@@ -89,7 +121,7 @@ test('поля и закрытие модалки заблокированы д�
     let prevented = false;
     listeners['hide.bs.modal']({ preventDefault() { prevented = true; } });
     assert.equal(prevented, true);
-    controller.open({ preventDefault() {}, currentTarget: { dataset: { locationId: 'other', locationStreet: 'Другая' } } });
+    controller.openLocation({ locationId: 'other', locationStreet: 'Другая' });
     assert.equal(street.value, 'Лесная');
 
     resolveFetch({ ok: true, json: async () => ({ id: 'one' }) });
@@ -167,18 +199,18 @@ for (const field of ['country', 'cityType', 'city', 'streetType', 'street', 'hou
         assert.equal(calls[0].options.body.values['location[latitude]'], '');
         assert.equal(calls[0].options.body.values['location[longitude]'], '');
         assert.equal(controller.latitudeTarget.value, '');
-        assert.equal(calls[2], 'refresh');
+        assert.equal(calls.length, 1);
     });
 }
 
-test('изменение только предприятия сохраняет координаты и предупреждает о конфликте выбора', async () => {
+test('изменение только предприятия сохраняет координаты', async () => {
     const { controller, calls, toasts } = fixture('changed');
     controller.enterpriseTarget.value = 'Новый склад';
     await controller.submit({ preventDefault() {} });
     assert.equal(calls[0].options.body.values['location[latitude]'], '55');
     assert.equal(calls[0].options.body.values['location[longitude]'], '37');
-    assert.equal(calls[2], 'refresh');
-    assert.match(toasts[1].message, /Выберите направления заново/);
+    assert.equal(calls.length, 1);
+    assert.match(toasts[0].message, /Точка маршрута сохранена/);
 });
 
 test('конфликт показывает актуальную версию, сохраняет ввод и не повторяет запись сам', async () => {
@@ -209,7 +241,7 @@ test('конфликт показывает актуальную версию, �
     assert.equal(requests[1].options.body.values.locationProof, 'seen-proof');
     assert.equal(requests[1].options.body.values.reviewProof, 'fresh-proof');
     assert.equal(requests[1].options.body.values.reviewResultProof, 'result-proof');
-    assert.equal(calls.filter((call) => call === 'apply').length, 1);
+    assert.equal(controller.lastEvent.detail.location.id, 'one');
     assert.equal(controller.cityTarget.value, 'Мой введённый город');
     assert.match(toasts[0].message, /Точка маршрута сохранена/);
 });
@@ -237,181 +269,4 @@ test('повторный конфликт не подменяет исходны
     assert.equal(controller.proofTarget.value, 'seen-proof');
     assert.match(controller.conflictAddressTarget.textContent, /Широта: 3/);
     assert.equal(controller.conflictLocation.approvalProof, 'proof-3');
-});
-
-test('сохранение общей точки обновляет карточки, первое отправление, маршруты и подпись утверждения', () => {
-    const source = fs.readFileSync(path.resolve(__dirname, '../../../../../assets/controllers/location_edit_controller.js'), 'utf8')
-        .replace("import { Controller } from '@hotwired/stimulus';", 'class Controller {}')
-        .replace("import { conflictValues } from '../location_conflict.js';", fs.readFileSync(path.resolve(__dirname, '../../../../../assets/location_conflict.js'), 'utf8').replaceAll('export ', ''))
-    .replace(/import \{[^}]+\} from '\.\.\/location_address\.js';/, fs.readFileSync(path.resolve(__dirname, '../../../../../assets/location_address.js'), 'utf8').replaceAll('export ', ''))
-        .replace("import { showToast } from '../flash_toast.js';", 'function showToast() {}')
-        .replace('export default class extends Controller', 'class LocationEdit extends Controller');
-    const appliedLocations = [];
-    const refreshCalls = [];
-    const locationFieldsController = { read: () => ({ city: 'Старый' }), locationProofInput: () => ({ value: 'old-proof' }), applyLocation(location) { appliedLocations.push(location); } };
-    const waybill = { initialLocationValue: { id: 'loc', city: 'Старый', locationId: 'loc' }, refreshTrips(flag) { refreshCalls.push(flag); } };
-    const waybillForm = {};
-    const receipt = { value: 'old-receipt' };
-    const makeRow = (id) => {
-        const destination = { textContent: id === 'loc' ? 'Старый адрес' : 'Ручной ввод' };
-        return {
-            dataset: { tripLocationId: id },
-            destination,
-            querySelector(selector) {
-                if (selector === '[data-role="destination"]') return destination;
-                if (selector === '[data-controller~="location-fields"]') return id === 'loc' ? {} : null;
-                if (selector === 'input[name$="[coordinateOriginal]"]') return { value: JSON.stringify({ id, city: { name: 'Старый' } }) };
-                return null;
-            },
-        };
-    };
-    const linkedRow = makeRow('loc');
-    const secondLinkedRow = makeRow('loc');
-    const manualRow = makeRow('');
-    const triggers = [{ dataset: { locationId: 'loc' } }, { dataset: { locationId: 'loc' } }];
-    const routeTitle = { textContent: '' };
-    const routeAddress = { textContent: '' };
-    const routeRows = [{
-        dataset: { routeId: 'loc' },
-        querySelector(selector) {
-            if (selector === '.wb-route-title') return routeTitle;
-            if (selector === '.wb-route-addr') return routeAddress;
-            return null;
-        },
-    }];
-    const document = {
-        querySelector(selector) {
-            if (selector === '[data-controller~="waybill-form"]') return waybillForm;
-            if (selector === '[data-role="locations-receipt"]') return receipt;
-            return null;
-        },
-        querySelectorAll(selector) {
-            if (selector === '[data-trip-location-id]') return [linkedRow, secondLinkedRow, manualRow];
-            if (selector.startsWith('[data-location-id=')) return triggers;
-            if (selector.startsWith('[data-route-id=')) return routeRows;
-            return [];
-        },
-    };
-    const application = {
-        getControllerForElementAndIdentifier(element, identifier) {
-            if (identifier === 'waybill-form' && element === waybillForm) return waybill;
-            if (identifier === 'location-fields') return locationFieldsController;
-            return null;
-        },
-    };
-    const Controller = vm.runInNewContext(`${source}\nLocationEdit;`, { window: {}, document, CSS: { escape: (value) => value } });
-    const controller = new Controller();
-    controller.application = application;
-    controller.activeId = 'loc';
-    controller.receiptTarget = { value: 'old-receipt' };
-    controller.hasReceiptTarget = true;
-    controller.proofTarget = { value: 'old-proof' };
-
-    controller.apply({
-        id: 'loc', title: 'Россия, г. Город, Новая, 1', country: 'Россия', city: 'Город', cityType: 'city',
-        street: 'Новая', house: '1', enterprise: '', latitude: null, longitude: null,
-        approvalProof: 'fresh-proof', receipt: 'new-receipt',
-    });
-
-    assert.equal(waybill.initialLocationValue.city, 'Город');
-    assert.equal(linkedRow.destination.textContent, 'Россия, г. Город, Новая, 1');
-    assert.equal(secondLinkedRow.destination.textContent, 'Россия, г. Город, Новая, 1');
-    assert.equal(appliedLocations.length, 2);
-    assert.equal(appliedLocations[0].street, 'Новая');
-    assert.equal(manualRow.destination.textContent, 'Ручной ввод');
-    assert.equal(appliedLocations.length, 2);
-    for (const trigger of triggers) {
-        assert.equal(trigger.dataset.locationCity, 'Город');
-        assert.equal(trigger.dataset.locationProof, 'fresh-proof');
-    }
-    assert.equal(routeRows[0].dataset.routeStreet, 'Новая');
-    assert.equal(routeRows[0].dataset.routeProof, 'fresh-proof');
-    assert.equal(routeTitle.textContent, 'Город');
-    assert.equal(routeAddress.textContent, 'Россия, г. Город, Новая, 1');
-    assert.equal(receipt.value, 'new-receipt');
-    assert.equal(controller.receiptTarget.value, 'new-receipt');
-    assert.deepEqual(refreshCalls, [false]);
-});
-
-test('незавершённые координаты и proof другой строки сохраняются', () => {
-    const { controller } = fixture();
-    const original = JSON.stringify({ id: 'one', city: { name: 'Москва', type: 'city' }, latitude: 55, longitude: 37 });
-    const row = { dataset: { tripLocationId: 'one' }, querySelector: () => ({ value: original }) };
-    const fields = { read: () => ({ city: 'Москва', cityType: 'city', latitude: '56', longitude: '37' }), locationProofInput: () => ({ value: 'seen-proof' }) };
-    assert.equal(controller.hasPendingInput(row, fields), true);
-    fields.read = () => ({ city: 'Москва', cityType: 'city', latitude: '55', longitude: '37' });
-    assert.equal(controller.hasPendingInput(row, fields), false);
-    fields.locationProofInput = () => ({ value: 'other-proof' });
-    assert.equal(controller.hasPendingInput(row, fields), true);
-    row.querySelector = () => null;
-    assert.equal(controller.hasPendingInput(row, fields), true);
-});
-
-test('apply не перезаписывает строку с незавершённым вводом и её proof', () => {
-    const notices = [];
-    const original = JSON.stringify({ id: 'loc', city: { name: 'Москва', type: 'city' }, latitude: 55, longitude: 37 });
-    const label = { textContent: 'Старый адрес' };
-    const host = {};
-    const row = { dataset: { tripLocationId: 'loc' }, querySelector(selector) {
-        if (selector === '[data-controller~="location-fields"]') return host;
-        if (selector === '[data-role="destination"]') return label;
-        if (selector === 'input[name$="[coordinateOriginal]"]') return { value: original };
-        return null;
-    } };
-    const trigger = { dataset: { locationProof: 'old-proof' }, closest: () => row };
-    const fields = { read: () => ({ city: 'Москва', cityType: 'city', latitude: '56', longitude: '37' }), locationProofInput: () => ({ value: 'old-proof' }), applyLocation() { throw new Error('нельзя перезаписывать ввод'); } };
-    const document = { querySelector: () => null, querySelectorAll(selector) {
-        if (selector === '[data-trip-location-id]') return [row];
-        if (selector.startsWith('[data-location-id=')) return [trigger];
-        return [];
-    } };
-    const Controller = vm.runInNewContext(`${source}\nLocationEdit;`, { document, window: {}, CSS: { escape: value => value }, toasts: notices });
-    const controller = new Controller();
-    controller.application = { getControllerForElementAndIdentifier: () => fields };
-    controller.proofTarget = { value: 'old-proof' };
-    controller.apply({ id: 'loc', title: 'Новый адрес', approvalProof: 'new-proof' });
-    assert.equal(label.textContent, 'Старый адрес');
-    assert.equal(trigger.dataset.locationProof, 'old-proof');
-    assert.match(notices[0].message, /незавершённый ввод/);
-});
-
-test('повторный ID: receipt и неизменённая строка обновляются, ввод и proof изменённой строки сохраняются', () => {
-    const notices = [];
-    const receipt = { value: 'old-receipt' };
-    const original = JSON.stringify({ id: 'loc', city: { name: 'Москва', type: 'city' }, latitude: 55, longitude: 37 });
-    const makeRow = (latitude) => {
-        const host = {};
-        const proof = { value: 'old-proof' };
-        const label = { textContent: 'Старый адрес' };
-        const fields = {
-            read: () => ({ city: 'Москва', cityType: 'city', latitude, longitude: '37' }),
-            locationProofInput: () => proof,
-            applyLocation(location) { proof.value = location.approvalProof; },
-        };
-        const row = { dataset: { tripLocationId: 'loc' }, querySelector(selector) {
-            if (selector === '[data-controller~="location-fields"]') return host;
-            if (selector === '[data-role="destination"]') return label;
-            if (selector === 'input[name$="[coordinateOriginal]"]') return { value: original };
-            return null;
-        } };
-        return { row, host, fields, proof, label };
-    };
-    const unchanged = makeRow('55');
-    const edited = makeRow('56');
-    const document = { querySelector(selector) { return selector === '[data-role="locations-receipt"]' ? receipt : null; }, querySelectorAll(selector) {
-        return selector === '[data-trip-location-id]' ? [unchanged.row, edited.row] : [];
-    } };
-    const Controller = vm.runInNewContext(`${source}\nLocationEdit;`, { document, window: {}, CSS: { escape: value => value }, toasts: notices });
-    const controller = new Controller();
-    controller.application = { getControllerForElementAndIdentifier: host => host === unchanged.host ? unchanged.fields : edited.fields };
-    controller.proofTarget = { value: 'old-proof' };
-    controller.apply({ id: 'loc', title: 'Новый адрес', approvalProof: 'new-proof', receipt: 'new-receipt' });
-
-    assert.equal(unchanged.proof.value, 'new-proof');
-    assert.equal(unchanged.label.textContent, 'Новый адрес');
-    assert.equal(edited.proof.value, 'old-proof');
-    assert.equal(edited.fields.read().latitude, '56');
-    assert.equal(edited.label.textContent, 'Старый адрес');
-    assert.equal(receipt.value, 'new-receipt');
-    assert.match(notices[0].message, /незавершённый ввод/);
 });

@@ -150,3 +150,79 @@ test('unselected search reopens the collapsed trip and focuses its warning', { s
         fs.rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test('saving a shared location updates street type on route and selection cards in Chrome', { skip: !process.env.CHROME_BIN }, () => {
+    const dir = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'route-location-save-'));
+    try {
+        const scripts = ['node_modules/bootstrap/dist/js/bootstrap.bundle.min.js', 'node_modules/@hotwired/stimulus/dist/stimulus.umd.js']
+            .map(file => `<script src="${pathToFileURL(path.resolve(file)).href}"></script>`).join('');
+        const controller = (file, name) => fs.readFileSync(`assets/controllers/${file}_controller.js`, 'utf8')
+            .replace(/^import .*;$/gm, '')
+            .replace('export default class extends Controller', `class ${name} extends Stimulus.Controller`);
+        const address = fs.readFileSync('assets/location_address.js', 'utf8').replaceAll('export ', '');
+        const card = fs.readFileSync('assets/location_card.js', 'utf8').replaceAll('export ', '');
+        const html = `<!doctype html><html><body>
+            <div data-controller="route-destination-modal location-edit" data-location-update-url-template="/locations/00000000-0000-0000-0000-000000000000">
+              <div data-route-destination-modal-target="list">
+                <div class="wb-route-row" data-route-id="one" data-route-country="Россия" data-route-city="Москва" data-route-street-type="street" data-route-street="Лесная" data-route-house="1">
+                  <b class="wb-route-title">Москва</b><span class="wb-route-addr">Россия, Москва, ул. Лесная, 1</span>
+                  <button id="edit" data-action="click->route-destination-modal#editLocation">Изменить</button>
+                </div>
+                <div class="wb-route-row" data-route-id="other"><span class="wb-route-addr">Другая точка</span></div>
+              </div>
+              <div data-destination-selection-target="list"><div class="wb-select-row" data-destination-id="one">
+                <strong>Москва</strong><small>Россия, Москва, ул. Лесная, 1</small><span class="wb-select-km">25 км</span><input type="checkbox" checked>
+              </div></div>
+              <div class="modal" id="locationEditModal"><div class="modal-dialog"><div class="modal-content">
+                <form data-location-edit-target="form" data-action="submit->location-edit#submit">
+                  <div data-controller="location-fields" data-location-edit-target="addressFields">
+                    ${['country', 'cityType', 'city', 'streetType', 'street', 'house', 'enterprise', 'latitude', 'longitude'].map(field => `<input name="location[${field}]" data-location-fields-target="${field}">`).join('')}
+                  </div><button type="submit">Сохранить</button>
+                </form>
+              </div></div></div>
+            </div>${scripts}<script>
+              function showToast() {}
+              ${address}
+              ${card}
+              ${controller('location_fields', 'LocationFieldsController')}
+              ${controller('location_edit', 'LocationEditController')}
+              ${controller('route_destination_modal', 'RouteController')}
+              window.Stimulus = Stimulus.Application.start();
+              Stimulus.register('location-fields', LocationFieldsController);
+              Stimulus.register('location-edit', LocationEditController);
+              Stimulus.register('route-destination-modal', RouteController);
+              let posted;
+              window.fetch = async (url, options) => {
+                posted = {url, streetType: options.body.get('location[streetType]')};
+                return {ok:true, json:async () => ({data:{id:'one', country:'Россия', city:'Москва', streetType:'avenue', street:'Лесная', house:'1', approvalProof:'new-proof'}})};
+              };
+              setTimeout(() => {
+                const modal = document.querySelector('#locationEditModal');
+                modal.addEventListener('shown.bs.modal', () => {
+                  const form = modal.querySelector('form');
+                  form.elements['location[streetType]'].value = 'avenue';
+                  form.requestSubmit();
+                }, {once:true});
+                modal.addEventListener('hidden.bs.modal', () => {
+                  const row = document.querySelector('.wb-route-row[data-route-id="one"]');
+                  const selection = document.querySelector('.wb-select-row');
+                  const output = document.createElement('pre'); output.id = 'result';
+                  output.textContent = JSON.stringify({posted, route:row.querySelector('.wb-route-addr').textContent,
+                    streetType:row.dataset.routeStreetType, proof:row.dataset.routeProof,
+                    selection:selection.querySelector('small').textContent, checked:selection.querySelector('input').checked,
+                    other:document.querySelector('.wb-route-row[data-route-id="other"] .wb-route-addr').textContent});
+                  document.body.append(output);
+                }, {once:true});
+                document.querySelector('#edit').click();
+              }, 500);
+            </script></body></html>`;
+        const file = path.join(dir, 'save.html');
+        fs.writeFileSync(file, html);
+        const output = execFileSync(process.env.CHROME_BIN, ['--headless=new', '--disable-gpu', '--no-sandbox', '--disable-background-networking', '--virtual-time-budget=6000', `--user-data-dir=${path.join(dir, 'profile')}`, '--dump-dom', pathToFileURL(file).href], { encoding: 'utf8', timeout: 30000, stdio: ['ignore', 'pipe', 'ignore'] });
+        const match = output.match(/<pre id="result">([^<]+)<\/pre>/);
+        assert.ok(match, output.slice(-3000));
+        assert.deepEqual(JSON.parse(match[1]), { posted: {url:'file:///locations/one', streetType:'avenue'}, route:'Россия, Москва, просп. Лесная, 1', streetType:'avenue', proof:'new-proof', selection:'Россия, Москва, просп. Лесная, 1', checked:true, other:'Другая точка' });
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});

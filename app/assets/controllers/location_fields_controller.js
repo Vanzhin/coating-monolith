@@ -6,7 +6,7 @@ const addressFields = ['country', 'city', 'cityType', 'streetType', 'street', 'h
 const coordinates = coordinateParts;
 
 export default class extends Controller {
-    static targets = [...addressFields, ...coordinates, 'locationId', 'linked', 'locationProof', 'searchInput', 'clearButton', 'selectedIndicator', 'manualDetails', 'manualIndicator', 'fallbackDetails'];
+    static targets = [...addressFields, ...coordinates, 'locationId', 'linked', 'locationProof', 'searchInput', 'clearButton', 'selectedIndicator', 'manualDetails', 'manualIndicator', 'fallbackDetails', 'referenceFields'];
     static values = { card: Boolean };
 
     connect() {
@@ -50,21 +50,6 @@ export default class extends Controller {
         if (this.hasLinkedTarget) this.linkedTarget.value = candidate ? '0' : '1';
         const proof = this.locationProofInput();
         if (proof) proof.value = candidate ? '' : (location.approvalProof ?? location.locationProof ?? '');
-        const original = this.element?.closest?.('[data-trip-location-id]')?.querySelector?.('input[name$="[coordinateOriginal]"]');
-        if (original) {
-            const snapshot = {
-                id: location.id ?? null,
-                country: location.country ?? '',
-                city: location.city ? { name: location.city, type: location.cityType || null } : null,
-                street: location.street ?? '',
-                house: location.house ?? '',
-                enterprise: location.enterprise || null,
-                latitude: location.latitude == null || location.latitude === '' ? null : Number(location.latitude),
-                longitude: location.longitude == null || location.longitude === '' ? null : Number(location.longitude),
-            };
-            if (location.streetType) snapshot.streetType = location.streetType;
-            original.value = candidate ? '' : JSON.stringify(snapshot);
-        }
         this.clearSeenAddress();
         if (this.hasManualDetailsTarget) this.manualDetailsTarget.open = candidate;
         this.refresh();
@@ -140,6 +125,16 @@ export default class extends Controller {
             this.clearCard();
         }
         const hasCatalogSelection = this.hasLocationIdTarget && this.locationIdTarget.value !== '';
+        if (this.hasReferenceFieldsTarget) this.referenceFieldsTarget.disabled = hasCatalogSelection;
+        if (this.cardValue) {
+            const seen = this.seenAddressInput()?.value;
+            const values = this.read();
+            const address = addressFields.map(field => values[field] ?? '').join('|');
+            const manualAddress = seen && address !== seen;
+            for (const coordinate of coordinates) {
+                if (this.hasTarget(coordinate)) this[`${coordinate}Target`].readOnly = hasCatalogSelection && !manualAddress && (!this.hasLinkedTarget || this.linkedTarget.value === '1');
+            }
+        }
         if (this.hasSearchInputTarget && !hasCatalogSelection && (!event || this.isAddressField(event.target))) {
             this.searchInputTarget.value = this.manualAddressText();
         }
@@ -204,8 +199,6 @@ export default class extends Controller {
     clearLocationProof() {
         const proof = this.locationProofInput();
         if (proof) proof.value = '';
-        const original = this.element?.closest?.('[data-trip-location-id]')?.querySelector?.('input[name$="[coordinateOriginal]"]');
-        if (original) original.value = '';
     }
 
     toggleManualFlag(hasCatalogSelection) {

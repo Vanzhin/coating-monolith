@@ -10,8 +10,6 @@ use App\Shared\Infrastructure\Exception\ForbiddenException;
 use App\Waybills\Application\DTO\DestinationChangeResult;
 use App\Waybills\Application\Service\AccessControl\DriverProfileAccessControl;
 use App\Waybills\Application\Service\LocationCatalog;
-use App\Waybills\Application\Service\LocationSnapshotConflictException;
-use App\Waybills\Application\Service\RouteSnapshotSigner;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
 use App\Waybills\Domain\Aggregate\Route\RouteSettings;
 use App\Waybills\Domain\Repository\DriverProfileRepositoryInterface;
@@ -22,7 +20,6 @@ final readonly class UpdateDriverDestinationCommandHandler implements CommandHan
         private DriverProfileRepositoryInterface $profiles,
         private DriverProfileAccessControl $access,
         private LocationCatalog $locations,
-        private RouteSnapshotSigner $signer,
     ) {
     }
 
@@ -41,27 +38,15 @@ final readonly class UpdateDriverDestinationCommandHandler implements CommandHan
         }
 
         $settings = $this->locations->actualizeSettings($profile->getRouteSettings());
-        if (null === $command->snapshotSignature || '' === $command->snapshotSignature || !$this->signer->verify($profile->getId(), $settings, $command->snapshotSignature)) {
-            $changed = $this->locations->changedSeenLocation([(string) $command->locationProof], $settings);
-            if (null !== $changed) {
-                throw new LocationSnapshotConflictException($changed);
-            }
-            throw new AppException('Направления изменились. Обновите страницу и повторите операцию.');
-        }
-        $seen = $this->locations->seenLocations((string) $command->locationProof);
+        $id = $command->originalLocationId ?? throw new AppException('Укажите исходную точку направления.');
+        [$index] = $settings->destinationPositionsById((string) $id);
         $destinations = $settings->destinations();
-        if (!isset($destinations[$command->index])) {
-            throw new AppException('Точка маршрута не найдена.');
-        }
-        $destinations[$command->index] = $command->destination;
+        $destinations[$index] = $command->destination;
 
-        $transitions = [];
-        $route = $this->locations->synchronizeSettings(new RouteSettings($settings->base, ...$destinations), $settings, $seen, destinationCoordinatesProvided: [$command->index => $command->coordinatesProvided], transitions: $transitions);
+        $route = $this->locations->synchronizeSettings(DriverProfile::routeWithLocationReferences(new RouteSettings($settings->base, ...$destinations)), $settings);
         $profile->replaceDestinations(...$route->destinations());
         $this->profiles->add($profile);
 
-        $signature = $command->withTransitions ? $this->signer->sign($profile->getId(), $this->locations->actualizeSettings($profile->getRouteSettings())) : '';
-
-        return new DestinationChangeResult($signature, $transitions);
+        return new DestinationChangeResult('', []);
     }
 }

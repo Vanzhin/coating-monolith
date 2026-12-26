@@ -1,7 +1,6 @@
 import { Controller } from '@hotwired/stimulus';
 import { showToast } from '../flash_toast.js';
 import { updateLocationRouteState } from '../location_card.js';
-import { formatDestinationSelection } from './destination_selection_controller.js';
 import { formatStreet } from '../location_address.js';
 import { conflictValues } from '../location_conflict.js';
 
@@ -12,11 +11,11 @@ import { conflictValues } from '../location_conflict.js';
  *
  * Создание/редактирование/удаление точки при работающем JS идёт асинхронно
  * в существующие endpoints без перезагрузки основной формы листа: сервер
- * возвращает актуальный фрагмент списка, новый отпечаток и счётчики.
+ * возвращает актуальный фрагмент списка и счётчики.
  */
 export default class extends Controller {
     static values = { draft: Boolean };
-    static targets = ['modal', 'title', 'submit', 'index', 'country', 'cityType', 'city', 'streetType', 'street', 'house', 'enterprise', 'latitude', 'longitude', 'addressFields', 'distance', 'distanceField', 'selected', 'list', 'count', 'locationProof', 'receipt', 'conflictBox', 'conflictAddress', 'conflictProposed', 'draftCards', 'draftFields', 'draftFieldsTemplate', 'draftCardTemplate', 'baseCard', 'baseFields'];
+    static targets = ['modal', 'title', 'submit', 'index', 'country', 'cityType', 'city', 'streetType', 'street', 'house', 'enterprise', 'latitude', 'longitude', 'addressFields', 'distance', 'distanceField', 'selected', 'list', 'count', 'locationProof', 'conflictBox', 'conflictAddress', 'conflictProposed', 'draftCards', 'draftFields', 'draftFieldsTemplate', 'draftCardTemplate', 'baseCard', 'baseFields'];
 
     addressFields() {
         return this.application.getControllerForElementAndIdentifier(this.addressFieldsTarget, 'location-fields');
@@ -44,16 +43,22 @@ export default class extends Controller {
         };
         this.deleteForm?.addEventListener('submit', this.onDelete);
         this.deleteModal?.addEventListener('show.bs.modal', this.onDeleteOpen);
+        if (!this.draftValue) {
+            this.onLocationSaved = (event) => this.locationSaved(event);
+            this.element.addEventListener?.('location-edit:saved', this.onLocationSaved);
+        }
     }
 
     disconnect() {
         this.deleteForm?.removeEventListener('submit', this.onDelete);
         this.deleteModal?.removeEventListener('show.bs.modal', this.onDeleteOpen);
+        if (this.onLocationSaved) this.element.removeEventListener?.('location-edit:saved', this.onLocationSaved);
     }
 
     /** Добавление уже выбранной в поездке точки в «Мои маршруты»: расстояние вводится отдельно. */
     addLocation(event) {
-        this.useCurrentSnapshot();
+        this.setAddressEditing(true);
+        this.originalLocationId = '';
         const data = event.currentTarget.dataset;
         this.fill({
             country: data.routeCountry ?? '',
@@ -75,8 +80,9 @@ export default class extends Controller {
     }
 
     create() {
+        this.setAddressEditing(true);
+        this.originalLocationId = '';
         this.setBaseMode(false);
-        this.useCurrentSnapshot();
         this.fill({
             country: 'Россия', cityType: this.cityTypeTarget.dataset.defaultCityType, city: '', streetType: '', street: '', house: '', enterprise: '',
             latitude: '', longitude: '', distance: '', index: '',
@@ -100,6 +106,7 @@ export default class extends Controller {
         const card = event.currentTarget.closest('.wb-route-row');
         this.draftRow = this.draftFieldsTargets.find((row) => row.dataset.draftKey === card?.dataset.draftKey);
         if (!this.draftRow) return;
+        this.setProfileAddressEditing(!this.draftInput(this.draftRow, 'id')?.value);
         const values = {};
         for (const field of ['country', 'cityType', 'city', 'streetType', 'street', 'house', 'enterprise', 'latitude', 'longitude', 'distance']) {
             values[field] = this.draftInput(this.draftRow, field)?.value ?? '';
@@ -125,11 +132,14 @@ export default class extends Controller {
         const value = (field) => this.draftInput(this.baseFieldsTarget, field)?.value.trim() ?? '';
         this.baseCardTarget.querySelector('.wb-route-title').textContent = value('enterprise') || value('city') || value('street') || 'Базовая точка';
         this.baseCardTarget.querySelector('.wb-route-addr').textContent = [value('country'), value('city'), formatStreet(value('street'), value('streetType')), value('house')].filter(Boolean).join(', ');
+        const editPoint = this.baseCardTarget.querySelector('[data-profile-base-point]');
+        if (editPoint) editPoint.hidden = !this.canEditProfileLocation(value('id'));
         this.baseCardTarget.hidden = false;
         this.baseFieldsTarget.hidden = true;
     }
 
     editBase(event) {
+        this.setProfileAddressEditing(!this.draftInput(this.baseFieldsTarget, 'id')?.value);
         if (event.type === 'keydown' && event.key === ' ') event.preventDefault();
         this.setBaseMode(true);
         const values = {};
@@ -140,6 +150,71 @@ export default class extends Controller {
         this.setCatalogId(this.draftInput(this.baseFieldsTarget, 'id')?.value ?? '');
         this.setLocationProof(this.draftInput(this.baseFieldsTarget, 'locationProof')?.value ?? '');
         this.hideConflict();
+    }
+
+    editProfileLocation(event) {
+        event.preventDefault();
+        const card = event.currentTarget.closest('.wb-route-row');
+        const row = event.currentTarget.hasAttribute('data-profile-base-point')
+            ? this.baseFieldsTarget
+            : this.draftFieldsTargets.find((item) => item.dataset.draftKey === card?.dataset.draftKey);
+        if (!row) return;
+        const id = this.draftInput(row, 'id')?.value ?? '';
+        if (!id) return;
+        const values = { locationId: id, locationProof: this.draftInput(row, 'locationProof')?.value ?? '' };
+        for (const field of ['country', 'cityType', 'city', 'streetType', 'street', 'house', 'enterprise', 'latitude', 'longitude']) {
+            values[`location${field.charAt(0).toUpperCase()}${field.slice(1)}`] = this.draftInput(row, field)?.value ?? '';
+        }
+        values.updateUrl = this.element.dataset.locationUpdateUrlTemplate.replace('00000000-0000-0000-0000-000000000000', id);
+        this.application.getControllerForElementAndIdentifier(this.element, 'location-edit')?.openLocation(values);
+    }
+
+    locationSaved(event) {
+        const location = event.detail?.location;
+        if (!location?.id) return;
+        this.rememberProfilePermission(location);
+        if (!this.draftValue) {
+            this.updateDestinationCards(location);
+            return;
+        }
+        for (const row of [this.baseFieldsTarget, ...this.draftFieldsTargets]) {
+            if (this.draftInput(row, 'id')?.value !== location.id) continue;
+            const host = row.querySelector('[data-controller~="location-fields"]');
+            this.application.getControllerForElementAndIdentifier(host, 'location-fields')?.applyLocation(location);
+        }
+        this.renderBaseCard();
+        this.renderDraftCards();
+    }
+
+    updateDestinationCards(location) {
+        if (!this.hasListTarget) return;
+        const fields = ['country', 'cityType', 'city', 'streetType', 'street', 'house', 'enterprise', 'latitude', 'longitude'];
+        const address = location.address ?? [location.country, location.city, formatStreet(location.street ?? '', location.streetType ?? ''), location.house].filter(Boolean).join(', ');
+        const title = location.enterprise || location.city || location.street || '';
+        for (const row of this.listTarget.querySelectorAll('.wb-route-row')) {
+            if (row.dataset.routeId !== location.id) continue;
+            const targets = [row, ...row.querySelectorAll('[data-route-id]')];
+            for (const target of targets) {
+                if (target.dataset.routeId !== location.id) continue;
+                for (const field of fields) target.dataset[`route${field.charAt(0).toUpperCase()}${field.slice(1)}`] = location[field] ?? '';
+                target.dataset.routeProof = location.approvalProof ?? '';
+            }
+            const heading = row.querySelector('.wb-route-title');
+            const description = row.querySelector('.wb-route-addr');
+            if (heading) heading.textContent = title;
+            if (description) description.textContent = address;
+        }
+        const list = this.element.querySelector('[data-destination-selection-target="list"]');
+        for (const row of list?.querySelectorAll('.wb-select-row') ?? []) {
+            if (row.dataset.destinationId !== location.id) continue;
+            row.dataset.destinationText = `${title} ${address} ${location.country ?? ''}`.toLowerCase();
+            const heading = row.querySelector('strong');
+            const description = row.querySelector('small');
+            const checkbox = row.querySelector('input[type="checkbox"]');
+            if (heading) heading.textContent = title;
+            if (description) description.textContent = address;
+            if (checkbox) checkbox.setAttribute('aria-label', `В автоподбор: ${title}, ${address}, ${row.querySelector('.wb-select-km')?.textContent ?? ''}`);
+        }
     }
 
     renderDraftCards() {
@@ -159,6 +234,8 @@ export default class extends Controller {
             card.querySelector('.wb-route-title').textContent = value('enterprise') || value('city') || value('street') || 'Новая точка';
             card.querySelector('.wb-route-addr').textContent = [value('country'), value('city'), formatStreet(value('street'), value('streetType')), value('house')].filter(Boolean).join(', ');
             card.querySelector('.wb-route-km').textContent = `${value('distance')} км`;
+            const editPoint = card.querySelector('[data-profile-destination-point]');
+            if (editPoint) editPoint.hidden = !this.canEditProfileLocation(value('id'));
             this.draftCardsTarget.append(card);
         });
     }
@@ -173,6 +250,7 @@ export default class extends Controller {
             if (id) id.value = this.modalTarget.querySelector('input[name="id"]')?.value ?? '';
             const proof = this.draftInput(this.baseFieldsTarget, 'locationProof');
             if (proof) proof.value = this.locationProofTarget.value;
+            this.refreshDraftFields(this.baseFieldsTarget);
             this.renderBaseCard();
             window.bootstrap.Modal.getOrCreateInstance(this.modalTarget).hide();
             return;
@@ -193,19 +271,40 @@ export default class extends Controller {
         if (id) id.value = this.modalTarget.querySelector('input[name="id"]')?.value ?? '';
         const proof = this.draftInput(this.draftRow, 'locationProof');
         if (proof) proof.value = this.locationProofTarget.value;
+        this.refreshDraftFields(this.draftRow);
         this.renderDraftCards();
         window.bootstrap.Modal.getOrCreateInstance(this.modalTarget).hide();
+    }
+
+    refreshDraftFields(row) {
+        const host = row.querySelector?.('[data-controller~="location-fields"]');
+        if (host) this.application.getControllerForElementAndIdentifier(host, 'location-fields')?.refresh();
     }
 
     rowEdit(event) {
         if (event.target.closest('.dropdown')) return;
         if (event.type === 'keydown' && event.key === ' ') event.preventDefault?.();
-        this.edit(event);
+        this.editLocation(event);
+    }
+
+    /** Адрес существующей точки сохраняется отдельно от настройки направления. */
+    editLocation(event) {
+        const row = event.currentTarget.closest('.wb-route-row');
+        const data = row?.dataset;
+        if (!data?.routeId) return;
+        const editor = this.application.getControllerForElementAndIdentifier(this.element, 'location-edit');
+        const values = { locationId: data.routeId, locationProof: data.routeProof ?? '' };
+        for (const field of ['Country', 'CityType', 'City', 'StreetType', 'Street', 'House', 'Enterprise', 'Latitude', 'Longitude']) {
+            values[`location${field}`] = data[`route${field}`] ?? '';
+        }
+        values.updateUrl = this.element.dataset.locationUpdateUrlTemplate.replace('00000000-0000-0000-0000-000000000000', data.routeId);
+        editor?.openLocation(values);
     }
 
     edit(event) {
-        this.useCurrentSnapshot();
+        this.setAddressEditing(false);
         const data = event.currentTarget.dataset;
+        this.originalLocationId = data.routeId ?? '';
         this.fill({
             country: data.routeCountry ?? '',
             cityType: data.routeCityType ?? '',
@@ -224,6 +323,42 @@ export default class extends Controller {
         this.hideConflict();
     }
 
+    setAddressEditing(enabled) {
+        this.modalTarget?.querySelectorAll?.('[data-role="route-address-fields"]').forEach((field) => { field.hidden = !enabled; });
+    }
+
+    setProfileAddressEditing(enabled) {
+        this.setAddressEditing(true);
+        const fields = this.modalTarget?.querySelector?.('.row[data-role="route-address-fields"]');
+        if (fields) fields.hidden = !enabled;
+    }
+
+    profileSelection(event) {
+        if (!this.draftValue || !this.modalTarget?.contains(event.target)) return;
+        this.rememberProfilePermission(event.detail);
+        this.setProfileAddressEditing(!event.detail?.id || event.detail?.source === 'dadata');
+    }
+
+    rememberProfilePermission(location) {
+        if (!location?.id || typeof location.canEdit !== 'boolean') return;
+        const permissions = this.profilePermissions();
+        permissions[location.id] = location.canEdit;
+        this.element.dataset.locationPermissions = JSON.stringify(permissions);
+    }
+
+    profilePermissions() {
+        try {
+            const permissions = JSON.parse(this.element.dataset.locationPermissions || '{}');
+            return permissions && !Array.isArray(permissions) && typeof permissions === 'object' ? permissions : {};
+        } catch {
+            return {};
+        }
+    }
+
+    canEditProfileLocation(id) {
+        return !!id && this.profilePermissions()[id] === true;
+    }
+
     setCatalogId(value) {
         const hidden = this.modalTarget?.querySelector?.('input[name="id"]');
         if (hidden) hidden.value = value ?? '';
@@ -233,8 +368,8 @@ export default class extends Controller {
         if (this.hasLocationProofTarget) this.locationProofTarget.value = value ?? '';
     }
 
-    showConflict(location, signature) {
-        this.conflict = { location, signature };
+    showConflict(location) {
+        this.conflict = { location };
         if (this.hasConflictAddressTarget) this.conflictAddressTarget.textContent = conflictValues(location, true);
         this.conflictProposed = this.proposedConflictValues();
         if (this.hasConflictProposedTarget) this.conflictProposedTarget.textContent = this.conflictProposed;
@@ -254,7 +389,7 @@ export default class extends Controller {
 
     async retryWithCurrent(event) {
         event?.preventDefault?.();
-        if (this.busy || !this.conflict?.location?.approvalProof || !this.conflict.signature) return;
+        if (this.busy || !this.conflict?.location?.approvalProof) return;
         const proposed = this.proposedConflictValues();
         if (proposed !== this.conflictProposed) {
             this.conflictProposed = proposed;
@@ -265,13 +400,9 @@ export default class extends Controller {
         if (form) await this.send(form, this.modalTarget, this.conflict);
     }
 
-    useCurrentSnapshot() {
-        const input = this.modalTarget?.querySelector?.('input[name="snapshotSignature"]');
-        if (input) input.value = this.element?.dataset.destinationCurrentSignature ?? '';
-    }
-
     createFromSearch(event) {
         if (event.target?.id !== 'route-search') return;
+        if (this.draftValue) this.setProfileAddressEditing(true);
         showToast('Укажите адрес в отдельных полях. Поисковый запрос не переносится в адрес.', 'info');
         this.cityTarget.focus();
     }
@@ -340,33 +471,23 @@ export default class extends Controller {
     async send(form, modal, confirmedConflict = null) {
         if (this.busy) return;
         if (modal === this.modalTarget && this.searchController()?.ensureSelection() === false) return;
-        const mainForm = this.hasListTarget ? this.listTarget.closest('form') : null;
-        const selectionSignature = mainForm?.querySelector('input[name="destinationSnapshotSignature"]');
-        if (selectionSignature && selectionSignature.value !== this.element.dataset.destinationCurrentSignature) {
-            showToast('Список направлений изменился. Выберите направления заново перед изменением точки.', 'warning');
-            return;
-        }
         this.busy = true;
         const fillButton = this.element.querySelector('button[name="action"][value="fill_route"]');
         const wasDisabled = fillButton?.disabled;
         if (fillButton) fillButton.disabled = true;
-        if (this.hasReceiptTarget) this.receiptTarget.value = mainForm?.querySelector('[data-role="locations-receipt"]')?.value ?? '';
         const selectionState = this.selectionState();
-        const requestSignature = this.element.dataset.destinationCurrentSignature ?? '';
         let controls = [];
         try {
             const data = this.formData(form);
+            if (modal === this.modalTarget && this.originalLocationId) data.set('originalLocationId', this.originalLocationId);
+            if (modal?.id === 'deleteModal' && this.deleteLocationId) data.set('locationId', this.deleteLocationId);
             if (confirmedConflict) {
                 data.set('locationProof', confirmedConflict.location.approvalProof);
-                data.set('snapshotSignature', confirmedConflict.signature);
             }
             if (modal === this.modalTarget) {
                 this.searchController()?.cancelSearch();
                 controls = Array.from(modal.querySelectorAll?.('input, select, textarea, button') ?? [], control => [control, control.disabled]);
                 for (const [control] of controls) control.disabled = true;
-            }
-            if (modal?.id === 'deleteModal' && this.deleteLocationId) {
-                data.set('snapshotSignature', this.element.dataset.destinationCurrentSignature ?? '');
             }
             const response = await fetch(form.action, {
                 method: 'POST',
@@ -377,7 +498,7 @@ export default class extends Controller {
             if (!response.ok && response.status < 500 && payload?.result === 'error' && typeof payload.message === 'string') {
                 showToast(payload.message, 'danger');
                 if (payload.data?.current?.id) {
-                    this.showConflict(payload.data.current, payload.data.signature ?? '');
+                    this.showConflict(payload.data.current);
                 }
                 return;
             }
@@ -385,11 +506,9 @@ export default class extends Controller {
                 await this.recover();
                 return;
             }
-            const selectionChanged = selectionState !== this.selectionState()
-                || requestSignature !== (this.element.dataset.destinationCurrentSignature ?? '');
+            const selectionChanged = selectionState !== this.selectionState();
             this.hideConflict();
             const requiresSelection = this.applyResult(payload.data, selectionChanged);
-            this.useCurrentSnapshot();
             this.busy = false;
             window.bootstrap?.Modal?.getOrCreateInstance(modal)?.hide();
             if (selectionChanged || requiresSelection) {
@@ -419,21 +538,13 @@ export default class extends Controller {
         try {
             const url = this.element.dataset.destinationsUrl;
             if (!url) return false;
-            const snapshot = this.element.dataset.destinationCurrentSignature ?? '';
             const selectionState = this.selectionState();
-            const selectionSignature = this.hasListTarget ? this.listTarget.closest('form')?.querySelector('input[name="destinationSnapshotSignature"]') : null;
-            const needsSelection = selectionSignature && selectionSignature.value !== snapshot;
-            const query = new URLSearchParams({ snapshotSignature: snapshot });
-            if (!needsSelection) for (const index of this.appliedSelection()) query.append('selection[]', String(index));
+            const query = new URLSearchParams(this.selectionParameters());
             const response = await fetch(`${url}${url.includes('?') ? '&' : '?'}${query}`, { headers: { 'X-Waybill-Async': '1', 'Accept': 'application/json' } });
             const payload = await response.json().catch(() => null);
             if (!response.ok || payload?.result !== 'success' || !this.validResult(payload.data)) return false;
-            if (snapshot !== (this.element.dataset.destinationCurrentSignature ?? '') || selectionState !== this.selectionState()) return false;
-            const changed = !snapshot || snapshot !== payload.data.signature;
-            if ((changed || needsSelection) && payload.data.selectedCount !== 0) return false;
-            const requiresSelection = this.applyResult(payload.data, changed || needsSelection);
-
-            return changed || needsSelection || requiresSelection ? 'changed' : true;
+            if (selectionState !== this.selectionState()) return false;
+            return this.applyResult(payload.data) ? 'changed' : true;
         } catch {
             return false;
         }
@@ -441,53 +552,29 @@ export default class extends Controller {
 
     formData(form) {
         const data = new FormData(form);
-        for (const index of this.appliedSelection()) {
-            data.append('selection[]', String(index));
-        }
+        data.delete('snapshotSignature');
+        for (const [name, value] of Object.entries(this.selectionParameters())) data.set(name, value);
         return data;
     }
 
-    appliedSelection() {
-        const mainForm = this.hasListTarget ? this.listTarget.closest('form') : null;
-        if (!mainForm) return [];
-        const mode = mainForm.querySelector('input[name="destinationSelectionMode"]')?.value ?? 'all';
-        const raw = mainForm.querySelector('input[name="destinationSelection"]')?.value ?? '[]';
-        let indexes = [];
-        try { indexes = JSON.parse(raw) || []; } catch (e) { /* пусто */ }
-        const count = this.hasListTarget ? this.listTarget.querySelectorAll('.wb-route-row').length : 0;
-        if (mode === 'all') return Array.from({ length: count }, (_, i) => i);
-        if (mode === 'exclude') {
-            const excluded = new Set(indexes);
-            return Array.from({ length: count }, (_, i) => i).filter((i) => !excluded.has(i));
-        }
-        return indexes.filter((i) => i < count);
+    selectionParameters() {
+        const form = this.hasListTarget ? this.listTarget.closest('form') : null;
+        return {
+            selectionMode: form?.querySelector('input[name="destinationSelectionMode"]')?.value ?? 'all',
+            selectionJson: form?.querySelector('input[name="destinationSelection"]')?.value ?? '[]',
+        };
     }
 
     selectionState() {
-        const form = this.hasListTarget ? this.listTarget.closest('form') : null;
-        return JSON.stringify(['destinationSnapshotSignature', 'destinationSelectionMode', 'destinationSelection']
-            .map((name) => form?.querySelector(`input[name="${name}"]`)?.value ?? ''));
+        return JSON.stringify(this.selectionParameters());
     }
 
     validResult(payload) {
-        if (!payload || typeof payload !== 'object' || typeof payload.html !== 'string' || typeof payload.selectionHtml !== 'string'
-            || typeof payload.signature !== 'string' || !payload.signature || !Number.isSafeInteger(payload.count) || payload.count < 0
-            || !Number.isSafeInteger(payload.selectedCount) || payload.selectedCount < 0 || payload.selectedCount > payload.count
-            || !['all', 'include', 'exclude'].includes(payload.selectionMode) || typeof payload.selectionJson !== 'string') return false;
-        try {
-            const indexes = JSON.parse(payload.selectionJson);
-            if (!Array.isArray(indexes) || indexes.some((index) => !Number.isSafeInteger(index) || index < 0 || index >= payload.count)
-                || new Set(indexes).size !== indexes.length) return false;
-            const selectedCount = payload.selectionMode === 'all' ? payload.count : payload.selectionMode === 'include' ? indexes.length : payload.count - indexes.length;
-            return selectedCount === payload.selectedCount && (payload.selectionMode !== 'all' || indexes.length === 0);
-        } catch {
-            return false;
-        }
+        return !!payload && typeof payload === 'object' && typeof payload.html === 'string'
+            && typeof payload.selectionHtml === 'string' && Number.isSafeInteger(payload.count) && payload.count >= 0;
     }
 
     applyResult(payload, requireSelection = false) {
-        const sameSnapshot = this.element.dataset.destinationCurrentSignature === payload.signature;
-        this.element.dataset.destinationCurrentSignature = payload.signature ?? '';
         if (this.hasListTarget) this.listTarget.innerHTML = payload.html;
         if (this.hasListTarget && this.listTarget.querySelectorAll && this.element.querySelectorAll) {
             const ids = new Set(Array.from(this.listTarget.querySelectorAll('.wb-route-row'), (row) => row.dataset.routeId).filter(Boolean));
@@ -495,42 +582,14 @@ export default class extends Controller {
             for (const card of this.element.querySelectorAll('[data-location-card]')) {
                 updateLocationRouteState(card, this.element);
             }
-            for (const button of this.listTarget.querySelectorAll('[data-bs-snapshot]')) button.dataset.bsSnapshot = payload.signature;
         }
         const selectionList = this.element.querySelector('[data-destination-selection-target="list"]');
         if (selectionList && 'selectionHtml' in payload) {
             const selection = this.application?.getControllerForElementAndIdentifier?.(this.element, 'destination-selection');
-            if (selection?.replaceList) requireSelection = !selection.replaceList(payload.selectionHtml, sameSnapshot) || requireSelection;
+            if (selection?.replaceList) requireSelection = !selection.replaceList(payload.selectionHtml, false) || requireSelection;
             else selectionList.innerHTML = payload.selectionHtml;
         }
         if (this.hasCountTarget) this.countTarget.textContent = String(payload.count);
-        const mainForm = this.hasListTarget ? this.listTarget.closest('form') : null;
-        if (mainForm) {
-            const signature = mainForm.querySelector('input[name="destinationSnapshotSignature"]');
-            if (signature && !requireSelection) signature.value = payload.signature;
-            const mode = mainForm.querySelector('input[name="destinationSelectionMode"]');
-            if (mode && !requireSelection) mode.value = payload.selectionMode;
-            const selection = mainForm.querySelector('input[name="destinationSelection"]');
-            if (selection && !requireSelection) selection.value = payload.selectionJson;
-        }
-        const cardState = this.element.querySelector('[data-destination-selection-target="cardState"]');
-        if (cardState) {
-            const total = Number(payload.count ?? 0);
-            const signature = mainForm?.querySelector('input[name="destinationSnapshotSignature"]')?.value;
-            const selected = requireSelection
-                ? (signature === payload.signature ? this.appliedSelection().length : 0)
-                : Number(payload.selectedCount ?? 0);
-            cardState.textContent = formatDestinationSelection(selected, total);
-        }
-        if (typeof payload.receipt === 'string' && payload.receipt !== '') {
-            const receipt = mainForm?.querySelector('[data-role="locations-receipt"]');
-            if (receipt) receipt.value = payload.receipt;
-            if (this.hasReceiptTarget) this.receiptTarget.value = payload.receipt;
-        }
-        if (payload.location && typeof payload.location.id === 'string') {
-            const locationEdit = this.application?.getControllerForElementAndIdentifier?.(this.element, 'location-edit');
-            locationEdit?.apply?.({ ...payload.location, receipt: payload.receipt ?? '' });
-        }
         this.element.dispatchEvent?.(new Event('waybill:destinations-updated'));
 
         return requireSelection;
