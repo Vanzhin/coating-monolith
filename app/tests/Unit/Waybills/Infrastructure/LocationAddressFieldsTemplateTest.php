@@ -32,7 +32,7 @@ final class LocationAddressFieldsTemplateTest extends TestCase
         $fields = $this->renderFields(['newLocation' => true]);
 
         self::assertCount(1, $fields->filter('select[name="cityType"][data-default-city-type="city"] option[value="city"][selected]'));
-        self::assertCount(6, $fields->filter('[data-location-fields-target]'));
+        self::assertCount(7, $fields->filter('[data-location-fields-target]'));
     }
 
     public function test_existing_values_and_field_names_are_preserved(): void
@@ -82,6 +82,23 @@ final class LocationAddressFieldsTemplateTest extends TestCase
         $fields = new Crawler($twig->render('cabinet/waybill/location/_fields.html.twig', $context + ['card' => true]));
         self::assertCount(1, $fields->filter('input[data-controller="typeahead"][data-typeahead-create-modal-value="location-create-modal"]'));
         self::assertCount(1, $fields->filter('input[name="base[id]"][data-location-fields-target="locationId"]'));
+    }
+
+    public function test_route_modal_binds_search_address_and_proof_to_one_component(): void
+    {
+        $twig = new Environment(new FilesystemLoader(__DIR__.'/../../../../src/Shared/Infrastructure/Templates'), ['strict_variables' => true]);
+        $twig->addFunction(new TwigFunction('path', static fn (string $route): string => '/'.$route));
+        $twig->addFunction(new TwigFunction('csrf_token', static fn (string $id): string => $id));
+        $html = $twig->render('cabinet/waybill/location/_route_destination_modal.html.twig', ['settlementTypes' => SettlementType::cases()]);
+        $form = (new Crawler($html))->filter('form[data-controller="location-fields"]');
+
+        self::assertCount(1, $form);
+        self::assertStringContainsString('typeahead:selected->location-fields#select', (string) $form->attr('data-action'));
+        self::assertStringContainsString('input->location-fields#refresh', (string) $form->attr('data-action'));
+        foreach (['searchInput', 'locationId', 'locationProof', 'selectedIndicator', 'city', 'streetType', 'latitude', 'longitude'] as $target) {
+            self::assertCount(1, $form->filter('[data-location-fields-target="'.$target.'"]'), $target);
+        }
+        self::assertCount(1, $form->filter('[data-controller="location-fields"]'));
     }
 
     /** @param '_fields'|'_create_modal'|'_edit_modal'|'_route_destination_modal' $template */

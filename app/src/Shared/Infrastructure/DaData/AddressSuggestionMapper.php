@@ -67,7 +67,20 @@ final readonly class AddressSuggestionMapper
             sourceId: $this->text($data->fias_id ?? null),
             sourceLevel: $this->text($data->fias_level ?? null),
             unmappedParts: new StringCollection(...$unmapped),
+            latitude: $this->coordinate($data->geo_lat ?? null, 90),
+            longitude: $this->coordinate($data->geo_lon ?? null, 180),
         );
+    }
+
+    private function coordinate(#[\SensitiveParameter] mixed $value, int $limit): ?float
+    {
+        if (!\is_string($value) || !is_numeric($value)) {
+            return null;
+        }
+
+        $coordinate = (float) $value;
+
+        return is_finite($coordinate) && abs($coordinate) <= $limit ? $coordinate : null;
     }
 
     /** @param list<string> $unmapped */

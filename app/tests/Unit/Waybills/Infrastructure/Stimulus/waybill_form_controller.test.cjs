@@ -7,10 +7,124 @@ const vm = require('node:vm');
 const source = fs.readFileSync(path.resolve(__dirname, '../../../../../assets/controllers/waybill_form_controller.js'), 'utf8')
     .replace("import { Controller } from '@hotwired/stimulus';", 'class Controller {}')
     .replace("import { updateLocationCard } from '../location_card.js';", 'function updateLocationCard() {}')
+    .replace("import { formatStreet } from '../location_address.js';", fs.readFileSync(path.resolve(__dirname, '../../../../../assets/location_address.js'), 'utf8').replaceAll('export ', ''))
     .replace("import { showToast } from '../flash_toast.js';", 'function showToast(message) { globalThis.toast = message; }')
     .replace('export default class WaybillFormController extends Controller', 'class WaybillFormController extends Controller');
 const browserGlobals = { window: {} };
 const WaybillFormController = vm.runInNewContext(`${source}\nWaybillFormController;`, browserGlobals);
+
+test('сохранённая точка обновляет неизменённые поездки, сохраняя незавершённый ввод', () => {
+    const controller = new WaybillFormController();
+    const screen = {};
+    const applied = [];
+    const makeRow = (city) => {
+        const host = {};
+        const label = { textContent: 'Старый адрес' };
+        const fields = { read: () => ({ city, cityType: 'city' }), seenAddressInput: () => ({ value: '|Москва|city||||' }), applyLocation: location => applied.push(location.id) };
+        return { host, label, fields, row: { dataset: { tripLocationId: 'point' }, querySelector(selector) {
+            if (selector === '[data-controller~="location-fields"]') return host;
+            if (selector === '[data-role="destination"]') return label;
+            return null;
+        } } };
+    };
+    const unchanged = makeRow('Москва');
+    const pending = makeRow('Незавершённый адрес');
+    const receipt = { value: 'old' };
+    controller.element = {
+        closest: () => screen,
+        querySelectorAll: selector => selector === '[data-trip-location-id]' ? [unchanged.row, pending.row] : [],
+        querySelector: () => receipt,
+    };
+    controller.initialLocationValue = { id: 'point', city: 'Москва' };
+    controller.application = { getControllerForElementAndIdentifier: (element, name) => name === 'location-edit'
+        ? { hasProofTarget: true, proofTarget: { value: 'old' } }
+        : element === unchanged.host ? unchanged.fields : pending.fields };
+    controller.refreshTrips = () => {};
+    browserGlobals.CSS = { escape: value => value };
+
+    controller.locationSaved({ target: screen, detail: { location: { id: 'point', city: 'Казань', title: 'Новый адрес', receipt: 'new' } } });
+
+    assert.equal(controller.initialLocationValue.city, 'Казань');
+    assert.deepEqual(applied, ['point']);
+    assert.equal(unchanged.label.textContent, 'Новый адрес');
+    assert.equal(pending.label.textContent, 'Старый адрес');
+    assert.equal(receipt.value, 'old');
+    assert.match(browserGlobals.toast, /незавершённый ввод/);
+});
+
+test('редактор точки открывается без receipt листа', () => {
+    const controller = new WaybillFormController();
+    const screen = {};
+    let opened;
+    controller.element = { closest: () => screen };
+    controller.application = { getControllerForElementAndIdentifier: () => ({ openLocation: data => { opened = data; } }) };
+    controller.editLocation({ preventDefault() {}, currentTarget: { dataset: { locationId: 'point' } } });
+    assert.equal(opened.locationId, 'point');
+    assert.equal('locationReceipt' in opened, false);
+});
+
+test('повторные ссылки обновляются, а отвязанный или незавершённый адрес не теряется', () => {
+    const controller = new WaybillFormController();
+    const screen = {};
+    const makeRow = (seen, city, id = 'point', linked = '1') => {
+        const host = {};
+        const label = { textContent: 'Старый адрес' };
+        const fields = {
+            hasLocationIdTarget: true, locationIdTarget: { value: id },
+            hasLinkedTarget: true, linkedTarget: { value: linked },
+            read: () => ({ city, cityType: 'city' }),
+            seenAddressInput: () => ({ value: seen }),
+            locationProofInput: () => ({ value: 'другой proof' }),
+            applyLocation(location) { this.applied = location; },
+        };
+        const row = { dataset: { tripLocationId: 'point' }, querySelector(selector) {
+            if (selector === '[data-controller~="location-fields"]') return host;
+            if (selector === '[data-role="destination"]') return label;
+            return null;
+        } };
+        const trigger = { dataset: { locationCity: 'Москва' }, closest: () => row };
+        return { row, host, label, fields, trigger };
+    };
+    const missing = makeRow('', 'Москва');
+    const unchanged = makeRow('|Москва|city||||', 'Москва');
+    const edited = makeRow('|Москва|city||||', 'Казань');
+    const detached = makeRow('', 'Москва', '', '0');
+    const rows = [missing, unchanged, edited, detached];
+    controller.element = {
+        closest: () => screen,
+        querySelectorAll: selector => selector === '[data-trip-location-id]' ? rows.map(item => item.row) : rows.map(item => item.trigger),
+        querySelector: () => null,
+    };
+    controller.initialLocationValue = {};
+    controller.application = { getControllerForElementAndIdentifier: host => rows.find(item => item.host === host)?.fields };
+    controller.refreshTrips = () => {};
+    browserGlobals.CSS = { escape: value => value };
+    browserGlobals.toast = '';
+    const location = { id: 'point', city: 'Казань', title: 'Новый адрес' };
+
+    controller.locationSaved({ target: screen, detail: { location } });
+
+    for (const item of [missing, unchanged]) {
+        assert.equal(item.fields.applied, location);
+        assert.equal(item.label.textContent, 'Новый адрес');
+        assert.equal(item.trigger.dataset.locationCity, 'Казань');
+    }
+    for (const item of [edited, detached]) {
+        assert.equal(item.fields.applied, undefined);
+        assert.equal(item.label.textContent, 'Старый адрес');
+        assert.equal(item.trigger.dataset.locationCity, 'Москва');
+    }
+    assert.match(browserGlobals.toast, /незавершённый ввод/);
+});
+
+test('адрес карточки и поиска сохраняет тип улицы без двойного префикса', () => {
+    const controller = new WaybillFormController();
+    const location = { country: 'Россия', city: 'Омск', streetType: 'avenue', street: 'Мира', house: '1' };
+    assert.equal(controller.locationText(location), 'Россия, Омск, просп. Мира, 1');
+    assert.equal(controller.manualLocationText(location), 'Россия, Омск, просп. Мира, 1');
+    assert.equal(controller.locationText({ ...location, street: 'просп. Мира' }), 'Россия, Омск, просп. Мира, 1');
+    assert.equal(controller.locationText({ ...location, streetType: '' }), 'Россия, Омск, Мира, 1');
+});
 
 test('JS показывает элементы управления добавленными строками', () => {
     const controller = new WaybillFormController();
@@ -442,7 +556,7 @@ test('refresh links departures, updates summaries and hides insertion after the 
     controller.copyReturnTrip(first, added);
     assert.equal(added.inputs.locationId.value, 'base-id');
     assert.equal(added.inputs.linked.value, '1');
-    assert.equal(added.inputs.seenAddress.value, 'Россия|База||||');
+    assert.equal(added.inputs.seenAddress.value, 'Россия|База|||||');
     assert.equal(added.typeahead.value, 'Россия, База');
     assert.deepEqual(JSON.parse(added.typeahead.attributes['data-typeahead-existing-value']), { id: 'base-id', title: 'Россия, База' });
 });

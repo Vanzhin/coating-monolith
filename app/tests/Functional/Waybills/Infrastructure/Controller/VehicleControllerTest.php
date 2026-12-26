@@ -86,6 +86,47 @@ final class VehicleControllerTest extends WebTestCase
         self::assertSelectorExists('input[name="consumptionRate"][value="7.5"]');
     }
 
+    public function test_initial_structured_address_survives_validation_and_creation(): void
+    {
+        $url = '/cabinet/waybill/vehicle/new';
+        $model = 'Адрес '.$this->prefix;
+        $input = $this->creationInput($this->token($url), $model, $this->registration(), [
+            'initialStreetType' => 'avenue', 'initialStreet' => 'Примерный', 'initialHouse' => '2, корп. 1',
+            'initialLatitude' => '0', 'initialLongitude' => '0', 'initialFuelRemaining' => '-1',
+        ]);
+        $this->client->request('POST', $url, $input);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorExists('select[name="initialStreetType"] option[value="avenue"][selected]');
+        self::assertSelectorExists('input[name="initialLatitude"][value="0"]');
+        self::assertSelectorExists('input[name="initialLongitude"][value="0"]');
+
+        $input['initialFuelRemaining'] = '0';
+        $this->client->request('POST', $url, $input);
+        self::assertResponseRedirects('/cabinet/waybill/vehicle');
+        $em = static::getContainer()->get(EntityManagerInterface::class);
+        $id = $em->getConnection()->fetchOne('SELECT id FROM waybills_vehicle WHERE model = ?', [$model]);
+        self::assertIsString($id);
+        $em->clear();
+        $vehicle = $em->find(Vehicle::class, $id);
+        self::assertInstanceOf(Vehicle::class, $vehicle);
+        self::assertSame('Россия, г. База, просп. Примерный, д. 2, корп. 1', $vehicle->initialLocation()->toString());
+        self::assertSame(0.0, $vehicle->initialLocation()->latitude);
+        self::assertSame(0.0, $vehicle->initialLocation()->longitude);
+
+        $editUrl = '/cabinet/waybill/vehicle/'.$id.'/edit';
+        $this->client->request('POST', $editUrl, [
+            '_token' => $this->token($editUrl), 'model' => $model, 'registrationNumber' => $input['registrationNumber'],
+            'vehicleType' => 'Легковой', 'fuelTypes' => ['АИ-95'], 'defaultFuelType' => 'АИ-95', 'consumptionRate' => '',
+        ]);
+        self::assertResponseRedirects('/cabinet/waybill/vehicle');
+        $em->clear();
+        $vehicle = $em->find(Vehicle::class, $id);
+        self::assertInstanceOf(Vehicle::class, $vehicle);
+        self::assertSame('Россия, г. База, просп. Примерный, д. 2, корп. 1', $vehicle->initialLocation()->toString());
+        self::assertSame(0.0, $vehicle->initialLocation()->latitude);
+        self::assertSame(0.0, $vehicle->initialLocation()->longitude);
+    }
+
     public function test_vehicle_creation_requires_a_type(): void
     {
         $url = '/cabinet/waybill/vehicle/new';

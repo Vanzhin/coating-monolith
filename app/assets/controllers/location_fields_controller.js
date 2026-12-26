@@ -1,10 +1,12 @@
 import { Controller } from '@hotwired/stimulus';
 import { updateLocationCard } from '../location_card.js';
+import { coordinateParts, clearCoordinatesOnAddressChange } from '../location_address.js';
 
-const addressFields = ['country', 'city', 'cityType', 'street', 'house', 'enterprise'];
+const addressFields = ['country', 'city', 'cityType', 'streetType', 'street', 'house', 'enterprise'];
+const coordinates = coordinateParts;
 
 export default class extends Controller {
-    static targets = [...addressFields, 'locationId', 'linked', 'locationProof', 'searchInput', 'clearButton', 'selectedIndicator', 'manualDetails', 'manualIndicator', 'fallbackDetails'];
+    static targets = [...addressFields, ...coordinates, 'locationId', 'linked', 'locationProof', 'searchInput', 'clearButton', 'selectedIndicator', 'manualDetails', 'manualIndicator', 'fallbackDetails', 'referenceFields'];
     static values = { card: Boolean };
 
     connect() {
@@ -13,27 +15,43 @@ export default class extends Controller {
         this.refresh();
     }
 
+    fill(values, preserveEnterprise = false, notify = false) {
+        for (const field of [...addressFields, ...coordinates]) {
+            if (preserveEnterprise && field === 'enterprise') continue;
+            if (!this.hasTarget(field)) continue;
+            const input = this[`${field}Target`];
+            input.value = values[field] ?? '';
+            if (notify) input.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+    }
+
+    read() {
+        return Object.fromEntries([...addressFields, ...coordinates]
+            .filter((field) => this.hasTarget(field))
+            .map((field) => [field, this[`${field}Target`].value]));
+    }
+
+    manualInput(event) {
+        clearCoordinatesOnAddressChange(this, event.target);
+    }
+
     select(event) {
         if (event.target && event.target.closest('[data-controller~="location-fields"]') !== this.element) return;
         this.searchController()?.acceptManualInput();
         const location = event.detail;
+        const candidate = location.source === 'dadata';
+        if (candidate && this.hasLocationIdTarget) this.locationIdTarget.value = '';
         this._restoringSelection = true;
         try {
-            for (const field of addressFields) {
-                const target = `has${field.charAt(0).toUpperCase() + field.slice(1)}Target`;
-                if (!this[target]) continue;
-                const input = this[`${field}Target`];
-                input.value = location[field] ?? '';
-                input.dispatchEvent(new Event('input', { bubbles: true }));
-            }
+            this.fill(location, candidate, true);
         } finally {
             this._restoringSelection = false;
         }
-        if (this.hasLinkedTarget) this.linkedTarget.value = '1';
+        if (this.hasLinkedTarget) this.linkedTarget.value = candidate ? '0' : '1';
         const proof = this.locationProofInput();
-        if (proof) proof.value = location.approvalProof ?? location.locationProof ?? '';
+        if (proof) proof.value = candidate ? '' : (location.approvalProof ?? location.locationProof ?? '');
         this.clearSeenAddress();
-        if (this.cardValue && this.hasManualDetailsTarget) this.manualDetailsTarget.open = false;
+        if (this.hasManualDetailsTarget) this.manualDetailsTarget.open = candidate;
         this.refresh();
         this.afterSelect(location);
         if (this.hasLocationIdTarget && this.element?.closest?.('[data-trip-location-id]')) this.locationIdTarget.dispatchEvent(new Event('change', { bubbles: true }));
@@ -74,7 +92,8 @@ export default class extends Controller {
     clear() {
         if (!this.cardValue) return;
         this.searchController()?.acceptManualInput();
-        for (const field of ['locationId', ...addressFields]) {
+        for (const field of ['locationId', ...addressFields, ...coordinates]) {
+            if (!this.hasTarget(field)) continue;
             const input = this[`${field}Target`];
             input.value = '';
             input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -91,6 +110,7 @@ export default class extends Controller {
 
     refresh(event) {
         if (event && !this._restoringSelection && this.isAddressField(event.target)) {
+            clearCoordinatesOnAddressChange(this, event.target);
             this.searchController()?.acceptManualInput();
             if (this.hasLocationIdTarget) {
                 this.locationIdTarget.value = '';
@@ -99,12 +119,22 @@ export default class extends Controller {
             if (this.hasLinkedTarget) this.linkedTarget.value = '0';
             this.clearLocationProof();
             this.clearCard();
-        } else if (event && !this._restoringSelection && event.target === this.locationIdTarget && !this.locationIdTarget.value) {
+        } else if (event && !this._restoringSelection && this.hasLocationIdTarget && event.target === this.locationIdTarget && !this.locationIdTarget.value) {
             if (this.hasLinkedTarget) this.linkedTarget.value = '0';
             this.clearLocationProof();
             this.clearCard();
         }
         const hasCatalogSelection = this.hasLocationIdTarget && this.locationIdTarget.value !== '';
+        if (this.hasReferenceFieldsTarget) this.referenceFieldsTarget.disabled = hasCatalogSelection;
+        if (this.cardValue) {
+            const seen = this.seenAddressInput()?.value;
+            const values = this.read();
+            const address = addressFields.map(field => values[field] ?? '').join('|');
+            const manualAddress = seen && address !== seen;
+            for (const coordinate of coordinates) {
+                if (this.hasTarget(coordinate)) this[`${coordinate}Target`].readOnly = hasCatalogSelection && !manualAddress && (!this.hasLinkedTarget || this.linkedTarget.value === '1');
+            }
+        }
         if (this.hasSearchInputTarget && !hasCatalogSelection && (!event || this.isAddressField(event.target))) {
             this.searchInputTarget.value = this.manualAddressText();
         }
@@ -150,7 +180,7 @@ export default class extends Controller {
     setSeenAddress(location) {
         const seen = this.seenAddressInput();
         if (!seen) return;
-        seen.value = [location.country ?? '', location.city ?? '', location.cityType ?? '', location.street ?? '', location.house ?? '', location.enterprise ?? ''].join('|');
+        seen.value = [location.country ?? '', location.city ?? '', location.cityType ?? '', location.streetType ?? '', location.street ?? '', location.house ?? '', location.enterprise ?? ''].join('|');
     }
 
     seenAddressInput() {
@@ -203,6 +233,6 @@ export default class extends Controller {
     hasLocation() {
         if (this.hasLocationIdTarget && this.locationIdTarget.value) return true;
 
-        return addressFields.filter((field) => field !== 'cityType').some((field) => this[`${field}Target`].value.trim() !== '');
+        return addressFields.filter((field) => field !== 'cityType' && field !== 'streetType').some((field) => this.hasTarget(field) && this[`${field}Target`].value.trim() !== '');
     }
 }

@@ -1,16 +1,35 @@
 import { Controller } from '@hotwired/stimulus';
 
 export default class extends Controller {
-    static targets = ['country', 'city', 'cityType', 'street', 'house', 'enterprise', 'errorBox', 'title', 'searchPanel', 'formPanel', 'searchInput', 'createButton', 'backButton', 'submitButton'];
+    static targets = ['country', 'city', 'cityType', 'streetType', 'street', 'house', 'enterprise', 'latitude', 'longitude', 'addressFields', 'errorBox', 'title', 'searchPanel', 'formPanel', 'searchInput', 'createButton', 'backButton', 'submitButton'];
+
+    addressFields() {
+        return this.application.getControllerForElementAndIdentifier(this.addressFieldsTarget, 'location-fields');
+    }
 
     connect() {
         this._modalElement = this.element.querySelector('#locationCreateModal');
-        this._onHidden = () => { this._generation = (this._generation || 0) + 1; };
+        this._onShown = () => {
+            this._modalShown = true;
+            this._openPickerSearch();
+        };
+        this._onHide = () => {
+            this._pickerOpening = false;
+            this.application?.getControllerForElementAndIdentifier(this.searchInputTarget, 'typeahead')?.cancelSearch();
+        };
+        this._onHidden = () => {
+            this._modalShown = false;
+            this._generation = (this._generation || 0) + 1;
+        };
+        this._modalElement?.addEventListener('shown.bs.modal', this._onShown);
+        this._modalElement?.addEventListener('hide.bs.modal', this._onHide);
         this._modalElement?.addEventListener('hidden.bs.modal', this._onHidden);
     }
 
     disconnect() {
         this._generation = (this._generation || 0) + 1;
+        this._modalElement?.removeEventListener('shown.bs.modal', this._onShown);
+        this._modalElement?.removeEventListener('hide.bs.modal', this._onHide);
         this._modalElement?.removeEventListener('hidden.bs.modal', this._onHidden);
     }
 
@@ -27,11 +46,19 @@ export default class extends Controller {
         this._generation = (this._generation || 0) + 1;
         this._requester = requester;
         this._resetForm();
+        this.application?.getControllerForElementAndIdentifier(this.searchInputTarget, 'typeahead')?.cancelSearch();
         this.searchInputTarget.value = '';
-        this.searchInputTarget.dispatchEvent(new Event('input', { bubbles: true }));
         this._showSearchPanel();
-        this._modal().show();
-        setTimeout(() => this.searchInputTarget.focus(), 200);
+        this._pickerOpening = true;
+        if (this._modalShown) this._openPickerSearch();
+        else this._modal().show();
+    }
+
+    _openPickerSearch() {
+        if (!this._pickerOpening || this.searchPanelTarget.hidden) return;
+        this._pickerOpening = false;
+        this.searchInputTarget.dispatchEvent(new Event('input', { bubbles: true }));
+        this.searchInputTarget.focus();
     }
 
     showCreate(event) {
@@ -50,6 +77,14 @@ export default class extends Controller {
 
     selectLocation(event) {
         if (!this._requester || this.searchPanelTarget.hidden || event.target !== this.searchInputTarget) return;
+        if (event.detail?.source === 'dadata') {
+            this.addressFields().fill(event.detail, true);
+            this._showCreatePanel(true);
+            const firstMissing = ['country', 'cityType', 'city', 'street', 'house']
+                .find(field => !this[`${field}Target`].value.trim());
+            this[`${firstMissing ?? 'city'}Target`].focus();
+            return;
+        }
         this._requester.addCreated(event.detail);
         this._modal().hide();
     }
@@ -64,7 +99,7 @@ export default class extends Controller {
         const body = { _token: this.element?.dataset?.quickToken ?? '' };
         const requester = this._requester;
         const generation = this._generation;
-        for (const field of ['country', 'city', 'cityType', 'street', 'house', 'enterprise']) body[field] = this[`${field}Target`].value.trim();
+        for (const [field, value] of Object.entries(this.addressFields().read())) body[field] = value.trim();
 
         this._submitting = true;
         this.submitButtonTarget.disabled = true;
@@ -77,7 +112,7 @@ export default class extends Controller {
             const json = await response.json();
             if (generation !== this._generation || requester.element?.isConnected === false) return;
             if (response.status === 201) {
-                if (['country', 'city', 'cityType', 'street', 'house', 'enterprise'].some(field => this[`${field}Target`].value.trim() !== body[field])) {
+                if (Object.entries(this.addressFields().read()).some(([field, value]) => value.trim() !== body[field])) {
                     this._showError('Данные изменились во время сохранения. Найдите созданную точку или повторите ввод.');
                     return;
                 }
@@ -97,10 +132,7 @@ export default class extends Controller {
 
     _resetForm() {
         this._hideError();
-        this.countryTarget.value = 'Россия';
-        this.cityTarget.value = '';
-        this.cityTypeTarget.value = this.cityTypeTarget.dataset.defaultCityType;
-        for (const target of ['street', 'house', 'enterprise']) this[`${target}Target`].value = '';
+        this.addressFields().fill({ country: 'Россия', cityType: this.cityTypeTarget.dataset.defaultCityType });
     }
 
     _showSearchPanel() {
@@ -114,6 +146,7 @@ export default class extends Controller {
     }
 
     _showCreatePanel(withBack) {
+        this._pickerOpening = false;
         this.titleTarget.textContent = 'Новая точка маршрута';
         this.searchPanelTarget.hidden = true;
         this.formPanelTarget.hidden = false;

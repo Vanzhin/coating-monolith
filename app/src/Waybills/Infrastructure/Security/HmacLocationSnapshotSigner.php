@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Waybills\Infrastructure\Security;
 
+use App\Waybills\Application\Service\LocationSnapshotConflictException;
 use App\Waybills\Application\Service\LocationSnapshotSigner;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -22,19 +23,13 @@ final readonly class HmacLocationSnapshotSigner implements LocationSnapshotSigne
             if (null === $location->id) {
                 continue;
             }
-            $map[(string) $location->id] = $location->snapshotHash();
+            $id = (string) $location->id;
+            $hash = $location->snapshotHash();
+            if (isset($map[$id]) && $map[$id] !== $hash) {
+                throw new LocationSnapshotConflictException(message: 'Для одной точки указаны разные данные.');
+            }
+            $map[$id] = $hash;
         }
-
-        return $this->signMap($context, $map);
-    }
-
-    public function refresh(string $context, string $receipt, Location $location): ?string
-    {
-        $map = $this->verify($context, $receipt);
-        if (null === $map || null === $location->id) {
-            return null;
-        }
-        $map[(string) $location->id] = $location->snapshotHash();
 
         return $this->signMap($context, $map);
     }

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Waybills\Infrastructure\Security;
 
+use App\Waybills\Application\Service\LocationSnapshotConflictException;
+use App\Waybills\Application\Service\LocationSnapshotSigner;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Settlement;
 use App\Waybills\Domain\Aggregate\Route\SettlementType;
@@ -39,22 +41,36 @@ final class HmacLocationSnapshotSignerTest extends TestCase
         self::assertSame([(string) $location->id => $location->snapshotHash()], $signer->verify('context', $receipt));
     }
 
-    public function test_refresh_replaces_only_the_saved_location(): void
+    public function test_sign_accepts_identical_snapshots_of_the_same_location(): void
     {
         $signer = new HmacLocationSnapshotSigner('secret');
-        $edited = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Тверская', '1', null, null, null, Uuid::v7());
-        $other = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Тверская', '2', null, null, null, Uuid::v7());
-        $receipt = $signer->sign('context', $edited, $other);
+        $location = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Тверская', '1', null, null, null, Uuid::v7());
+        $copy = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Тверская', '1', null, null, null, $location->id);
 
-        $updated = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Новая', '9', null, null, null, $edited->id);
-        $refreshed = $signer->refresh('context', $receipt, $updated);
+        self::assertSame($signer->sign('context', $location), $signer->sign('context', $location, $copy));
+    }
 
-        self::assertNotNull($refreshed);
-        self::assertSame(
-            [(string) $edited->id => $updated->snapshotHash(), (string) $other->id => $other->snapshotHash()],
-            $signer->verify('context', $refreshed),
-        );
-        self::assertSame([(string) $edited->id => $edited->snapshotHash(), (string) $other->id => $other->snapshotHash()], $signer->verify('context', $receipt));
+    public function test_sign_rejects_different_snapshots_of_the_same_location(): void
+    {
+        $signer = new HmacLocationSnapshotSigner('secret');
+        $location = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Тверская', '1', null, null, null, Uuid::v7());
+        $different = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Новая', '1', null, null, null, $location->id);
+
+        $this->expectException(LocationSnapshotConflictException::class);
+        $signer->sign('context', $location, $different);
+    }
+
+    public function test_selection_proof_tracks_the_selected_snapshot(): void
+    {
+        $signer = new HmacLocationSnapshotSigner('secret');
+        $before = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Тверская', '1', null, null, null, Uuid::v7());
+        $after = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Новая', '1', null, null, null, $before->id);
+        $context = LocationSnapshotSigner::SELECTION_CONTEXT.'user';
+        $proof = $signer->sign($context, $after);
+
+        self::assertSame([(string) $after->id => $after->snapshotHash()], $signer->verify($context, $proof));
+        self::assertNotSame($signer->sign($context, $before), $proof);
+        self::assertNull($signer->verify(LocationSnapshotSigner::SELECTION_CONTEXT.'another-user', $proof));
     }
 
     public function test_verify_accepts_a_payload_whose_length_is_a_multiple_of_four(): void

@@ -1,17 +1,32 @@
 {% set values = values|default({}) %}
 {% set defaultCityType = constant('App\\Waybills\\Domain\\Aggregate\\Route\\SettlementType::City').value %}
-{% for field, label in {country: 'Страна', cityType: 'Тип населённого пункта', city: 'Населённый пункт', street: 'Улица', house: 'Дом', enterprise: 'Предприятие'} %}
+{% for field, label in {country: 'Страна', cityType: 'Тип населённого пункта', city: 'Населённый пункт', streetType: 'Тип улицы', street: 'Улица', house: 'Дом', enterprise: 'Предприятие'} %}
     {% set fieldId = idPrefix ~ '-' ~ (field == 'cityType' ? 'city-type' : field) ~ (idSuffix|default('')) %}
     {% set fieldName = namePrefix is defined ? (flatNames|default(false) ? namePrefix ~ (field|slice(0, 1)|upper) ~ (field|slice(1)) : namePrefix ~ '[' ~ field ~ ']') : field %}
     <div class="col-md-6">{% if styled %}<div class="wb-field"><div class="wb-field-body">{% endif %}
         <label class="{{ styled ? 'wb-field-label' : 'form-label' }}" for="{{ fieldId }}">{{ label }}</label>
         {% if field == 'cityType' %}
-            <select id="{{ fieldId }}" {% if includeNames|default(true) %}name="{{ fieldName }}"{% endif %} class="{{ styled ? 'wb-field-control' : 'form-select' }}" data-{{ targetController }}-target="{{ field }}" data-default-city-type="{{ defaultCityType }}" {% if inputAction|default('') %}data-action="{{ inputAction }}"{% endif %}>
+            <select id="{{ fieldId }}" {% if includeNames|default(true) %}name="{{ fieldName }}"{% endif %} class="{{ styled ? 'wb-field-control' : 'form-select' }}" data-{{ targetController }}-target="{{ field }}" {% if targetController != 'location-fields' %}data-location-fields-target="{{ field }}"{% endif %} data-default-city-type="{{ defaultCityType }}" {% if inputAction|default('') %}data-action="{{ inputAction }}"{% endif %}>
                 <option value="">Не указан</option>
                 {% for type in settlementTypes %}<option value="{{ type.value }}" {% if (newLocation|default(false) ? defaultCityType : values[field]|default('')) == type.value %}selected{% endif %}>{{ type.label() }}{% if abbreviations|default(true) %} ({{ type.abbreviation() }}){% endif %}</option>{% endfor %}
             </select>
+        {% elseif field == 'streetType' %}
+            <select id="{{ fieldId }}" {% if includeNames|default(true) %}name="{{ fieldName }}"{% endif %} class="{{ styled ? 'wb-field-control' : 'form-select' }}" data-{{ targetController }}-target="{{ field }}" {% if targetController != 'location-fields' %}data-location-fields-target="{{ field }}"{% endif %} {% if inputAction|default('') %}data-action="{{ inputAction }}"{% endif %}>
+                <option value="">Не указан</option>
+                {% for type in enum('App\\Waybills\\Domain\\Aggregate\\Route\\StreetType').cases() %}<option value="{{ type.value }}" {% if values[field]|default('') == type.value %}selected{% endif %}>{{ type.label() }} ({{ type.abbreviation() }})</option>{% endfor %}
+            </select>
         {% else %}
-            <input id="{{ fieldId }}" {% if includeNames|default(true) %}name="{{ fieldName }}"{% endif %} class="{{ styled ? 'wb-field-control' : 'form-control' }}" value="{{ values[field]|default('') }}" data-{{ targetController }}-target="{{ field }}" {% if inputAction|default('') %}data-action="{{ inputAction }}"{% endif %}>
+            <input id="{{ fieldId }}" {% if includeNames|default(true) %}name="{{ fieldName }}"{% endif %} class="{{ styled ? 'wb-field-control' : 'form-control' }}" value="{{ values[field]|default('') }}" data-{{ targetController }}-target="{{ field }}" {% if targetController != 'location-fields' %}data-location-fields-target="{{ field }}"{% endif %} {% if inputAction|default('') %}data-action="{{ inputAction }}"{% endif %}>
         {% endif %}
     {% if styled %}</div></div>{% endif %}</div>
 {% endfor %}
+{% if coordinates|default(false) %}
+    {% for field, label in {latitude: 'Широта', longitude: 'Долгота'} %}
+        {% set fieldName = namePrefix is defined ? (flatNames|default(false) ? namePrefix ~ (field|slice(0, 1)|upper) ~ (field|slice(1)) : namePrefix ~ '[' ~ field ~ ']') : field %}
+        {% set fieldId = idPrefix ~ '-' ~ field ~ (idSuffix|default('')) %}
+        <div class="col-md-6">{% if styled %}<div class="wb-field"><div class="wb-field-body">{% endif %}
+            <label class="{{ styled ? 'wb-field-label' : 'form-label' }}" for="{{ fieldId }}">{{ label }}</label>
+            <input id="{{ fieldId }}" type="text" inputmode="decimal" {% if includeNames|default(true) %}name="{{ fieldName }}"{% endif %} class="{{ styled ? 'wb-field-control' : 'form-control' }}" value="{{ values[field]|default('') }}" data-{{ targetController }}-target="{{ field }}" {% if targetController != 'location-fields' %}data-location-fields-target="{{ field }}"{% endif %}{% if coordinatesReadonly|default(false) %} readonly{% endif %}>
+        {% if styled %}</div></div>{% endif %}</div>
+    {% endfor %}
+{% endif %}

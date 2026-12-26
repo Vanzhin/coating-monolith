@@ -35,6 +35,9 @@ export default class extends Controller {
         existing: { type: Object, default: {} },
         pageSize: { type: Number, default: 10 },
         minLength: { type: Number, default: 3 },
+        secondaryEndpoint: { type: String, default: '' },
+        secondaryCsrf: { type: String, default: '' },
+        secondarySource: { type: String, default: '' },
         // Водопад: имя поля-родителя (напр. 'organizationId'), ключ параметра для поиска И создания
         // (напр. 'companyId'), плейсхолдер пока родитель не выбран. Пусто → обычный независимый typeahead.
         parentField: { type: String, default: '' },
@@ -92,6 +95,14 @@ export default class extends Controller {
         this._menu = document.createElement('div');
         this._menu.className = 'dropdown-menu typeahead-menu shadow';
         document.body.appendChild(this._menu);
+        if (this.secondaryEndpointValue) {
+            this._menu.id = `typeahead-menu-${Math.random().toString(36).slice(2)}`;
+            this.element.setAttribute('aria-controls', this._menu.id);
+            this.element.setAttribute('aria-expanded', 'false');
+            this.element.setAttribute('aria-autocomplete', 'list');
+            this._disabledObserver = new MutationObserver(() => { if (this.element.disabled) this._hide(); });
+            this._disabledObserver.observe(this.element, { attributes: true, attributeFilter: ['disabled'] });
+        }
 
         if (this.existingValue && this.existingValue.id) {
             this.element.value = this.existingValue.title || '';
@@ -131,6 +142,8 @@ export default class extends Controller {
     }
 
     disconnect() {
+        this._cancelGrouped();
+        this._disabledObserver?.disconnect();
         this._seq += 1;
         if (this._debounce) clearTimeout(this._debounce);
         document.removeEventListener('pointerdown', this._onDocPointer);
@@ -141,6 +154,7 @@ export default class extends Controller {
     }
 
     _onInput() {
+        this._cancelGrouped();
         this._seq += 1;
         if (this.requireSelectionValue) this._pendingSelection = true;
         if (this.element.dataset) delete this.element.dataset.manualAddress;
@@ -150,6 +164,10 @@ export default class extends Controller {
         this._emitChange(); // выбор сброшен — зависимые пикеры пересчитают доступность
 
         const q = this.element.value.trim();
+        if (this.secondaryEndpointValue) {
+            this._startGrouped(q);
+            return;
+        }
         if (this._debounce) clearTimeout(this._debounce);
         if (q.length < this.minLengthValue) {
             this._hide();
@@ -189,6 +207,195 @@ export default class extends Controller {
         this._hasMore = hasMore;
         this._loadingMore = false;
         this._render(items, q, append);
+    }
+
+    // Два независимых запроса: состояние и отмена принадлежат конкретному экземпляру виджета.
+    _cancelGrouped() {
+        this._groupGeneration = (this._groupGeneration || 0) + 1;
+        if (this._secondaryDebounce) clearTimeout(this._secondaryDebounce);
+        this._secondaryDebounce = null;
+        this._localAbort?.abort();
+        this._secondaryAbort?.abort();
+        this._localAbort = null;
+        this._secondaryAbort = null;
+        this._groupLoadingMore = false;
+    }
+
+    _startGrouped(q) {
+        if (this._debounce) clearTimeout(this._debounce);
+        this._debounce = null;
+        this._menu.replaceChildren();
+        this._menu.classList.add('typeahead-grouped');
+        this._activeIndex = -1;
+        this._groupQuery = q;
+        this._groupPage = 0;
+        this._groupHasMore = false;
+        this._localItems = [];
+        this._localGroup = this._makeGroup('Мои точки');
+        this._secondaryGroup = this._makeGroup('Адресные подсказки', false);
+        if (this.allowCreateValue && (this.createUrlValue || this.createModalValue || this.createEventValue)) {
+            const create = document.createElement('button');
+            create.type = 'button';
+            create.className = 'dropdown-item typeahead-item text-primary';
+            create.textContent = this.createLabelValue || `+ Создать «${q}»`;
+            create.addEventListener('mousedown', e => { e.preventDefault(); this._create(q); });
+            this._menu.appendChild(create);
+        }
+        if (q.length >= this.minLengthValue) {
+            this._groupMessage(this._localGroup, 'Ожидание поиска…');
+            this._debounce = setTimeout(() => this._fetchGroupedLocal(q, 1), 250);
+        } else {
+            this._groupMessage(this._localGroup, 'Ничего не найдено');
+        }
+        if (Array.from(q.replace(/\s/g, '')).length < 3) {
+            this._groupMessage(this._secondaryGroup, 'Введите не менее 3 символов');
+        } else {
+            this._groupMessage(this._secondaryGroup, 'Ожидание поиска…');
+            this._secondaryDebounce = setTimeout(() => this._fetchSecondary(q), 300);
+        }
+        this._show();
+    }
+
+    _makeGroup(title, showHeading = true) {
+        const block = document.createElement('div');
+        block.className = 'typeahead-group-block rounded p-1 mx-2 mb-2';
+        block.setAttribute('role', 'group');
+        block.setAttribute('aria-label', title);
+        if (showHeading) {
+            const heading = document.createElement('div');
+            heading.className = 'dropdown-header';
+            heading.textContent = title;
+            block.appendChild(heading);
+        }
+        const group = document.createElement('div');
+        group.className = 'typeahead-group';
+        group.addEventListener('scroll', () => {
+            if (group !== this._localGroup || !this._groupHasMore || this._groupLoadingMore) return;
+            if (group.scrollTop + group.clientHeight >= group.scrollHeight - 24) this._fetchGroupedLocal(this._groupQuery, this._groupPage + 1);
+        });
+        block.appendChild(group);
+        this._menu.appendChild(block);
+        return group;
+    }
+
+    _groupMessage(group, text, append = false) {
+        if (!append) group.replaceChildren();
+        const message = document.createElement('div');
+        message.className = 'dropdown-item-text text-body-secondary';
+        message.textContent = text;
+        group.appendChild(message);
+        return message;
+    }
+
+    _groupSpinner(group, append, label) {
+        if (!append) group.replaceChildren();
+        const container = document.createElement('div');
+        container.className = 'dropdown-item-text text-body-secondary';
+        const template = document.getElementById('typeahead-loading-template');
+        if (template) {
+            container.appendChild(template.content.cloneNode(true));
+            const accessible = container.querySelector('.visually-hidden');
+            if (accessible) accessible.textContent = label;
+        } else {
+            container.textContent = label;
+            container.setAttribute('role', 'status');
+        }
+        group.appendChild(container);
+        return container;
+    }
+
+    async _fetchGroupedLocal(q, page) {
+        const generation = this._groupGeneration;
+        const group = this._localGroup;
+        const controller = new AbortController();
+        this._localAbort = controller;
+        this._groupLoadingMore = true;
+        const spinner = this._groupSpinner(group, page > 1, 'Загрузка точек…');
+        this._reposition();
+        try {
+            const url = new URL(this.endpointValue, window.location.origin);
+            url.searchParams.set('q', q);
+            url.searchParams.set('page', String(page));
+            if (this.parentFieldValue) url.searchParams.set(this.parentParamValue || 'parentId', this._parentValue());
+            const response = await fetch(url, { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' }, signal: controller.signal });
+            if (!response.ok || response.redirected) throw new Error('Search unavailable');
+            const json = await response.json();
+            const data = json.data ?? json;
+            const items = Array.isArray(data) ? data : data.items;
+            if (!Array.isArray(items)) throw new Error('Invalid response');
+            if (generation !== this._groupGeneration) return;
+            spinner.remove();
+            this._groupPage = page;
+            this._groupHasMore = data.hasMore === true;
+            this._localItems.push(...items);
+            items.forEach(item => this._appendGroupedItem(group, item, false));
+            if (!this._localItems.length) this._groupMessage(group, 'Ничего не найдено');
+        } catch (error) {
+            if (generation !== this._groupGeneration) return;
+            spinner.remove();
+            this._groupHasMore = false;
+            this._groupMessage(group, 'Поиск временно недоступен', page > 1);
+        } finally {
+            if (generation === this._groupGeneration) {
+                this._groupLoadingMore = false;
+                this._localAbort = null;
+                this._reposition();
+            }
+        }
+    }
+
+    async _fetchSecondary(q) {
+        const generation = this._groupGeneration;
+        const group = this._secondaryGroup;
+        const controller = new AbortController();
+        this._secondaryAbort = controller;
+        const timeout = setTimeout(() => controller.abort(), 15000);
+        this._groupSpinner(group, false, 'Загрузка адресов DaData…');
+        this._reposition();
+        try {
+            const response = await fetch(this.secondaryEndpointValue, {
+                method: 'POST', credentials: 'same-origin', signal: controller.signal,
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-Token': this.secondaryCsrfValue },
+                body: JSON.stringify({ query: q }),
+            });
+            if (!response.ok || response.redirected || !response.headers.get('content-type')?.toLowerCase().includes('application/json')) throw new Error('Search unavailable');
+            const data = await response.json();
+            if (!Array.isArray(data.items) || data.items.some(item => !item || typeof item.label !== 'string' || (this.secondarySourceValue && item.source !== this.secondarySourceValue))) throw new Error('Invalid response');
+            if (generation !== this._groupGeneration) return;
+            group.replaceChildren();
+            data.items.slice(0, 10).forEach(item => this._appendGroupedItem(group, item, true));
+            if (!data.items.length) this._groupMessage(group, 'Ничего не найдено');
+        } catch (error) {
+            if (generation !== this._groupGeneration) return;
+            this._groupMessage(group, 'Подсказки временно недоступны');
+        } finally {
+            clearTimeout(timeout);
+            if (generation === this._groupGeneration) {
+                this._secondaryAbort = null;
+                this._reposition();
+            }
+        }
+    }
+
+    _appendGroupedItem(group, item, secondary) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'dropdown-item typeahead-item rounded mb-1';
+        if (!secondary && this.verticalResultsValue) button.className += ' flex-column align-items-start gap-0';
+        const main = document.createElement('span');
+        main.className = !secondary && this.verticalResultsValue ? 'ta-main text-break' : 'ta-main';
+        const display = !secondary && this.displayFieldValue && item[this.displayFieldValue];
+        main.textContent = secondary ? item.label : (display || item[this.mainFieldValue] || '');
+        button.appendChild(main);
+        if (!secondary) this.auxFieldsValue.forEach(a => {
+            if (!item[a.field] || (a.requiresDisplay && !display)) return;
+            const aux = document.createElement('span');
+            aux.className = this.verticalResultsValue ? 'ta-aux text-wrap text-break' : 'ta-aux';
+            aux.textContent = (a.label ? a.label + ' ' : '') + item[a.field];
+            button.appendChild(aux);
+        });
+        button.addEventListener('mousedown', e => { e.preventDefault(); this._choose(item); });
+        group.appendChild(button);
     }
 
     _render(items, q, append) {
@@ -258,9 +465,9 @@ export default class extends Controller {
     _choose(item) {
         if (!item) return;
         this._pendingSelection = false;
-        this.element.value = item[this.mainFieldValue] ?? '';
-        this._hidden.value = item.id;
-        this._hiddenTitle.value = item[this.mainFieldValue] ?? '';
+        this.element.value = item[this.mainFieldValue] ?? item.label ?? '';
+        this._hidden.value = item.id ?? '';
+        this._hiddenTitle.value = item[this.mainFieldValue] ?? item.label ?? '';
         this.element.dispatchEvent(new CustomEvent('typeahead:selected', { detail: item, bubbles: true }));
         this._clearHint();
         this._hide();
@@ -391,17 +598,19 @@ export default class extends Controller {
 
     _onKeydown(e) {
         if (!this._menu.classList.contains('show')) return;
-        const btns = Array.from(this._menu.querySelectorAll('.dropdown-item'));
+        const btns = Array.from(this._menu.querySelectorAll('button.dropdown-item'));
         if ('ArrowDown' === e.key) { e.preventDefault(); this._move(1, btns); }
         else if ('ArrowUp' === e.key) { e.preventDefault(); this._move(-1, btns); }
         else if ('Enter' === e.key) {
-            if (this._activeIndex >= 0 && btns[this._activeIndex]) { e.preventDefault(); btns[this._activeIndex].dispatchEvent(new MouseEvent('mousedown')); }
+            const active = btns.find(button => button.classList.contains('active'));
+            if (active) { e.preventDefault(); active.dispatchEvent(new MouseEvent('mousedown')); }
         } else if ('Escape' === e.key) { this._hide(); }
     }
 
     _move(dir, btns) {
         if (0 === btns.length) return;
-        this._activeIndex = (this._activeIndex + dir + btns.length) % btns.length;
+        const current = btns.findIndex(button => button.classList.contains('active'));
+        this._activeIndex = (current + dir + btns.length) % btns.length;
         btns.forEach((b, i) => b.classList.toggle('active', i === this._activeIndex));
         btns[this._activeIndex].scrollIntoView({ block: 'nearest' });
     }
@@ -423,31 +632,62 @@ export default class extends Controller {
         this._show();
     }
 
-    _reposition() {
+    _reposition(event) {
+        if (event?.target?.nodeType && this._menu.contains(event.target)) return;
         const r = this.element.getBoundingClientRect();
         this._menu.style.position = 'fixed';
-        this._menu.style.top = `${Math.round(r.bottom + 4)}px`;
         this._menu.style.left = `${Math.round(r.left)}px`;
         this._menu.style.width = `${Math.round(r.width)}px`;
+        if (!this.secondaryEndpointValue || !this._menu.classList.contains('show')) {
+            this._menu.style.top = `${Math.round(r.bottom + 4)}px`;
+            return;
+        }
+
+        const viewport = window.visualViewport;
+        const left = viewport?.offsetLeft ?? 0;
+        const width = Math.min(r.width, viewport?.width ?? window.innerWidth);
+        const right = left + (viewport?.width ?? window.innerWidth);
+        this._menu.style.left = `${Math.round(Math.max(left, Math.min(r.left, right - width)))}px`;
+        this._menu.style.width = `${Math.round(width)}px`;
+        const top = viewport?.offsetTop ?? 0;
+        const bottom = top + (viewport?.height ?? window.innerHeight);
+        const above = Math.max(0, r.top - top - 4);
+        const below = Math.max(0, bottom - r.bottom - 4);
+        this._menu.style.maxHeight = '';
+        const height = this._menu.getBoundingClientRect().height;
+        const openAbove = height > below && above > below;
+        const available = openAbove ? above : below;
+        this._menu.style.maxHeight = `${Math.floor(available)}px`;
+        this._menu.style.top = `${Math.round(openAbove ? r.top - 4 - Math.min(height, available) : r.bottom + 4)}px`;
     }
 
     _attachReposition() {
         window.addEventListener('scroll', this._reposition, true);
         window.addEventListener('resize', this._reposition);
+        if (this.secondaryEndpointValue) {
+            window.visualViewport?.addEventListener('scroll', this._reposition);
+            window.visualViewport?.addEventListener('resize', this._reposition);
+        }
     }
 
     _detachReposition() {
         window.removeEventListener('scroll', this._reposition, true);
         window.removeEventListener('resize', this._reposition);
+        if (this.secondaryEndpointValue) {
+            window.visualViewport?.removeEventListener('scroll', this._reposition);
+            window.visualViewport?.removeEventListener('resize', this._reposition);
+        }
     }
 
     _show() {
-        this._reposition();
         this._menu.classList.add('show');
+        this._reposition();
+        if (this.secondaryEndpointValue) this.element.setAttribute('aria-expanded', 'true');
         this._attachReposition();
     }
 
     _hide() {
+        this._cancelGrouped();
         this._seq += 1;
         this._loadingMore = false;
         if (this._debounce) {
@@ -455,6 +695,9 @@ export default class extends Controller {
             this._debounce = null;
         }
         this._menu.classList.remove('show');
+        if (this.secondaryEndpointValue) this.element.setAttribute('aria-expanded', 'false');
+        this._menu.classList.remove('typeahead-grouped');
+        if (this.secondaryEndpointValue) this._menu.replaceChildren();
         this._activeIndex = -1;
         this._detachReposition();
     }

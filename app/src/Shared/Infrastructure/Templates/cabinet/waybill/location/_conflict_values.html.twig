@@ -1,0 +1,3 @@
+{% for key, label in {country: 'Страна', cityType: 'Тип населённого пункта', city: 'Населённый пункт', streetType: 'Тип улицы', street: 'Улица', house: 'Дом', enterprise: 'Предприятие', latitude: 'Широта', longitude: 'Долгота'} %}
+    <div>{{ label }}: {% if values[key] is defined and values[key] is not null and values[key] is not same as('') %}{{ values[key] }}{% else %}не указано{% endif %}</div>
+{% endfor %}

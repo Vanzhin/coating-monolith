@@ -19,7 +19,7 @@ function card() {
 
 test('switching a card replaces every URL, id and address, then clearing hides actions', () => {
     const element = card();
-    const screen = { dataset: { routeLocationIds: 'old,new', destinationCurrentSignature: 'fresh', locationPermissions: '{"old":true,"new":true}' } };
+    const screen = { dataset: { routeLocationIds: 'old,new', locationPermissions: '{"old":true,"new":true}' } };
     update(element, { id: 'old', city: 'Старая' }, screen);
     update(element, { id: 'new', city: 'Новая', latitude: 55, longitude: 65 }, screen);
     assert.equal(element.dataset.locationCardId, 'new');
@@ -29,7 +29,6 @@ test('switching a card replaces every URL, id and address, then clearing hides a
     assert.equal(element.add.dataset.routeLatitude, 55);
     assert.equal(element.remove.dataset.bsUrl, '/routes/new');
     assert.equal(element.remove.dataset.bsLocationId, 'new');
-    assert.equal(element.remove.dataset.bsSnapshot, 'fresh');
     assert.equal(element.add.hidden, true);
     assert.equal(element.remove.hidden, false);
     update(element, {}, screen);
@@ -87,11 +86,14 @@ test('edit modal uses the POST endpoint', () => {
     const controllerSource = fs.readFileSync(path.join(assets, 'controllers/location_edit_controller.js'), 'utf8')
         .replace("import { Controller } from '@hotwired/stimulus';", 'class Controller {}')
         .replace("import { showToast } from '../flash_toast.js';", 'function showToast() {}')
+        .replace("import { conflictValues } from '../location_conflict.js';", fs.readFileSync(path.join(assets, 'location_conflict.js'), 'utf8').replaceAll('export ', ''))
+        .replace("import { clearCoordinatesOnAddressChange } from '../location_address.js';", 'function clearCoordinatesOnAddressChange() {}')
         .replace('export default class extends Controller', 'class LocationEdit extends Controller');
     const Controller = vm.runInNewContext(`${controllerSource}\nLocationEdit;`, { window: {}, document: { querySelector: () => null } });
     const controller = new Controller();
     controller.formTarget = {};
+    controller.application = { getControllerForElementAndIdentifier: () => ({ fill() {}, read() { return {}; } }) };
     controller.element = { querySelector: () => null };
-    controller.open({ preventDefault() {}, currentTarget: { dataset: { locationId: 'new', updateUrl: '/locations/new' } } });
+    controller.openLocation({ locationId: 'new', updateUrl: '/locations/new' });
     assert.equal(controller.formTarget.action, '/locations/new');
 });

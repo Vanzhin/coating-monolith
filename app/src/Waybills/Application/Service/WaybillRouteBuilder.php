@@ -205,6 +205,8 @@ final class WaybillRouteBuilder
             return $left->distance === $right->distance && $left->enterprise === $right->enterprise;
         }
 
-        return $left == $right;
+        return $left->distance === $right->distance
+            && $left->enterprise === $right->enterprise
+            && $left->location->hasSameSnapshot($right->location);
     }
 }

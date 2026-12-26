@@ -101,6 +101,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
         foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000003::class, Version20261121000004::class, Version20261121000005::class, Version20261121000006::class, Version20261121000007::class, Version20261121000008::class, Version20261121000009::class, Version20261122000000::class, Version20261122000001::class, Version20261130000000::class, Version20261208000000::class, Version20261210000000::class, Version20261212000000::class] as $migrationClass) {
             $this->applyTemporaryMigration($migrationClass);
         }
+        $this->applyTemporaryMigration(\App\Shared\Infrastructure\Database\Migrations\Version20261224000000::class);
     }
 
     protected function tearDown(): void
@@ -659,13 +660,10 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $this->em->clear();
         $draftForApproval = $repository->findOneById($id);
         self::assertInstanceOf(Waybill::class, $draftForApproval);
-        $signer = new HmacLocationSnapshotSigner('test');
-        $points = [$draftForApproval->trips()[0]->departure(), ...array_map(static fn (RouteLog $trip): Location => $trip->destination->location, $draftForApproval->trips())];
-        $receipt = $signer->sign('waybill-approve-v1|owner|'.$id, ...$points);
         $saver = new WaybillDraftSaver($repository, $vehicles, $access, new WaybillRouteBuilder($repository), new RefuelingOperationBuilder(), $locations);
-        $approve = new ApproveWaybillCommandHandler($repository, $vehicles, $access, $saver, new LocationRepository($registry), $signer);
+        $approve = new ApproveWaybillCommandHandler($repository, $vehicles, $access, $saver);
         try {
-            $this->connection->transactional(fn () => $approve(new ApproveWaybillCommand($id, locationsReceipt: $receipt)));
+            $this->connection->transactional(fn () => $approve(new ApproveWaybillCommand($id)));
             self::fail('Нельзя утвердить лист без данных о топливе.');
         } catch (AppException $exception) {
             self::assertStringContainsString('Заполните данные о топливе', $exception->getMessage());
@@ -967,6 +965,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
         try {
             foreach ($migration->getSql() as $query) {
                 $sql = str_replace('CREATE TABLE IF NOT EXISTS', 'CREATE TEMPORARY TABLE IF NOT EXISTS', $query->getStatement());
+                $sql = str_replace('waybills_location_address_hash', 'pg_temp.waybills_location_address_hash', $sql);
                 $this->connection->executeStatement($sql, $query->getParameters(), $query->getTypes());
             }
             $this->connection->commit();

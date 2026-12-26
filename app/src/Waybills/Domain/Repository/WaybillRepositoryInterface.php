@@ -23,6 +23,9 @@ interface WaybillRepositoryInterface
 
     public function add(Waybill $waybill): void;
 
+    /** Блокирует строку счётчика до блокировки точек внутри транзакции листа. */
+    public function lockNumberCounter(string $driverOwnerId): void;
+
     /** Выделяет номер внутри транзакции создания листа. */
     public function nextNumber(string $driverOwnerId): int;
 

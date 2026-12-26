@@ -10,8 +10,8 @@
                         <div class="form-text">Выберите существующую точку или создайте новую.</div>
                     </div>
                     <div data-location-create-modal-target="formPanel">
-                        <div class="row g-3">
-                            {% include 'cabinet/waybill/location/_address_fields.html.twig' with {idPrefix: 'location-create', targetController: 'location-create-modal', styled: false, includeNames: false, newLocation: true, settlementTypes: settlementTypes} only %}
+                        <div class="row g-3" data-controller="location-fields" data-location-create-modal-target="addressFields" data-action="input->location-fields#manualInput change->location-fields#manualInput">
+                            {% include 'cabinet/waybill/location/_address_fields.html.twig' with {idPrefix: 'location-create', targetController: 'location-create-modal', styled: false, includeNames: false, newLocation: true, settlementTypes: settlementTypes, coordinates: true} only %}
                         </div>
                     </div>
                 </div>

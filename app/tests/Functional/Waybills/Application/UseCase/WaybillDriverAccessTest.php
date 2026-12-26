@@ -7,11 +7,13 @@ namespace App\Tests\Functional\Waybills\Application\UseCase;
 use App\Shared\Application\Command\CommandBusInterface;
 use App\Shared\Application\Query\QueryBusInterface;
 use App\Shared\Domain\Aggregate\ValueObject\Email;
+use App\Shared\Domain\Audit\TrackedClassRepositoryInterface;
 use App\Shared\Domain\Repository\Pager;
 use App\Shared\Domain\Repository\PaginationResult;
 use App\Shared\Domain\Security\AuthUserInterface;
 use App\Shared\Domain\ValueObject\DateTimeInterval;
 use App\Shared\Domain\ValueObject\FullName;
+use App\Shared\Infrastructure\Audit\CachedAuditPolicy;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000001;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000002;
@@ -22,16 +24,16 @@ use App\Shared\Infrastructure\Database\Migrations\Version20261121000006;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000007;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000008;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000009;
+use App\Shared\Infrastructure\Database\Migrations\Version20261122000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261130000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261208000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261210000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261212000000;
+use App\Shared\Infrastructure\Database\Migrations\Version20261224000000;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Shared\Infrastructure\Exception\ForbiddenException;
 use App\Waybills\Application\Service\AccessControl\WaybillAccessControl;
-use App\Waybills\Application\Service\LocationCatalog;
 use App\Waybills\Application\Service\LocationSnapshotSigner;
-use App\Waybills\Application\Service\RouteSnapshotSigner;
 use App\Waybills\Application\UseCase\Command\AddDriverDestination\AddDriverDestinationCommand;
 use App\Waybills\Application\UseCase\Command\DeleteDriverDestination\DeleteDriverDestinationCommand;
 use App\Waybills\Application\UseCase\Command\EnterVehicle\EnterVehicleCommand;
@@ -62,6 +64,7 @@ use Doctrine\DBAL\Schema\Schema;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Security\Core\Authentication\Token\PreAuthenticatedToken;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 use Symfony\Component\Uid\Uuid;
@@ -71,31 +74,31 @@ final class WaybillDriverAccessTest extends KernelTestCase
     private EntityManagerInterface $em;
     private CommandBusInterface $commands;
     private QueryBusInterface $queries;
-    private RouteSnapshotSigner $routeSigner;
     private LocationSnapshotSigner $locationSigner;
-    private LocationCatalog $locations;
     private string $vehicleId;
     private string $actor = 'first';
 
     protected function setUp(): void
     {
         self::bootKernel();
+        $container = static::getContainer();
+        $container->set(CachedAuditPolicy::class, new CachedAuditPolicy($container->get(TrackedClassRepositoryInterface::class), new ArrayAdapter()));
         $this->em = static::getContainer()->get(EntityManagerInterface::class);
         $this->commands = static::getContainer()->get(CommandBusInterface::class);
         $this->queries = static::getContainer()->get(QueryBusInterface::class);
-        $this->routeSigner = static::getContainer()->get(RouteSnapshotSigner::class);
         $this->locationSigner = static::getContainer()->get(LocationSnapshotSigner::class);
-        $this->locations = static::getContainer()->get(LocationCatalog::class);
         $connection = $this->em->getConnection();
         self::assertSame('test_db', $connection->getParams()['host'] ?? null);
         self::assertSame('app_test', $connection->getParams()['dbname'] ?? null);
+        $connection->executeStatement('CREATE TEMPORARY TABLE audit_tracked_class (id UUID PRIMARY KEY, entity_class TEXT NOT NULL, fields JSON NOT NULL)');
 
-        foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000003::class, Version20261121000004::class, Version20261121000005::class, Version20261121000006::class, Version20261121000007::class, Version20261121000008::class, Version20261121000009::class, Version20261130000000::class, Version20261208000000::class, Version20261210000000::class, Version20261212000000::class] as $migrationClass) {
+        foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000003::class, Version20261121000004::class, Version20261121000005::class, Version20261121000006::class, Version20261121000007::class, Version20261121000008::class, Version20261121000009::class, Version20261122000000::class, Version20261130000000::class, Version20261208000000::class, Version20261210000000::class, Version20261212000000::class, Version20261224000000::class] as $migrationClass) {
             $migration = new $migrationClass($connection, new NullLogger());
             $migration->up(new Schema());
             $connection->transactional(function () use ($migration, $connection): void {
                 foreach ($migration->getSql() as $query) {
                     $sql = str_replace('CREATE TABLE IF NOT EXISTS', 'CREATE TEMPORARY TABLE IF NOT EXISTS', $query->getStatement());
+                    $sql = str_replace('waybills_location_address_hash', 'pg_temp.waybills_location_address_hash', $sql);
                     $connection->executeStatement($sql, $query->getParameters(), $query->getTypes());
                 }
             });
@@ -221,7 +224,7 @@ final class WaybillDriverAccessTest extends KernelTestCase
         $this->authenticateAs('first');
 
         try {
-            $this->commands->execute(new AddDriverDestinationCommand(new Destination($foreign->snapshot(), 10), $this->routeSignature()));
+            $this->commands->execute(new AddDriverDestinationCommand(new Destination($foreign->snapshot(), 10)));
             self::fail('Чужую точку нельзя добавить по идентификатору и совпадающему адресу.');
         } catch (ForbiddenException) {
             $this->em->clear();
@@ -243,7 +246,7 @@ final class WaybillDriverAccessTest extends KernelTestCase
         $this->em->clear();
         $this->authenticateAs('first');
 
-        $this->commands->execute(new AddDriverDestinationCommand(new Destination(self::address('Новая точка'), 20), $this->routeSignature()));
+        $this->commands->execute(new AddDriverDestinationCommand(new Destination(self::address('Новая точка'), 20)));
 
         $this->em->clear();
         $profile = $this->em->getRepository(DriverProfile::class)->findOneBy(['ownerId' => 'first']);
@@ -255,16 +258,18 @@ final class WaybillDriverAccessTest extends KernelTestCase
     public function test_driver_cannot_replace_a_route_with_an_unrelated_foreign_location(): void
     {
         $foreign = new CatalogLocation(Uuid::v7(), 'second', self::address('Чужая точка'), new \DateTimeImmutable());
+        $own = new CatalogLocation(Uuid::v7(), 'first', self::address('Своя точка'), new \DateTimeImmutable());
         $profile = $this->em->getRepository(DriverProfile::class)->findOneBy(['ownerId' => 'first']);
         self::assertInstanceOf(DriverProfile::class, $profile);
-        $profile->replaceDestinations(new Destination(self::address('Своя точка'), 10));
+        $profile->replaceDestinations(new Destination($own->snapshot(), 10));
         $this->em->persist($foreign);
+        $this->em->persist($own);
         $this->em->flush();
         $this->em->clear();
         $this->authenticateAs('first');
 
         try {
-            $this->commands->execute(new UpdateDriverDestinationCommand(0, new Destination($foreign->snapshot(), 10), $this->routeSignature()));
+            $this->commands->execute(new UpdateDriverDestinationCommand(0, new Destination($foreign->snapshot(), 10), originalLocationId: Uuid::fromString($own->getId())));
             self::fail('Чужую точку нельзя подставить вместо сохранённого направления.');
         } catch (ForbiddenException) {
             $this->em->clear();
@@ -274,18 +279,40 @@ final class WaybillDriverAccessTest extends KernelTestCase
         }
     }
 
-    public function test_driver_can_keep_a_previously_linked_foreign_location_when_removing_another_route(): void
+    public function test_stale_destination_index_does_not_delete_another_point(): void
     {
-        $foreign = new CatalogLocation(Uuid::v7(), 'second', self::address('Прежняя точка'), new \DateTimeImmutable());
+        $first = new CatalogLocation(Uuid::v7(), 'first', self::address('Первая'), new \DateTimeImmutable());
+        $second = new CatalogLocation(Uuid::v7(), 'first', self::address('Вторая'), new \DateTimeImmutable());
         $profile = $this->em->getRepository(DriverProfile::class)->findOneBy(['ownerId' => 'first']);
         self::assertInstanceOf(DriverProfile::class, $profile);
-        $profile->replaceDestinations(new Destination($foreign->snapshot(), 10), new Destination(self::address('Другая точка'), 20));
-        $this->em->persist($foreign);
+        $profile->replaceDestinations(new Destination($first->snapshot(), 10), new Destination($second->snapshot(), 20));
+        $this->em->persist($first);
+        $this->em->persist($second);
         $this->em->flush();
         $this->em->clear();
         $this->authenticateAs('first');
 
-        $this->commands->execute(new DeleteDriverDestinationCommand(1, $this->routeSignature()));
+        $this->commands->execute(new DeleteDriverDestinationCommand(0, locationId: Uuid::fromString($second->getId())));
+        $this->em->clear();
+        $reloaded = $this->em->getRepository(DriverProfile::class)->findOneBy(['ownerId' => 'first']);
+        self::assertCount(1, $reloaded->getDestinations());
+        self::assertSame($first->getId(), (string) $reloaded->getDestinations()[0]->location->id);
+    }
+
+    public function test_driver_can_keep_a_previously_linked_foreign_location_when_removing_another_route(): void
+    {
+        $foreign = new CatalogLocation(Uuid::v7(), 'second', self::address('Прежняя точка'), new \DateTimeImmutable());
+        $own = new CatalogLocation(Uuid::v7(), 'first', self::address('Другая точка'), new \DateTimeImmutable());
+        $profile = $this->em->getRepository(DriverProfile::class)->findOneBy(['ownerId' => 'first']);
+        self::assertInstanceOf(DriverProfile::class, $profile);
+        $profile->replaceDestinations(new Destination($foreign->snapshot(), 10), new Destination($own->snapshot(), 20));
+        $this->em->persist($foreign);
+        $this->em->persist($own);
+        $this->em->flush();
+        $this->em->clear();
+        $this->authenticateAs('first');
+
+        $this->commands->execute(new DeleteDriverDestinationCommand(1, locationId: Uuid::fromString($own->getId())));
 
         $this->em->clear();
         $profile = $this->em->getRepository(DriverProfile::class)->findOneBy(['ownerId' => 'first']);
@@ -302,7 +329,8 @@ final class WaybillDriverAccessTest extends KernelTestCase
         $this->em->flush();
         $this->authenticateAs('first');
 
-        $this->commands->execute(new UpdateLocationCommand($id, self::address('Москва', 'Улица', '1', 'Новое название'), $this->locationProof($id)));
+        $updatedAddress = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Улица', '1', 'Новое название');
+        $this->commands->execute(new UpdateLocationCommand($id, $updatedAddress, $this->locationProof($id)));
 
         $this->em->clear();
         $updated = $this->em->find(CatalogLocation::class, $id);
@@ -312,7 +340,7 @@ final class WaybillDriverAccessTest extends KernelTestCase
         self::assertSame(37.61, $updated->snapshot()->longitude);
     }
 
-    public function test_updating_the_address_without_coordinates_does_not_keep_old_coordinates(): void
+    public function test_explicitly_clearing_coordinates_when_updating_address(): void
     {
         $id = Uuid::v7();
         $location = new CatalogLocation($id, 'first', self::address('Москва', 'Старая улица', '1', null, 55.75, 37.61), new \DateTimeImmutable());
@@ -329,6 +357,25 @@ final class WaybillDriverAccessTest extends KernelTestCase
         self::assertNull($updated->snapshot()->longitude);
     }
 
+    public function test_updating_the_address_with_omitted_coordinates_keeps_old_coordinates(): void
+    {
+        $id = Uuid::v7();
+        $location = new CatalogLocation($id, 'first', self::address('Москва', 'Старая улица', '1', null, 55.75, 37.61), new \DateTimeImmutable());
+        $this->em->persist($location);
+        $this->em->flush();
+        $this->authenticateAs('first');
+
+        $updatedAddress = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Новая улица', '1');
+        $this->commands->execute(new UpdateLocationCommand($id, $updatedAddress, $this->locationProof($id)));
+
+        $this->em->clear();
+        $updated = $this->em->find(CatalogLocation::class, $id);
+        self::assertInstanceOf(CatalogLocation::class, $updated);
+        self::assertSame('Новая улица', $updated->snapshot()->street);
+        self::assertSame(55.75, $updated->snapshot()->latitude);
+        self::assertSame(37.61, $updated->snapshot()->longitude);
+    }
+
     private function countVisibleWaybills(?string $driverOwnerId = null): int
     {
         $result = $this->queries->execute(new GetPagedWaybillsQuery(new WaybillFilter($driverOwnerId, $this->vehicleId, Pager::fromPage(1, 10))));
@@ -340,14 +387,6 @@ final class WaybillDriverAccessTest extends KernelTestCase
     private function access(): WaybillAccessControl
     {
         return static::getContainer()->get(WaybillAccessControl::class);
-    }
-
-    private function routeSignature(): string
-    {
-        $profile = $this->em->getRepository(DriverProfile::class)->findOneBy(['ownerId' => $this->actor]);
-        self::assertInstanceOf(DriverProfile::class, $profile);
-
-        return $this->routeSigner->sign($profile->getId(), $this->locations->actualizeSettings($profile->getRouteSettings()));
     }
 
     private function locationProof(Uuid|string $id): string

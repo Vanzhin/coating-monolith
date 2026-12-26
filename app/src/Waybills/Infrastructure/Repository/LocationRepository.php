@@ -7,6 +7,7 @@ namespace App\Waybills\Infrastructure\Repository;
 use App\Shared\Domain\Repository\PaginationResult;
 use App\Waybills\Domain\Aggregate\Location\Location;
 use App\Waybills\Domain\Aggregate\Route\SettlementType;
+use App\Waybills\Domain\Aggregate\Route\StreetType;
 use App\Waybills\Domain\Repository\LocationFilter;
 use App\Waybills\Domain\Repository\LocationRepositoryInterface;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
@@ -24,6 +25,11 @@ final class LocationRepository extends ServiceEntityRepository implements Locati
     public function __construct(ManagerRegistry $registry)
     {
         parent::__construct($registry, Location::class);
+    }
+
+    public function transactional(callable $operation): mixed
+    {
+        return $this->getEntityManager()->getConnection()->transactional(static fn () => $operation());
     }
 
     public function findOneById(string $id, bool $forUpdate = false): ?Location
@@ -61,18 +67,24 @@ final class LocationRepository extends ServiceEntityRepository implements Locati
             }
             $urbanLabel = preg_quote(SettlementType::UrbanSettlement->label(), '/');
             $search = preg_replace('/'.$urbanLabel.'/iu', SettlementType::UrbanSettlement->abbreviation(), $search) ?? $search;
+            $search = preg_replace_callback('/(?<![\p{L}\p{N}])(?:б-р|пр-кт|пр-т|пр-д)(?![\p{L}\p{N}])/iu',
+                static fn (array $match): string => StreetType::fromLabel($match[0])->label(), $search) ?? $search;
             preg_match_all('/(?<![\p{L}\p{N}])[\p{L}]\.(?![0-9])|(?<![\p{L}\p{N}])-\d+(?:\.\d+)?|[\p{L}\p{N}%_\\\\]+(?:\.\d+)?/u', $search, $matches);
             $tokens = $matches[0];
             if ([] === $tokens || count($tokens) > self::MAX_SEARCH_TOKENS) {
                 return new PaginationResult([], 0);
             }
 
-            $text = "concat_ws(' ', country, city, city_type, street, house, enterprise, latitude::text, longitude::text)";
+            $text = "concat_ws(' ', country, city, city_type, street_type, street, house, enterprise, latitude::text, longitude::text)";
             $fuzzyText = "concat_ws(' ', country, city, street, enterprise)";
             $scores = [];
+            $hasStreetType = false;
             foreach ($tokens as $index => $token) {
                 if (mb_strlen($token) > self::MAX_TOKEN_LENGTH) {
                     return new PaginationResult([], 0);
+                }
+                if ($hasStreetType && 'д.' === mb_strtolower($token) && isset($tokens[$index + 1]) && 1 === preg_match('/^\d/u', $tokens[$index + 1])) {
+                    continue;
                 }
                 $type = null;
                 foreach (SettlementType::cases() as $settlementType) {
@@ -85,6 +97,14 @@ final class LocationRepository extends ServiceEntityRepository implements Locati
                     $builder->andWhere("(city_type = :matchedType$index OR $text ILIKE :typeToken$index)")
                         ->setParameter("matchedType$index", $type->value)
                         ->setParameter("typeToken$index", '%'.$token.'%');
+                    continue;
+                }
+                $type = StreetType::fromLabel($token);
+                if ($type instanceof StreetType) {
+                    $hasStreetType = true;
+                    $builder->andWhere("(street_type = :matchedStreetType$index OR $text ILIKE :streetTypeToken$index)")
+                        ->setParameter("matchedStreetType$index", $type->value)
+                        ->setParameter("streetTypeToken$index", '%'.$token.'%');
                     continue;
                 }
                 if (1 === preg_match('/^-?[0-9]+(?:\.[0-9]+)?$/D', $token)) {

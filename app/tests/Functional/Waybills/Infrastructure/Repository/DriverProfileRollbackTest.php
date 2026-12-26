@@ -39,6 +39,7 @@ final class DriverProfileRollbackTest extends KernelTestCase
             $sql = $migration->getSql()[0];
             $connection->executeStatement(str_replace('CREATE TABLE IF NOT EXISTS', 'CREATE TEMPORARY TABLE', $sql->getStatement()));
         }
+        $connection->executeStatement('ALTER TABLE pg_temp.waybills_location ADD COLUMN street_type TEXT');
 
         $repository = static::getContainer()->get(DriverProfileRepositoryInterface::class);
         $id = Uuid::v7();

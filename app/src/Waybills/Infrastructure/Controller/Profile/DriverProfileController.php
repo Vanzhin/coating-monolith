@@ -12,7 +12,6 @@ use App\Waybills\Application\Service\AccessControl\LocationAccessControl;
 use App\Waybills\Application\Service\LocationCatalog;
 use App\Waybills\Application\Service\LocationSnapshotConflictException;
 use App\Waybills\Application\Service\LocationSnapshotSigner;
-use App\Waybills\Application\Service\RouteSnapshotSigner;
 use App\Waybills\Application\UseCase\Command\AddDriverDestination\AddDriverDestinationCommand;
 use App\Waybills\Application\UseCase\Command\CreateDriverProfile\CreateDriverProfileCommand;
 use App\Waybills\Application\UseCase\Command\DeleteDriverDestination\DeleteDriverDestinationCommand;
@@ -23,7 +22,6 @@ use App\Waybills\Application\UseCase\Query\GetOwnDriverProfile\GetOwnDriverProfi
 use App\Waybills\Application\UseCase\Query\GetPagedVehicles\GetPagedVehiclesQuery;
 use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
-use App\Waybills\Domain\Aggregate\Route\RouteSettings;
 use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Domain\Repository\VehicleFilter;
 use App\Waybills\Infrastructure\Mapper\DriverProfileFormMapper;
@@ -41,7 +39,6 @@ final class DriverProfileController extends AbstractController
         private readonly CommandBusInterface $commands,
         private readonly DriverProfileFormMapper $mapper,
         private readonly LocationFormMapper $locationMapper,
-        private readonly RouteSnapshotSigner $signer,
         private readonly LocationSnapshotSigner $locationSigner,
         private readonly LocationAccessControl $locationAccess,
         private readonly LocationCatalog $locations,
@@ -77,76 +74,122 @@ final class DriverProfileController extends AbstractController
     {
         $profile = $this->queries->execute(new GetOwnDriverProfileQuery());
         $data = $this->withLocationProofs($this->mapper->fromProfile($profile), $profile);
-        $snapshotSignature = null === $profile->id || null === $profile->routeSettings ? '' : $this->signer->sign($profile->id, $profile->routeSettings);
         $error = null;
         $status = Response::HTTP_OK;
-        $canReviewConflict = false;
-        $review = null;
         if ($request->isMethod('POST')) {
             if (!$this->isCsrfTokenValid('waybills_driver_profile', $request->request->getString('_token'))) {
                 throw $this->createAccessDeniedException('Недействительный CSRF-токен.');
             }
             $data = $request->request->all();
-            $snapshotSignature = $request->request->getString('snapshotSignature');
             $data['destinations'] ??= [];
             $action = $request->request->getString('action', 'save');
             if ('add' === $action) {
                 $data['destinations'][] = ['location' => ['country' => Location::DEFAULT_COUNTRY], 'distance' => '', 'enterprise' => ''];
             } elseif (str_starts_with($action, 'remove:')) {
                 unset($data['destinations'][substr($action, 7)]);
-            } elseif ('review_conflict' === $action) {
-                if (null === $profile->id || null === $profile->routeSettings) {
-                    $error = 'Карточка водителя больше не найдена. Введённые данные остались в форме.';
-                    $status = Response::HTTP_UNPROCESSABLE_ENTITY;
-                } else {
-                    $reviewData = $this->withLocationProofs($this->mapper->fromProfile($profile), $profile);
-                    $additionalLocations = $this->additionalReviewedLocations($data, $profile->routeSettings);
-                    $proofs = $this->locationProofs($reviewData);
-                    foreach ($additionalLocations as $location) {
-                        $proofs[] = $this->locationSigner->sign(LocationSnapshotSigner::SELECTION_CONTEXT.$this->locationAccess->currentUserId(), $location);
-                    }
-                    $review = [
-                        'settings' => $profile->routeSettings,
-                        'signature' => $this->signer->sign($profile->id, $profile->routeSettings),
-                        'additionalLocations' => $additionalLocations,
-                        'proofs' => $proofs,
-                    ];
+            } elseif ('change-base' === $action) {
+                $data['base'] = ['country' => Location::DEFAULT_COUNTRY];
+            } elseif (str_starts_with($action, 'change-destination:')) {
+                $key = substr($action, strlen('change-destination:'));
+                if (isset($data['destinations'][$key]) && is_array($data['destinations'][$key])) {
+                    $data['destinations'][$key]['location'] = ['country' => Location::DEFAULT_COUNTRY];
                 }
             } else {
                 try {
-                    if ('confirm_conflict' === $action && null === $profile->id) {
-                        throw new AppException('Карточка водителя больше не найдена. Введённые данные остались в форме.');
-                    }
                     [$details, $route] = $this->mapper->toDomain($data, $profile);
-                    $locationProofs = $this->locationProofs($data);
-                    if ('confirm_conflict' === $action) {
-                        $snapshotSignature = $request->request->getString('reviewSignature');
-                        $locationProofs = $this->reviewedLocationProofs($locationProofs, $request->request->all('reviewLocationProofs'));
+                    $submittedProfileId = $request->request->getString('profileId');
+                    if ('' !== $submittedProfileId && !Uuid::isValid($submittedProfileId)) {
+                        throw new AppException('Некорректный идентификатор карточки водителя.');
                     }
-                    $command = null === $profile->id
-                        ? new CreateDriverProfileCommand($details, $route, $locationProofs)
-                        : new UpdateDriverProfileCommand(Uuid::fromString($profile->id), $details, $route, '' === $snapshotSignature ? null : $snapshotSignature, $locationProofs);
+                    if ('' !== $submittedProfileId && $submittedProfileId !== $profile->id) {
+                        throw new AppException('Карточка водителя больше не найдена. Введённые данные остались в форме.', Response::HTTP_NOT_FOUND);
+                    }
+                    $profileId = '' === $submittedProfileId ? $profile->id : $submittedProfileId;
+                    $command = null === $profileId
+                        ? new CreateDriverProfileCommand($details, $route)
+                        : new UpdateDriverProfileCommand(Uuid::fromString($profileId), $details, $route);
                     $this->commands->execute($command);
 
                     return $this->redirectToRoute('app_cabinet_waybills_profile');
                 } catch (\Exception $exception) {
                     $error = $exception->getMessage();
                     $status = Response::HTTP_UNPROCESSABLE_ENTITY;
-                    $canReviewConflict = $exception instanceof LocationSnapshotConflictException && null !== $profile->id;
-                    if ($canReviewConflict && null !== $exception->currentLocation()) {
-                        $error = 'Точка изменилась. Актуальная версия: '.$exception->currentLocation()->title().'. Проверьте маршруты перед повторным сохранением.';
-                    }
+                }
+            }
+            $data = $this->restoreDisplayedLocations($data, $profile);
+        }
+
+        return $this->render('cabinet/waybill/profile/form.html.twig', ['data' => $data, 'profile' => $profile, 'error' => $error, 'settlementTypes' => SettlementType::cases(), 'newBaseLocation' => null === $profile->id && !$request->isMethod('POST'), 'locationPermissions' => $this->formLocationPermissions($data)], new Response(status: $status));
+    }
+
+    /** @param array<string, mixed> $data
+     *  @return array<string, mixed> */
+    private function restoreDisplayedLocations(array $data, GetOwnDriverProfileQueryResult $profile): array
+    {
+        $linked = [];
+        if (null !== $profile->routeSettings) {
+            $locations = [$profile->routeSettings->base, ...array_map(
+                static fn (Destination $destination): Location => $destination->location,
+                $profile->routeSettings->destinations(),
+            )];
+            foreach ($locations as $location) {
+                if (null !== $location->id) {
+                    $linked[(string) $location->id] = $location;
                 }
             }
         }
 
-        return $this->render('cabinet/waybill/profile/form.html.twig', ['data' => $data, 'profile' => $profile, 'error' => $error, 'settlementTypes' => SettlementType::cases(), 'snapshotSignature' => $snapshotSignature, 'canReviewConflict' => $canReviewConflict, 'review' => $review, 'newBaseLocation' => null === $profile->id && !$request->isMethod('POST')], new Response(status: $status));
+        $restore = function (mixed $input) use ($linked): mixed {
+            $id = is_array($input) ? ($input['id'] ?? null) : null;
+            if (!is_string($id) || !Uuid::isValid($id)) {
+                return $input;
+            }
+            $uuid = Uuid::fromString($id);
+            try {
+                $location = $linked[(string) $uuid] ?? $this->locations->actualizeForSelection($uuid);
+            } catch (AppException) {
+                return $input;
+            }
+
+            return [...$this->locationMapper->present($location), ...$input];
+        };
+
+        $data['base'] = $restore($data['base'] ?? []);
+        if (is_array($data['destinations'] ?? null)) {
+            foreach ($data['destinations'] as &$row) {
+                if (is_array($row)) {
+                    $row['location'] = $restore($row['location'] ?? []);
+                }
+            }
+            unset($row);
+        }
+
+        return $data;
+    }
+
+    /** @param array<string, mixed> $data
+     *  @return array<string, bool> */
+    private function formLocationPermissions(array $data): array
+    {
+        $locations = [$data['base'] ?? []];
+        foreach (is_array($data['destinations'] ?? null) ? $data['destinations'] : [] as $row) {
+            $locations[] = is_array($row) ? ($row['location'] ?? []) : [];
+        }
+        $permissions = [];
+        foreach ($locations as $location) {
+            $id = is_array($location) ? ($location['id'] ?? null) : null;
+            if (is_string($id) && Uuid::isValid($id) && !isset($permissions[$id])) {
+                $permissions[$id] = $this->locations->canEditReference(Location::reference(Uuid::fromString($id)));
+            }
+        }
+
+        return $permissions;
     }
 
     #[Route('/cabinet/waybills/profile/destinations', name: 'app_cabinet_waybills_profile_destination_list', methods: ['GET'])]
     public function listDestinations(Request $request): Response
     {
-        return $this->routeFragment($this->selection($request, true), 'refresh', snapshot: $request->query->getString('snapshotSignature'));
+        return $this->routeFragment($this->selection($request, true));
     }
 
     #[Route('/cabinet/waybills/profile/destinations', name: 'app_cabinet_waybills_profile_destination_add', methods: ['POST'])]
@@ -159,7 +202,6 @@ final class DriverProfileController extends AbstractController
         $async = $this->isAsync($request);
         $distance = filter_var($request->request->getString('distance'), FILTER_VALIDATE_INT);
         $index = $request->request->getString('index');
-        $signature = $request->request->getString('snapshotSignature');
         $locationProof = $request->request->getString('locationProof');
         $selection = $this->selection($request);
         $adding = '' === $index;
@@ -167,15 +209,21 @@ final class DriverProfileController extends AbstractController
             if (false === $distance || $distance < 1) {
                 throw new AppException('Укажите расстояние до базы целым числом больше нуля.');
             }
-            $destination = new Destination($this->locationMapper->fromArray($request->request->all()), $distance);
+            $payload = $request->request->all();
+            $destination = new Destination($this->locationMapper->fromArray($payload), $distance);
+            $coordinatesProvided = $this->mapper->coordinatesProvided($payload);
             if ($adding) {
-                $this->commands->execute(new AddDriverDestinationCommand($destination, '' === $signature ? null : $signature, $locationProof));
+                $this->commands->execute(new AddDriverDestinationCommand($destination, null, $locationProof, $coordinatesProvided));
                 $this->addFlash('success', 'Точка добавлена в «Мои маршруты».');
             } else {
                 if (!ctype_digit($index)) {
                     throw new AppException('Некорректный номер точки маршрута.');
                 }
-                $this->commands->execute(new UpdateDriverDestinationCommand((int) $index, $destination, '' === $signature ? null : $signature, $locationProof));
+                $originalId = $request->request->getString('originalLocationId');
+                if (!Uuid::isValid($originalId)) {
+                    throw new AppException('Укажите исходную точку направления.');
+                }
+                $this->commands->execute(new UpdateDriverDestinationCommand((int) $index, $destination, null, $locationProof, $coordinatesProvided, originalLocationId: Uuid::fromString($originalId)));
                 $this->addFlash('success', 'Точка обновлена.');
             }
         } catch (AppException $exception) {
@@ -188,28 +236,47 @@ final class DriverProfileController extends AbstractController
                     ];
                     $profile = $this->queries->execute(new GetOwnDriverProfileQuery());
                     if (null !== $profile->id && null !== $profile->routeSettings) {
-                        $payload['signature'] = $this->signer->sign($profile->id, $profile->routeSettings);
+                        $currentDestinations = $profile->routeSettings->destinations();
+                        $currentDestination = ctype_digit($index) ? ($currentDestinations[(int) $index] ?? null) : null;
+                        if ($adding || (null !== $currentDestination && $currentDestination->location->id?->equals($exception->currentLocation()->id))) {
+                            if (null !== $currentDestination) {
+                                $payload['current']['distance'] = $currentDestination->distance;
+                            }
+                        } else {
+                            $payload['message'] = 'Состав направлений изменился. Обновите страницу и выберите нужное направление заново; сначала сохраните введённые данные.';
+                        }
                     }
                 }
 
                 return $this->json($payload, Response::HTTP_UNPROCESSABLE_ENTITY);
             }
-            $this->addFlash('danger', $exception->getMessage());
 
-            return $this->redirect($request->headers->get('referer') ?? $this->generateUrl('app_cabinet_waybills_profile'));
+            return $this->destinationErrorPage($request, $exception->getMessage());
         }
 
         if ($async) {
-            return $this->routeFragment(
-                $selection,
-                $adding ? 'add' : 'update',
-                changedIndex: $adding ? -1 : (int) $index,
-                waybillId: $request->request->getString('waybillId'),
-                receipt: $request->request->getString('receipt'),
-            );
+            return $this->routeFragment($selection);
+        }
+
+        if (in_array($request->request->getString('action'), ['confirm_destination', 'save_destination'], true)) {
+            return $this->redirectToRoute('app_cabinet_waybills_profile_edit');
         }
 
         return $this->redirect($request->headers->get('referer') ?? $this->generateUrl('app_cabinet_waybills_profile'));
+    }
+
+    private function destinationErrorPage(Request $request, string $error): Response
+    {
+        $data = [];
+        foreach (['id', 'originalLocationId', 'country', 'cityType', 'city', 'streetType', 'street', 'house', 'enterprise', 'latitude', 'longitude', 'distance', 'index'] as $field) {
+            if ($request->request->has($field)) {
+                $data[$field] = $request->request->getString($field);
+            }
+        }
+
+        return $this->render('cabinet/waybill/profile/destination_conflict.html.twig', [
+            'data' => $data, 'error' => $error, 'settlementTypes' => SettlementType::cases(),
+        ], new Response(status: Response::HTTP_UNPROCESSABLE_ENTITY));
     }
 
     #[Route('/cabinet/waybills/profile/destinations/{index}', name: 'app_cabinet_waybills_profile_destination_delete', requirements: ['index' => '\d+'], methods: ['POST'])]
@@ -220,10 +287,13 @@ final class DriverProfileController extends AbstractController
         }
 
         $async = $this->isAsync($request);
-        $signature = $request->request->getString('snapshotSignature');
         $selection = $this->selection($request);
         try {
-            $this->commands->execute(new DeleteDriverDestinationCommand($index, '' === $signature ? null : $signature));
+            $locationId = $request->request->getString('locationId');
+            if (!Uuid::isValid($locationId)) {
+                throw new AppException('Укажите точку направления.');
+            }
+            $this->commands->execute(new DeleteDriverDestinationCommand($index, null, Uuid::fromString($locationId)));
             $this->addFlash('success', 'Точка удалена из «Моих маршрутов».');
         } catch (AppException $exception) {
             if ($async) {
@@ -235,7 +305,7 @@ final class DriverProfileController extends AbstractController
         }
 
         if ($async) {
-            return $this->routeFragment($selection, 'delete', $index);
+            return $this->routeFragment($selection);
         }
 
         return $this->redirect($request->headers->get('referer') ?? $this->generateUrl('app_cabinet_waybills_profile'));
@@ -250,26 +320,11 @@ final class DriverProfileController extends AbstractController
 
         $async = $this->isAsync($request);
         $selection = $this->selection($request);
-        $signature = $request->request->getString('snapshotSignature');
         try {
-            $profile = $this->queries->execute(new GetOwnDriverProfileQuery());
-            if (null === $profile->id || null === $profile->routeSettings) {
-                throw new AppException('Сначала заполните карточку водителя.');
+            if (!Uuid::isValid($locationId)) {
+                throw new AppException('Некорректный идентификатор точки маршрута.');
             }
-            if ('' === $signature) {
-                throw new AppException('Направления изменились. Обновите страницу и повторите операцию.');
-            }
-            $index = null;
-            foreach ($profile->routeSettings->destinations() as $position => $destination) {
-                if (null !== $destination->location->id && (string) $destination->location->id === $locationId) {
-                    $index = $position;
-                    break;
-                }
-            }
-            if (null === $index) {
-                throw new AppException('Точка не найдена в «Моих маршрутах».');
-            }
-            $this->commands->execute(new DeleteDriverDestinationCommand($index, $signature));
+            $this->commands->execute(new DeleteDriverDestinationCommand(0, null, Uuid::fromString($locationId)));
             $this->addFlash('success', 'Точка удалена из «Моих маршрутов».');
         } catch (AppException $exception) {
             if ($async) {
@@ -281,7 +336,7 @@ final class DriverProfileController extends AbstractController
         }
 
         if ($async) {
-            return $this->routeFragment($selection, 'delete', $index);
+            return $this->routeFragment($selection);
         }
 
         return $this->redirect($request->headers->get('referer') ?? $this->generateUrl('app_cabinet_waybills_profile'));
@@ -292,44 +347,52 @@ final class DriverProfileController extends AbstractController
         return '1' === $request->headers->get('X-Waybill-Async');
     }
 
-    /** @return list<int> */
+    /** @return array{mode: string, ids: list<string>} */
     private function selection(Request $request, bool $query = false): array
     {
+        $input = $query ? $request->query : $request->request;
+        $mode = $input->getString('selectionMode', 'include');
+        $mode = in_array($mode, ['all', 'include', 'exclude'], true) ? $mode : 'include';
+        $values = json_decode($input->getString('selectionJson', '[]'), true);
         $selected = [];
-        foreach (($query ? $request->query : $request->request)->all('selection') as $value) {
-            if (is_string($value) && ctype_digit($value)) {
-                $index = filter_var($value, FILTER_VALIDATE_INT);
-                if (false !== $index && !in_array($index, $selected, true)) {
-                    $selected[] = $index;
+        foreach (is_array($values) ? $values : [] as $value) {
+            if (is_string($value) && Uuid::isValid($value)) {
+                $id = (string) Uuid::fromString($value);
+                if (!in_array($id, $selected, true)) {
+                    $selected[] = $id;
                 }
             }
         }
 
-        return $selected;
+        return ['mode' => $mode, 'ids' => $selected];
     }
 
-    /** @param list<int> $selection */
-    private function routeFragment(
-        array $selection,
-        string $operation,
-        ?int $index = null,
-        ?string $snapshot = null,
-        ?int $changedIndex = null,
-        ?string $waybillId = null,
-        ?string $receipt = null,
-    ): Response {
+    /**
+     * @param array{mode: string, ids: list<string>} $selection
+     */
+    private function routeFragment(array $selection): Response
+    {
         $profile = $this->queries->execute(new GetOwnDriverProfileQuery());
         if (null === $profile->id || null === $profile->routeSettings) {
             return $this->json(['message' => 'Сначала заполните карточку водителя.'], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
         $destinations = $profile->routeSettings->destinations();
-        $signature = $this->signer->sign($profile->id, $profile->routeSettings);
-        if ('refresh' === $operation && (null === $snapshot || !hash_equals($signature, $snapshot))) {
-            $selection = [];
-        }
-        $newSelection = $this->mapSelection($selection, $operation, $index, count($destinations));
-        [$selectionMode, $selectionJson] = $this->compactSelection($newSelection, count($destinations));
+        $ids = array_map(static fn (Destination $destination): string => (string) $destination->location->id, $destinations);
+        $newSelection = array_values(array_filter($ids, static function (string $id) use ($ids, $selection): bool {
+            if ('' === $id || 1 !== count(array_keys($ids, $id, true))) {
+                return false;
+            }
+            $selected = in_array($id, $selection['ids'], true);
+
+            return match ($selection['mode']) {
+                'all' => true,
+                'exclude' => !$selected,
+                default => $selected,
+            };
+        }));
+        $selectionMode = 'include';
+        $selectionJson = json_encode($newSelection, JSON_THROW_ON_ERROR);
         $proofs = $this->locationProofsFor($destinations);
         $permissions = [];
         foreach ($destinations as $destination) {
@@ -343,182 +406,22 @@ final class DriverProfileController extends AbstractController
             'locationPermissions' => $permissions,
             'canEditRoutes' => true,
             'locked' => false,
-            'destinationSnapshotSignature' => $signature,
         ]);
         $selectionHtml = $this->renderView('cabinet/waybill/sheet/_destination_selection_list.html.twig', [
             'routeDestinations' => $destinations,
-            'selectedDestinationIndexes' => $newSelection,
+            'selectedDestinationIndexes' => 'all' === $selection['mode'] ? null : $newSelection,
         ]);
 
         $payload = [
             'html' => $html,
             'selectionHtml' => $selectionHtml,
-            'signature' => $signature,
             'count' => count($destinations),
             'selectedCount' => count($newSelection),
             'selectionMode' => $selectionMode,
             'selectionJson' => $selectionJson,
         ];
-        $changedLocation = null;
-        if (null !== $changedIndex) {
-            $resolvedIndex = -1 === $changedIndex ? count($destinations) - 1 : $changedIndex;
-            $changedLocation = $destinations[$resolvedIndex]->location ?? null;
-        }
-        if (null !== $changedLocation) {
-            $context = LocationSnapshotSigner::SELECTION_CONTEXT.$this->locationAccess->currentUserId();
-            $payload['location'] = [
-                ...$this->locationMapper->present($changedLocation),
-                'canEdit' => $permissions[(string) $changedLocation->id] ?? false,
-                'approvalProof' => $this->locationSigner->sign($context, $changedLocation),
-            ];
-            if (null !== $waybillId && '' !== $waybillId && Uuid::isValid($waybillId) && null !== $receipt && '' !== $receipt) {
-                $refreshed = $this->locationSigner->refresh('waybill-approve-v1|'.$this->locationAccess->currentUserId().'|'.$waybillId, $receipt, $changedLocation);
-                if (null !== $refreshed) {
-                    $payload['receipt'] = $refreshed;
-                }
-            }
-        }
 
         return $this->json($payload);
-    }
-
-    /** @param list<int> $selected
-     *  @return array{string, string} [режим, JSON индексов] */
-    private function compactSelection(array $selected, int $count): array
-    {
-        if (count($selected) === $count) {
-            return ['all', '[]'];
-        }
-        if ([] === $selected) {
-            return ['include', '[]'];
-        }
-        $excluded = array_values(array_filter(range(0, $count - 1), static fn (int $i): bool => !in_array($i, $selected, true)));
-        if (count($selected) <= count($excluded)) {
-            return ['include', json_encode($selected)];
-        }
-
-        return ['exclude', json_encode($excluded)];
-    }
-
-    /** @param list<int> $selection
-     *  @return list<int> */
-    private function mapSelection(array $selection, string $operation, ?int $index, int $newCount): array
-    {
-        $previousCount = match ($operation) {
-            'add' => $newCount - 1,
-            'delete' => $newCount + 1,
-            default => $newCount,
-        };
-        $selection = array_values(array_filter($selection, static fn (int $selected): bool => $selected >= 0 && $selected < $previousCount));
-        if ('add' === $operation) {
-            return [...$selection, $newCount - 1];
-        }
-        if ('delete' === $operation) {
-            $mapped = [];
-            foreach ($selection as $selected) {
-                if ($selected === $index) {
-                    continue;
-                }
-                $mapped[] = $selected > $index ? $selected - 1 : $selected;
-            }
-
-            return $mapped;
-        }
-
-        return $selection;
-    }
-
-    /** @param array<string, mixed> $data
-     *  @return list<string> */
-    private function locationProofs(array $data): array
-    {
-        $proofs = [];
-        $base = $data['base']['locationProof'] ?? null;
-        if (is_string($base) && '' !== $base) {
-            $proofs[] = $base;
-        }
-        foreach (is_array($data['destinations'] ?? null) ? $data['destinations'] : [] as $row) {
-            $proof = is_array($row) ? ($row['location']['locationProof'] ?? null) : null;
-            if (is_string($proof) && '' !== $proof) {
-                $proofs[] = $proof;
-            }
-        }
-
-        return $proofs;
-    }
-
-    /**
-     * Сохраняет подписи выбранных вне профиля точек и заменяет только подписи
-     * тех точек, актуальные данные которых пользователь явно просмотрел.
-     *
-     * @param list<string>        $original
-     * @param array<mixed, mixed> $reviewed
-     *
-     * @return list<string>
-     */
-    private function reviewedLocationProofs(array $original, array $reviewed): array
-    {
-        $confirmed = [];
-        foreach ($reviewed as $proof) {
-            if (!is_string($proof)) {
-                throw new LocationSnapshotConflictException();
-            }
-            $confirmed[] = $proof;
-        }
-        $reviewedIds = $this->locations->seenLocations(...$confirmed);
-        $proofs = [];
-        foreach ($original as $proof) {
-            $ids = $this->locations->seenLocations($proof);
-            if ([] === array_intersect_key($ids, $reviewedIds)) {
-                $proofs[] = $proof;
-            }
-        }
-
-        return [...$proofs, ...$confirmed];
-    }
-
-    /**
-     * Выбранная в форме точка может ещё не входить в сохранённые маршруты.
-     * Показываем и её текущие данные перед подтверждением, но только если она
-     * доступна текущему пользователю для выбора.
-     *
-     * @param array<string, mixed> $data
-     *
-     * @return list<Location>
-     */
-    private function additionalReviewedLocations(array $data, RouteSettings $settings): array
-    {
-        $known = [];
-        foreach ([$settings->base, ...array_map(static fn (Destination $destination): Location => $destination->location, $settings->destinations())] as $location) {
-            if (null !== $location->id) {
-                $known[(string) $location->id] = true;
-            }
-        }
-        $fields = [$data['base'] ?? null];
-        foreach (is_array($data['destinations'] ?? null) ? $data['destinations'] : [] as $row) {
-            $fields[] = is_array($row) ? ($row['location'] ?? null) : null;
-        }
-        $additional = [];
-        foreach ($fields as $field) {
-            $id = is_array($field) ? ($field['id'] ?? null) : null;
-            if (!is_string($id) || !Uuid::isValid($id)) {
-                continue;
-            }
-            $uuid = Uuid::fromString($id);
-            $key = (string) $uuid;
-            if (isset($known[$key]) || !$this->locations->canEditReference(Location::reference($uuid))) {
-                continue;
-            }
-            try {
-                $additional[] = $this->locations->actualizeForSelection($uuid);
-            } catch (AppException) {
-                // Точка могла исчезнуть или стать недоступной во время просмотра.
-                continue;
-            }
-            $known[$key] = true;
-        }
-
-        return $additional;
     }
 
     /** @param array<string, mixed> $data

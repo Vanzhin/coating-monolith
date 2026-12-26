@@ -6,10 +6,11 @@ const vm = require('node:vm');
 
 const source = fs.readFileSync(path.resolve(__dirname, '../../../../../assets/controllers/location_fields_controller.js'), 'utf8')
     .replace("import { Controller } from '@hotwired/stimulus';", 'class Controller {}')
+    .replace(/import \{[^}]+\} from '\.\.\/location_address\.js';/, fs.readFileSync(path.resolve(__dirname, '../../../../../assets/location_address.js'), 'utf8').replaceAll('export ', ''))
     .replace("import { updateLocationCard } from '../location_card.js';", 'function updateLocationCard() {}')
     .replace('export default class extends Controller', 'class LocationFieldsController extends Controller');
 const LocationFieldsController = vm.runInNewContext(`${source}\nLocationFieldsController;`, { Event });
-const fields = ['country', 'city', 'cityType', 'street', 'house', 'enterprise'];
+const fields = ['country', 'city', 'cityType', 'streetType', 'street', 'house', 'enterprise', 'latitude', 'longitude'];
 
 function input(value = '') {
     return { value, events: [], dataset: {}, dispatchEvent(event) { this.events.push(event.type); } };
@@ -30,6 +31,48 @@ function locationFields(values = {}, card = true) {
     controller.hasManualIndicatorTarget = true;
     return controller;
 }
+
+test('shared address fields fill, read and clear coordinates without affecting another component', () => {
+    const first = locationFields({ enterprise: 'Склад' }, false);
+    const second = locationFields({ city: 'Казань', latitude: '1', longitude: '2' }, false);
+    first.fill({ city: 'Москва', streetType: 'street', latitude: 0, longitude: 0 }, true);
+    assert.equal(first.cityTarget.value, 'Москва');
+    assert.equal(first.enterpriseTarget.value, 'Склад');
+    assert.equal(first.read().latitude, 0);
+    first.manualInput({ target: first.streetTypeTarget });
+    assert.equal(first.latitudeTarget.value, '');
+    assert.equal(first.longitudeTarget.value, '');
+    assert.equal(second.latitudeTarget.value, '1');
+    assert.equal(second.cityTarget.value, 'Казань');
+});
+
+test('поля существующей точки не отправляются вместе с профилем, новый адрес остаётся доступным', () => {
+    const controller = locationFields({ locationId: 'saved-id' }, false);
+    controller.referenceFieldsTarget = { disabled: false };
+    controller.hasReferenceFieldsTarget = true;
+    controller.refresh();
+    assert.equal(controller.referenceFieldsTarget.disabled, true);
+    controller.locationIdTarget.value = '';
+    controller.refresh();
+    assert.equal(controller.referenceFieldsTarget.disabled, false);
+});
+
+test('координаты доступны для незавершённого ручного адреса, но не для выбранной точки', () => {
+    const controller = locationFields({ locationId: 'saved-id', country: 'Россия', city: 'Москва', cityType: 'city', street: 'Новая', house: '1' });
+    controller.hasLinkedTarget = true;
+    controller.linkedTarget = input('1');
+    controller.seenAddressInput = () => ({ value: 'Россия|Москва|city||Старая|1|' });
+    controller.refresh();
+    assert.equal(controller.latitudeTarget.readOnly, false);
+    assert.equal(controller.longitudeTarget.readOnly, false);
+    controller.streetTarget.value = 'Старая';
+    controller.refresh();
+    assert.equal(controller.latitudeTarget.readOnly, true);
+    assert.equal(controller.longitudeTarget.readOnly, true);
+    controller.locationIdTarget.value = '';
+    controller.refresh();
+    assert.equal(controller.latitudeTarget.readOnly, false);
+});
 
 test('connect only updates clear visibility without changing location values', () => {
     const values = { locationId: 'location-id', country: 'Россия', city: 'Москва', cityType: 'city', street: 'Лесная', house: '1', enterprise: 'Склад' };
@@ -93,6 +136,27 @@ test('a selected or created location replaces all destination fields and enables
     assert.deepEqual(controller.locationIdTarget.events, ['change']);
     assert.equal(controller.cityTarget.events.at(-1), 'input');
     assert.equal(controller.clearButtonTarget.hidden, false);
+});
+
+test('DaData fills an unlinked editable address, preserving enterprise and zero coordinates', () => {
+    const controller = locationFields({ locationId: 'old', enterprise: 'Склад' });
+    controller.linkedTarget = input('1'); controller.hasLinkedTarget = true;
+    controller.locationProofTarget = input('proof'); controller.hasLocationProofTarget = true;
+    controller.manualDetailsTarget = { open: false }; controller.hasManualDetailsTarget = true;
+    controller.select({ detail: { source: 'dadata', country: 'Россия', city: 'Москва', cityType: '', streetType: 'street', street: 'Лесная', house: '', latitude: 0, longitude: 0 } });
+    assert.equal(controller.locationIdTarget.value, '');
+    assert.equal(controller.linkedTarget.value, '0');
+    assert.equal(controller.locationProofTarget.value, '');
+    assert.equal(controller.enterpriseTarget.value, 'Склад');
+    assert.equal(controller.cityTypeTarget.value, '');
+    assert.equal(controller.streetTypeTarget.value, 'street');
+    assert.equal(controller.latitudeTarget.value, 0);
+    assert.equal(controller.longitudeTarget.value, 0);
+    assert.equal(controller.manualDetailsTarget.open, true);
+    controller.houseTarget.value = '2';
+    controller.refresh({ target: controller.houseTarget });
+    assert.equal(controller.latitudeTarget.value, '');
+    assert.equal(controller.longitudeTarget.value, '');
 });
 
 test('clear removes the complete destination and the visible typeahead value', () => {

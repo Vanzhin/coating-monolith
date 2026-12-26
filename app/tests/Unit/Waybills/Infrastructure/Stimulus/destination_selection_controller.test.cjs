@@ -16,14 +16,14 @@ function fixture(count = 4, mode = 'all', indexes = []) {
     const controller = new Controller();
     const inputs = {
         destinationSelectionMode: { value: mode },
-        destinationSelection: { value: JSON.stringify(indexes) },
+        destinationSelection: { value: JSON.stringify(indexes.map((id) => typeof id === 'number' ? `id-${id}` : id)) },
         destinationSnapshotSignature: { value: 'fresh' },
     };
     const form = { querySelector: (selector) => inputs[selector.match(/name="([^"]+)"/)?.[1]] ?? null };
     const rows = Array.from({ length: count }, (_, i) => {
         const box = { checked: true };
         const row = {
-            dataset: { destinationIndex: String(i), destinationText: `точка ${i} город ${i % 2}` },
+            dataset: { destinationIndex: String(i), destinationId: `id-${i}`, destinationText: `точка ${i} город ${i % 2}` },
             hidden: false,
             querySelector: (selector) => selector === 'strong' ? { textContent: `Точка ${i}` } : box,
         };
@@ -152,32 +152,27 @@ test('счётчик не отражает черновик или отмену,
     assert.equal(controller.cardStateTarget.textContent, 'Все 4 направления');
 });
 
-test('после конфликта компактная подпись остаётся пустой до явного применения', () => {
-    const { controller, inputs, rows } = fixture(3, '', []);
-    inputs.destinationSnapshotSignature.value = '';
+test('выбор следует за идентификатором при перестановке', () => {
+    const { controller, inputs, rows } = fixture(3, 'include', [1]);
+    [rows[0].row.dataset.destinationId, rows[1].row.dataset.destinationId] = [rows[1].row.dataset.destinationId, rows[0].row.dataset.destinationId];
     controller.connect();
-    assert.equal(inputs.destinationSnapshotSignature.value, '');
     controller.open({ preventDefault() {}, currentTarget: {} });
-    assert.deepEqual(rows.map(({ box }) => box.checked), [false, false, false]);
-    assert.equal(inputs.destinationSnapshotSignature.value, '');
-    rows[1].box.checked = true;
-    controller.apply();
-    assert.equal(inputs.destinationSelectionMode.value, 'include');
-    assert.equal(inputs.destinationSelection.value, '[1]');
-    assert.equal(inputs.destinationSnapshotSignature.value, 'fresh');
+    assert.deepEqual(rows.map(({ box }) => box.checked), [true, false, false]);
+    assert.equal(inputs.destinationSelection.value, '["id-1"]');
 });
 
-test('устаревший выбор сохраняется в форме, но не применяется к изменившемуся списку', () => {
-    const { controller, inputs, rows } = fixture(3, 'include', [1]);
-    inputs.destinationSnapshotSignature.value = 'old';
+test('режим все включает исторические направления без ID', () => {
+    const { controller, rows, inputs } = fixture(3);
+    rows[0].row.dataset.destinationId = '';
+    rows[1].row.dataset.destinationId = '';
     controller.connect();
+    controller.refresh();
+    assert.equal(controller.cardStateTarget.textContent, 'Все 3 направления');
     controller.open({ preventDefault() {}, currentTarget: {} });
-    assert.deepEqual(rows.map(({ box }) => box.checked), [false, false, false]);
-    assert.equal(inputs.destinationSelection.value, '[1]');
-    rows[2].box.checked = true;
+    assert.deepEqual(rows.map(({ box }) => box.checked), [true, true, true]);
     controller.apply();
-    assert.equal(inputs.destinationSelection.value, '[2]');
-    assert.equal(inputs.destinationSnapshotSignature.value, 'fresh');
+    assert.equal(inputs.destinationSelectionMode.value, 'all');
+    assert.equal(inputs.destinationSelection.value, '[]');
 });
 
 test('без Bootstrap или при ошибке инициализации fallback не переключается', () => {
@@ -272,14 +267,14 @@ test('отмена восстанавливает применённый выб�
     open();
     controller.selectAll();
     listeners.get('hidden.bs.modal')();
-    assert.equal(inputs.destinationSelection.value, '[1]');
+    assert.equal(inputs.destinationSelection.value, '["id-1"]');
     open();
     assert.deepEqual(rows.map(({ box }) => box.checked), [false, true, false, false]);
     controller.clearAll();
     rows[2].box.checked = true;
     controller.apply();
     assert.equal(inputs.destinationSelectionMode.value, 'include');
-    assert.equal(inputs.destinationSelection.value, '[2]');
+    assert.equal(inputs.destinationSelection.value, '["id-2"]');
     assert.equal(inputs.destinationSnapshotSignature.value, 'fresh');
     assert.equal(controller.cardStateTarget.textContent, 'Выбрано 1 из 4');
     assert.deepEqual(calls, ['show', 'return-focus', 'show', 'hide']);
@@ -325,7 +320,6 @@ for (const [operation, next, expected] of [
         }
         controller.element.dataset.destinationCurrentSignature = 'after-update';
         controller.apply();
-        assert.equal(inputs.destinationSnapshotSignature.value, 'after-update');
     });
 }
 
@@ -353,7 +347,6 @@ test('неоднозначный список сохраняет старые о
     controller.apply();
     assert.equal(inputs.destinationSelectionMode.value, 'include');
     assert.equal(inputs.destinationSelection.value, '[]');
-    assert.equal(inputs.destinationSnapshotSignature.value, 'after-update');
 });
 
 test('отмена неоднозначного выбора не подтверждает устаревшую подпись', () => {
@@ -365,7 +358,7 @@ test('отмена неоднозначного выбора не подтвер
     assert.equal(inputs.destinationSnapshotSignature.value, 'fresh');
     assert.equal(controller.updateNoticeTarget.hidden, true);
     controller.open({ preventDefault() {}, currentTarget: {} });
-    assert.deepEqual(checks(controller), [false]);
+    assert.deepEqual(checks(controller), [true]);
     assert.equal(inputs.destinationSnapshotSignature.value, 'fresh');
 });
 

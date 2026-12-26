@@ -45,6 +45,8 @@ final readonly class CreateWaybillCommandHandler implements CommandHandlerInterf
         if (!$this->access->canCreateFor($vehicle)) {
             throw new ForbiddenException();
         }
+        $ownerId = $vehicle->driver()?->getOwnerId() ?? throw new \LogicException('У автомобиля путевого листа нет водителя.');
+        $this->waybills->lockNumberCounter($ownerId);
         $number = $command->number ?? $this->waybills->nextNumber($this->access->currentUserId());
         $waybill = Waybill::createDraft(Uuid::v7(), $number, $vehicle, new DateTimeInterval($command->period->from(), $command->period->to()));
         $waybill->assertInitialReadingsMatchEntered($command->expectedOdometerStart, $command->expectedFuelStart);

@@ -10,8 +10,9 @@ use App\Waybills\Domain\Aggregate\Route\RouteSettings;
 
 final readonly class CreateDriverProfileCommand extends Command
 {
-    /** @param list<string> $locationProofs */
-    public function __construct(public DriverDetails $driverDetails, public RouteSettings $routeSettings, public array $locationProofs = [])
+    /** @param list<string> $locationProofs
+     *  @param list<bool> $destinationCoordinatesProvided */
+    public function __construct(public DriverDetails $driverDetails, public RouteSettings $routeSettings, public array $locationProofs = [], public bool $baseCoordinatesProvided = true, public array $destinationCoordinatesProvided = [])
     {
     }
 }

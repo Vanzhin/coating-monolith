@@ -33,6 +33,7 @@ final class VehicleFormMapperTest extends TestCase
             'initialAt' => '2026-01-02T10:30', 'initialCity' => 'Москва',
             'initialOdometer' => '123', 'initialFuelRemaining' => '30.00000000000000000001',
             'consumptionRate' => '8.5', 'vehicleType' => 'Легковой', 'defaultFuelType' => 'ДТ',
+            'initialStreetType' => 'street', 'initialLatitude' => '0', 'initialLongitude' => '0',
         ]);
 
         $command = $mapper->createVehicleCommand($input, ['ДТ', 'АИ-95']);
@@ -42,6 +43,9 @@ final class VehicleFormMapperTest extends TestCase
         self::assertSame('2026-01-02 10:30', $command->initialAt->format('Y-m-d H:i'));
         self::assertSame('Москва', $command->initialLocation->city?->name);
         self::assertSame(SettlementType::City, $command->initialLocation->city->type);
+        self::assertSame('street', $command->initialLocation->streetType?->value);
+        self::assertSame(0.0, $command->initialLocation->latitude);
+        self::assertSame(0.0, $command->initialLocation->longitude);
         self::assertSame(123, $command->initialOdometer);
         self::assertSame('30.00000000000000000001', (string) $command->initialFuelRemaining);
         self::assertSame(8.5, $command->consumptionRate?->value());

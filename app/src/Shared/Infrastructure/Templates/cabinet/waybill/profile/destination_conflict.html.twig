@@ -1,0 +1,33 @@
+{% extends '/cabinet/waybill/base.html.twig' %}
+
+{% block title %}{{ parent() }} | Направление{% endblock %}
+
+{% block content %}
+    <div class="wb-list wb-form-screen">
+        <h1 class="wb-h1">Направление</h1>
+        <div id="destination-error" class="alert alert-danger" role="alert">{{ error }}</div>
+        <form id="destination-conflict-form" method="post" action="{{ path('app_cabinet_waybills_profile_destination_add') }}">
+            <input type="hidden" name="_token" value="{{ csrf_token('waybills_route_destination') }}">
+            <input type="hidden" name="index" value="{{ data.index|default('') }}">
+            <input type="hidden" name="id" value="{{ data.id|default('') }}">
+            <input type="hidden" name="originalLocationId" value="{{ data.originalLocationId|default('') }}">
+            <div class="wb-card mb-3">
+                {% if data.id|default('') %}
+                    <p class="wb-hint">Адрес сохранённой точки изменяется отдельно.</p>
+                    {% include 'cabinet/waybill/location/_conflict_values.html.twig' with {values: data} only %}
+                    <a href="{{ path('app_cabinet_waybill_location_edit_page', {id: data.id}) }}" target="_blank" rel="noopener">Изменить точку в новой вкладке</a>
+                {% else %}
+                    <div class="row g-2">
+                        {% include 'cabinet/waybill/location/_address_fields.html.twig' with {values: data, idPrefix: 'destination-error', targetController: 'location-fields', styled: true, settlementTypes: settlementTypes, coordinates: true} only %}
+                    </div>
+                {% endif %}
+                <div class="wb-field mt-2"><div class="wb-field-body">
+                    <label class="wb-field-label" for="destination-error-distance">Расстояние до базы, км</label>
+                    <input class="wb-field-control" id="destination-error-distance" name="distance" value="{{ data.distance|default('') }}" inputmode="numeric">
+                </div></div>
+            </div>
+            <button type="submit" name="action" value="save_destination" class="btn btn-primary">Сохранить</button>
+            <a href="{{ path('app_cabinet_waybills_profile_edit') }}" class="btn btn-outline-secondary">Вернуться к профилю</a>
+        </form>
+    </div>
+{% endblock %}

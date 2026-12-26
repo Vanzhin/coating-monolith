@@ -42,6 +42,9 @@ final readonly class WaybillDraftSaver
         if ($this->waybills->versionOf($waybill) !== $command->expectedVersion) {
             throw new AppException('Путевой лист изменился. Обновите данные и повторите операцию.');
         }
+        // Управляемый лист мог получить несохранённый номер до прямого вызова хендлера.
+        $ownerId = $vehicle->driver()?->getOwnerId() ?? throw new \LogicException('У автомобиля путевого листа нет водителя.');
+        $this->waybills->lockNumberCounter($ownerId);
         $previous = $this->waybills->findPredecessor($waybill);
         $departure = null === $previous ? $this->locations->actualize($vehicle->initialLocation()) : null;
         $trips = $this->locations->resolveTrips($waybill, $previous, ...$command->trips);

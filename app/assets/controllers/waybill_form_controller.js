@@ -1,8 +1,9 @@
 import { Controller } from '@hotwired/stimulus';
 import { updateLocationCard } from '../location_card.js';
+import { formatStreet } from '../location_address.js';
 import { showToast } from '../flash_toast.js';
 
-const locationFields = ['locationId', 'country', 'city', 'cityType', 'street', 'house', 'enterprise'];
+const locationFields = ['locationId', 'country', 'city', 'cityType', 'streetType', 'street', 'house', 'enterprise', 'latitude', 'longitude'];
 const settlementAbbreviations = { city: 'г.', village: 'д.', selo: 'с.', settlement: 'п.', khutor: 'х.', urban_settlement: 'пгт' };
 const tripAnimationDuration = 200;
 const earliestCalendarDate = '0001-01-01';
@@ -50,6 +51,54 @@ export default class WaybillFormController extends Controller {
             details.open = details === requested;
             if (content) content.inert = !details.open;
         });
+    }
+
+    editLocation(event) {
+        event.preventDefault();
+        const screen = this.element.closest('.wb-sheet-screen');
+        const editor = screen && this.application.getControllerForElementAndIdentifier(screen, 'location-edit');
+        editor?.openLocation({ ...event.currentTarget.dataset });
+    }
+
+    locationSaved(event) {
+        const screen = this.element.closest('.wb-sheet-screen');
+        if (event.target !== screen) return;
+        const location = event.detail.location;
+        if (this.initialLocationValue?.id === location.id) {
+            this.initialLocationValue = { ...this.initialLocationValue, ...location };
+        }
+        const preservedRows = new Set();
+        for (const row of this.element.querySelectorAll('[data-trip-location-id]')) {
+            if (row.dataset.tripLocationId !== location.id) continue;
+            const host = row.querySelector('[data-controller~="location-fields"]');
+            const fields = host && this.application.getControllerForElementAndIdentifier(host, 'location-fields');
+            if (this.hasPendingLocationInput(row, fields)) {
+                preservedRows.add(row);
+                continue;
+            }
+            const destination = row.querySelector('[data-role="destination"]');
+            if (destination) destination.textContent = location.title ?? location.street ?? '';
+            fields?.applyLocation?.(location);
+        }
+        for (const trigger of this.element.querySelectorAll(`[data-location-id="${CSS.escape(location.id)}"]`)) {
+            if (preservedRows.has(trigger.closest?.('[data-trip-location-id]'))) continue;
+            for (const field of ['country', 'cityType', 'city', 'streetType', 'street', 'house', 'enterprise', 'latitude', 'longitude']) {
+                trigger.dataset[`location${field.charAt(0).toUpperCase()}${field.slice(1)}`] = location[field] ?? '';
+            }
+            trigger.dataset.locationProof = location.approvalProof ?? location.locationProof ?? '';
+        }
+        this.refreshTrips(false);
+        if (preservedRows.size) showToast('В некоторых поездках сохранён незавершённый ввод. Проверьте их перед утверждением.', 'warning');
+    }
+
+    hasPendingLocationInput(row, fields) {
+        if (fields?.hasLocationIdTarget && fields.locationIdTarget.value !== row.dataset.tripLocationId) return true;
+        if (fields?.hasLinkedTarget && fields.linkedTarget.value !== '1') return true;
+        const seen = fields?.seenAddressInput?.()?.value;
+        if (!seen || !fields?.read) return false;
+        const address = fields.read();
+        return ['country', 'city', 'cityType', 'streetType', 'street', 'house', 'enterprise']
+            .map(field => address[field] ?? '').join('|') !== seen;
     }
 
     add(event) {
@@ -667,7 +716,8 @@ export default class WaybillFormController extends Controller {
         if (!destination) return;
 
         for (const field of locationFields) {
-            this.input(added, field).value = destination[field] || '';
+            const input = this.input(added, field);
+            if (input) input.value = destination[field] ?? '';
         }
         const linked = this.input(added, 'linked');
         if (linked) linked.value = destination.locationId ? '1' : '0';
@@ -675,7 +725,7 @@ export default class WaybillFormController extends Controller {
         if (proof) proof.value = destination.locationProof || '';
         const seen = this.input(added, 'seenAddress');
         if (seen) seen.value = destination.locationId
-            ? ['country', 'city', 'cityType', 'street', 'house', 'enterprise'].map((field) => destination[field] ?? '').join('|')
+            ? ['country', 'city', 'cityType', 'streetType', 'street', 'house', 'enterprise'].map((field) => destination[field] ?? '').join('|')
             : '';
         added.dataset.tripLocationId = destination.locationId || '';
         updateLocationCard(added.querySelector('[data-location-card="destination"]'), destination, added.closest?.('.wb-sheet-screen'));
@@ -696,8 +746,8 @@ export default class WaybillFormController extends Controller {
     }
 
     manualLocationText(location) {
-        return ['country', 'city', 'street', 'house', 'enterprise']
-            .map((field) => (location[field] || '').trim())
+        return [location.country, location.city, formatStreet(location.street, location.streetType), location.house, location.enterprise]
+            .map((part) => (part || '').trim())
             .filter(Boolean)
             .join(', ');
     }
@@ -705,13 +755,13 @@ export default class WaybillFormController extends Controller {
     destination(row) {
         const destination = {};
         for (const field of locationFields) {
-            destination[field] = this.input(row, field).value;
+            destination[field] = this.input(row, field)?.value ?? '';
         }
         const linked = this.input(row, 'linked');
         if (linked && linked.value !== '1') destination.locationId = '';
         destination.locationProof = this.input(row, 'locationProof')?.value ?? '';
         const edit = row.querySelector('[data-location-card="destination"] [data-role="location-edit"]');
-        if (edit?.dataset.locationId === destination.locationId) {
+        if (edit?.dataset.locationId === destination.locationId && !this.input(row, 'latitude')) {
             destination.latitude = edit.dataset.locationLatitude;
             destination.longitude = edit.dataset.locationLongitude;
         }
@@ -722,7 +772,7 @@ export default class WaybillFormController extends Controller {
     locationText(location) {
         const abbreviation = settlementAbbreviations[location.cityType] || '';
         const city = `${abbreviation} ${location.city || ''}`.trim();
-        const text = [location.country, city, location.street, location.house, location.enterprise]
+        const text = [location.country, city, formatStreet(location.street, location.streetType), location.house, location.enterprise]
             .map((part) => (part || '').trim())
             .filter(Boolean)
             .join(', ');

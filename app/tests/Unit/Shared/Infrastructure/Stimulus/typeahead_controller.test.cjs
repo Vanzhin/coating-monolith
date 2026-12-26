@@ -6,20 +6,27 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 function element(tagName) {
+    const classes = new Set();
+    const listeners = {};
     return {
         tagName: tagName.toUpperCase(),
         children: [],
         parentElement: null,
         attributes: {},
-        classList: { add() {}, remove() {} },
+        style: {},
+        classList: { add: (...names) => names.forEach(name => classes.add(name)), remove: (...names) => names.forEach(name => classes.delete(name)), contains: name => classes.has(name), toggle: (name, on) => on ? classes.add(name) : classes.delete(name) },
         dataset: {},
         value: '',
         setAttribute(name, value) { this.attributes[name] = String(value); },
         getAttribute(name) { return this.attributes[name] ?? null; },
-        addEventListener() {},
-        dispatchEvent() {},
+        addEventListener(type, listener) { (listeners[type] ||= []).push(listener); },
+        dispatchEvent(event) { for (const listener of listeners[event.type] || []) listener(event); },
         focus() { this.focused = true; },
-        remove() {},
+        contains(node) { return node === this || this.children.some(child => child.contains(node)); },
+        getBoundingClientRect() { return { top: 20, bottom: 40, left: 10, width: 300, height: 200 }; },
+        remove() { if (this.parentElement) this.parentElement.children = this.parentElement.children.filter(child => child !== this); },
+        replaceChildren(...children) { this.children = []; children.forEach(child => this.appendChild(child)); },
+        scrollIntoView() {},
         appendChild(child) {
             child.parentElement = this;
             this.children.push(child);
@@ -32,6 +39,7 @@ function element(tagName) {
             return sibling;
         },
         querySelectorAll(selector) {
+            if (selector === 'button.dropdown-item') return this.children.flatMap(child => [ ...(child.tagName === 'BUTTON' && child.className.includes('dropdown-item') ? [child] : []), ...child.querySelectorAll(selector) ]);
             if (selector !== 'input[type="hidden"]') return [];
             return this.children.filter((child) => child.tagName === 'INPUT' && child.type === 'hidden');
         },
@@ -41,11 +49,14 @@ function element(tagName) {
 const document = {
     body: element('body'),
     createElement: element,
+    getElementById() { return null; },
     addEventListener() {},
     removeEventListener() {},
 };
 const window = {
     location: { origin: 'http://localhost' },
+    innerHeight: 800,
+    innerWidth: 1000,
     addEventListener() {},
     removeEventListener() {},
 };
@@ -60,7 +71,7 @@ class TestCustomEvent extends Event {
     }
 }
 const TypeaheadController = vm.runInNewContext(`${source}\nTypeaheadController;`, {
-    document, window, URL, Event, CustomEvent: TestCustomEvent, setTimeout, clearTimeout,
+    document, window, URL, Event, AbortController, CustomEvent: TestCustomEvent, setTimeout, clearTimeout,
     fetch: (...args) => fetchImplementation(...args),
 });
 
@@ -145,6 +156,18 @@ test('ordinary typeaheads keep their existing result and auxiliary layout', () =
     assert.equal(row.children[0].textContent, 'Организация');
     assert.equal(row.children[1].className, 'ta-aux');
     assert.equal(row.children[1].textContent, 'ИНН: 123');
+    controller.disconnect();
+});
+
+test('selection without an id never writes undefined to the hidden input', () => {
+    const controller = connectedTypeahead('locationId', 'old-id', 'Old');
+    controller.requireSelectionValue = true;
+    controller._pendingSelection = true;
+
+    controller._choose({ source: 'dadata', label: 'Адрес' });
+
+    assert.equal(controller._hidden.value, '');
+    assert.equal(controller.ensureSelection(), true);
     controller.disconnect();
 });
 
@@ -414,5 +437,110 @@ test('only the latest completed query renders its results', async () => {
     assert.equal(rendered.length, 1);
     assert.equal(rendered[0].query, 'Второй');
     assert.equal(rendered[0].items[0].title, 'Второй');
+    controller.disconnect();
+});
+
+function groupedTypeahead() {
+    const controller = connectedTypeahead('locationId', '', '');
+    controller.secondaryEndpointValue = '/address/suggest';
+    controller.secondaryCsrfValue = 'csrf';
+    controller.secondarySourceValue = 'dadata';
+    controller._show = () => controller._menu.classList.add('show');
+    controller._startGrouped('Москва');
+    clearTimeout(controller._debounce);
+    clearTimeout(controller._secondaryDebounce);
+    return controller;
+}
+
+function secondaryResponse(items) {
+    return { ok: true, redirected: false, headers: { get: () => 'application/json' }, async json() { return { items }; } };
+}
+
+test('grouped sources complete independently and local pagination does not repeat POST', async () => {
+    for (const externalFirst of [true, false]) {
+        const controller = groupedTypeahead();
+        const local = deferred();
+        const external = deferred();
+        const calls = [];
+        fetchImplementation = (url, options) => {
+            calls.push({ url, options });
+            if (options.method === 'POST') return external.promise;
+            if (url.searchParams.get('page') === '2') return Promise.resolve(searchResponse('second'));
+            return local.promise;
+        };
+        const localRequest = controller._fetchGroupedLocal('Москва', 1);
+        const externalRequest = controller._fetchSecondary('Москва');
+        assert.equal(controller._localGroup.children[0].attributes.role, 'status');
+        assert.equal(controller._secondaryGroup.children[0].attributes.role, 'status');
+        const finishLocal = async () => { local.resolve({ ok: true, async json() { return { items: [{ id: '1', title: 'local' }], hasMore: true }; } }); await localRequest; };
+        const finishExternal = async () => { external.resolve(secondaryResponse([{ source: 'dadata', label: 'external' }])); await externalRequest; };
+        if (externalFirst) { await finishExternal(); await finishLocal(); } else { await finishLocal(); await finishExternal(); }
+        assert.equal(controller._localGroup.children[0].children[0].textContent, 'local');
+        assert.equal(controller._secondaryGroup.children[0].children[0].textContent, 'external');
+        await controller._fetchGroupedLocal('Москва', 2);
+        assert.equal(controller._localGroup.children.length, 2);
+        assert.equal(calls.filter(call => call.options.method === 'POST').length, 1);
+        const post = calls.find(call => call.options.method === 'POST');
+        assert.equal(post.options.body, JSON.stringify({ query: 'Москва' }));
+        assert.equal(post.options.headers['X-CSRF-Token'], 'csrf');
+        controller.disconnect();
+    }
+});
+
+test('external errors, redirects and malformed responses are distinct from empty results', async () => {
+    for (const response of [secondaryResponse([]), { ok: false }, { ...secondaryResponse([]), redirected: true }, { ...secondaryResponse([]), async json() { return {}; } }]) {
+        const controller = groupedTypeahead();
+        fetchImplementation = async () => response;
+        await controller._fetchSecondary('Москва');
+        assert.equal(controller._secondaryGroup.children[0].textContent, response.ok && !response.redirected && (await response.json()).items ? 'Ничего не найдено' : 'Подсказки временно недоступны');
+        controller.disconnect();
+    }
+});
+
+test('external items without the DaData source are rejected instead of selected as catalog locations', async () => {
+    for (const item of [{ label: 'Москва' }, { source: 'catalog', label: 'Москва' }]) {
+        const controller = groupedTypeahead();
+        fetchImplementation = async () => secondaryResponse([item]);
+        await controller._fetchSecondary('Москва');
+        assert.equal(controller._secondaryGroup.children[0].textContent, 'Подсказки временно недоступны');
+        controller.disconnect();
+    }
+});
+
+test('old requests cannot replace a new search or its loading state, and closing aborts both', async () => {
+    const controller = groupedTypeahead();
+    const old = deferred();
+    const current = deferred();
+    const signals = [];
+    fetchImplementation = (url, options) => { signals.push(options.signal); return signals.length === 1 ? old.promise : current.promise; };
+    const first = controller._fetchSecondary('Москва');
+    controller._cancelGrouped();
+    controller._startGrouped('Курган');
+    clearTimeout(controller._debounce);
+    clearTimeout(controller._secondaryDebounce);
+    const second = controller._fetchSecondary('Курган');
+    assert.equal(signals[0].aborted, true);
+    old.resolve(secondaryResponse([{ label: 'old' }]));
+    await first;
+    assert.equal(controller._secondaryGroup.children[0].attributes.role, 'status');
+    controller._hide();
+    assert.equal(signals[1].aborted, true);
+    current.resolve(secondaryResponse([{ label: 'new' }]));
+    await second;
+    assert.equal(controller._menu.children.length, 0);
+    controller.disconnect();
+});
+
+test('short external queries do not request and selecting an external candidate keeps id empty', () => {
+    const controller = groupedTypeahead();
+    controller._cancelGrouped();
+    controller._startGrouped('а б');
+    assert.equal(controller._secondaryGroup.children[0].textContent, 'Введите не менее 3 символов');
+    assert.equal(controller._secondaryDebounce, null);
+    controller.requireSelectionValue = true;
+    controller._choose({ source: 'dadata', label: 'Москва' });
+    assert.equal(controller._hidden.value, '');
+    assert.equal(controller.element.value, 'Москва');
+    assert.equal(controller.ensureSelection(), true);
     controller.disconnect();
 });

@@ -21,6 +21,11 @@ final readonly class LocationAccessControl
         return $this->userFetcher->getAuthUserId();
     }
 
+    public function canSuggestAddresses(): bool
+    {
+        return $this->userFetcher->isAuthenticated();
+    }
+
     public function canEdit(Location $location): bool
     {
         return $this->guard->isManager() || $location->isOwnedBy($this->currentUserId());

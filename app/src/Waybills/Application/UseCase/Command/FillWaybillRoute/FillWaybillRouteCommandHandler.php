@@ -10,7 +10,6 @@ use App\Shared\Infrastructure\Exception\AppException;
 use App\Shared\Infrastructure\Exception\ForbiddenException;
 use App\Waybills\Application\Service\AccessControl\WaybillAccessControl;
 use App\Waybills\Application\Service\LocationCatalog;
-use App\Waybills\Application\Service\RouteSnapshotSigner;
 use App\Waybills\Application\Service\WaybillRouteBuilder;
 use App\Waybills\Application\UseCase\Command\CreateWaybill\CreateWaybillCommand;
 use App\Waybills\Application\UseCase\Command\UpdateWaybill\UpdateWaybillCommand;
@@ -33,7 +32,6 @@ final readonly class FillWaybillRouteCommandHandler implements CommandHandlerInt
         private WaybillRouteFiller $filler,
         private ProductionCalendar $calendar,
         private LocationCatalog $locations,
-        private RouteSnapshotSigner $signer,
     ) {
     }
 
@@ -64,21 +62,15 @@ final readonly class FillWaybillRouteCommandHandler implements CommandHandlerInt
         $fillSettings = $settings;
         $restrictedPositions = $fullPositions;
         if (null !== $command->destinationMode) {
-            $signature = $command->snapshotSignature;
-            if (null === $signature || '' === $signature) {
-                throw new AppException('Выбор направлений не подтверждён. Обновите страницу и повторите операцию.');
-            }
-            if (!$this->signer->verify($driver->getId(), $settings, $signature)) {
-                throw new AppException('Направления изменились. Обновите страницу и выберите направления заново.');
-            }
+            $positions = $settings->destinationPositionsById(...$command->destinationIds);
             [$fillSettings, $restrictedPositions] = match ($command->destinationMode) {
                 'all' => [$settings, $fullPositions],
-                'include' => [$settings->onlyDestinations(...$command->destinationIndexes), $command->destinationIndexes],
-                'exclude' => [$settings->exceptDestinations(...$command->destinationIndexes), array_values(array_filter($fullPositions, static fn (int $position): bool => !in_array($position, $command->destinationIndexes, true)))],
+                'include' => [$settings->onlyDestinations(...$positions), $positions],
+                'exclude' => [$settings->exceptDestinations(...$positions), array_values(array_filter($fullPositions, static fn (int $position): bool => !in_array($position, $positions, true)))],
                 default => throw new AppException('Некорректный режим выбора направлений.'),
             };
+            $settings->assertSelectedDestinationsHaveUniqueIds($fillSettings);
         }
-
         $result = $this->filler->fill(
             $fillSettings,
             $source->period,

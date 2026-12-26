@@ -5,7 +5,7 @@
     {% set totalRoutes = routeDestinations|length %}
     {% set selectedRoutes = totalRoutes %}
     {% if selectedDestinationIndexes is not null %}
-        {% set selectedRoutes = selectedDestinationIndexes|filter(i => i < totalRoutes)|length %}
+        {% set selectedRoutes = selectedDestinationIndexes|length %}
     {% endif %}
     {% set mileage = waybill_mileage(input) %}
     {% set dayTotals = mileage.dayTotals %}
@@ -16,10 +16,10 @@
             {% set routeIndexByLocationId = routeIndexByLocationId|merge({(destination.location.id): loop.index0}) %}
         {% endif %}
     {% endfor %}
-    <div class="wb-sheet-screen" data-controller="route-destination-modal sheet-tabs location-edit{% if not locked %} destination-selection{% endif %}" data-action="shown.bs.tab->sheet-tabs#remember waybill:destinations-updated->destination-selection#refresh" data-destination-current-signature="{{ currentDestinationSnapshotSignature }}"{% if canEditRoutes and not locked %} data-destinations-url="{{ path('app_cabinet_waybills_profile_destination_list') }}"{% endif %} data-route-location-ids="{{ routeIndexByLocationId|keys|join(',')|e('html_attr') }}" data-location-permissions="{{ locationPermissions|default({})|json_encode|e('html_attr') }}">
+    <div class="wb-sheet-screen" data-controller="route-destination-modal sheet-tabs location-edit{% if not locked %} destination-selection{% endif %}" data-action="shown.bs.tab->sheet-tabs#remember waybill:destinations-updated->destination-selection#refresh" data-location-update-url-template="{{ path('app_cabinet_waybill_location_update', {id: '00000000-0000-0000-0000-000000000000'}) }}"{% if canEditRoutes and not locked %} data-destinations-url="{{ path('app_cabinet_waybills_profile_destination_list') }}"{% endif %} data-route-location-ids="{{ routeIndexByLocationId|keys|join(',')|e('html_attr') }}" data-location-permissions="{{ locationPermissions|default({})|json_encode|e('html_attr') }}">
         {# Вся шапка и раскладка — внутри формы: номер и период редактируются инлайн,
            как в прототипе, но остаются полями этой же формы. #}
-        <form id="waybill-form" method="post" {% if not creating %}action="{{ path('app_cabinet_waybill_sheet_edit', {id: waybill.getId()}) }}"{% endif %} class="wb-sheet-form" novalidate data-controller="waybill-form" data-action="input->waybill-form#refreshDateBounds change->waybill-form#refreshDateBounds waybill:absences-changed->waybill-form#renderTimeline" data-waybill-form-start-value="{{ input.initialOdometer }}" data-waybill-form-norm-start-value="{{ creating ? input.currentVehicleOdometer : input.initialOdometer }}" data-waybill-form-initial-fuel-value="{{ creating ? input.currentVehicleFuel : input.initialFuel }}" data-waybill-form-consumption-rate-value="{{ input.consumptionRate ?? '' }}" data-waybill-form-legacy-refueling-total-value="{{ input.legacyRefuelingTotal ?? '' }}" data-waybill-form-initial-location-value="{{ input.initialLocation|merge({locationProof: locationProofs[input.initialLocation.id|default('')]|default('')})|json_encode|e('html_attr') }}" data-waybill-form-predecessor-date-value="{{ input.predecessorDate }}">
+        <form id="waybill-form" method="post" {% if not creating %}action="{{ path('app_cabinet_waybill_sheet_edit', {id: waybill.getId()}) }}"{% endif %} class="wb-sheet-form" novalidate data-controller="waybill-form" data-action="input->waybill-form#refreshDateBounds change->waybill-form#refreshDateBounds waybill:absences-changed->waybill-form#renderTimeline location-edit:saved@window->waybill-form#locationSaved" data-waybill-form-start-value="{{ input.initialOdometer }}" data-waybill-form-norm-start-value="{{ creating ? input.currentVehicleOdometer : input.initialOdometer }}" data-waybill-form-initial-fuel-value="{{ creating ? input.currentVehicleFuel : input.initialFuel }}" data-waybill-form-consumption-rate-value="{{ input.consumptionRate ?? '' }}" data-waybill-form-legacy-refueling-total-value="{{ input.legacyRefuelingTotal ?? '' }}" data-waybill-form-initial-location-value="{{ input.initialLocation|merge({locationProof: locationProofs[input.initialLocation.id|default('')]|default('')})|json_encode|e('html_attr') }}" data-waybill-form-predecessor-date-value="{{ input.predecessorDate }}">
         <fieldset class="wb-form-fields" {% if locked %}disabled{% endif %}>
             <input type="hidden" name="_token" value="{{ csrf_token(tokenId) }}">
             {% if creating %}
@@ -32,9 +32,7 @@
             <input type="hidden" name="destinationSelectionFormat" value="fallback" data-destination-selection-target="format">
             <input type="hidden" name="destinationSelectionMode" value="{{ destinationSelectionMode }}" data-destination-selection-target="compact" disabled>
             <input type="hidden" name="destinationSelection" value="{{ destinationSelection }}" data-destination-selection-target="compact" disabled>
-            <input type="hidden" name="destinationSnapshotSignature" value="{{ destinationSnapshotSignature }}" data-destination-selection-target="compact" disabled>
             <input type="hidden" name="fillReceipt" value="{{ fillReceipt }}">
-            <input type="hidden" name="locationsReceipt" value="{{ locationsReceipt|default('') }}" data-role="locations-receipt">
             <input type="hidden" name="waybillFormStart" value="1">
 
             <div class="wb-heading{{ creating ? ' wb-heading--create' : '' }}">
@@ -122,7 +120,7 @@
                                                 </div>
                                                 {% set currentDay = tripDay %}
                                             {% endif %}
-                                            {% include 'cabinet/waybill/sheet/_trip_row.html.twig' with {trip: trip, departure: departure, index: loop.index0, number: loop.index, insertable: not loop.last, routeIndexByLocationId: routeIndexByLocationId, canEditRoutes: canEditRoutes|default(false), destinationSnapshotSignature: destinationSnapshotSignature, locationProofs: locationProofs|default({}), locationPermissions: locationPermissions|default({})} %}
+                                            {% include 'cabinet/waybill/sheet/_trip_row.html.twig' with {trip: trip, departure: departure, index: loop.index0, number: loop.index, insertable: not loop.last, routeIndexByLocationId: routeIndexByLocationId, canEditRoutes: canEditRoutes|default(false), locationProofs: locationProofs|default({}), locationPermissions: locationPermissions|default({})} %}
                                             {% set departure = trip %}
                                         {% endfor %}
                                     </div>
@@ -131,7 +129,7 @@
                                         <div class="wb-empty-text">Добавьте поездку вручную или заполните маршрут автоматически</div>
                                     </div>
                                     {% if not locked %}<button type="button" class="wb-add mt-2 w-100 justify-content-center" data-action="click->waybill-form#add" data-waybill-form-kind-param="trip" data-waybill-form-js-control hidden><i class="bi bi-plus-lg"></i> Добавить поездку</button>{% endif %}
-                                    <template data-waybill-form-target="tripTemplate">{% include 'cabinet/waybill/sheet/_trip_row.html.twig' with {trip: input.blankTrip, departure: {country: '', city: '', street: '', house: '', enterprise: ''}, index: '__i__', number: 1, insertable: false, routeIndexByLocationId: routeIndexByLocationId, canEditRoutes: canEditRoutes|default(false), destinationSnapshotSignature: destinationSnapshotSignature, locationProofs: locationProofs|default({}), locationPermissions: locationPermissions|default({})} %}</template>
+                                    <template data-waybill-form-target="tripTemplate">{% include 'cabinet/waybill/sheet/_trip_row.html.twig' with {trip: input.blankTrip, departure: {country: '', city: '', street: '', house: '', enterprise: ''}, index: '__i__', number: 1, insertable: false, routeIndexByLocationId: routeIndexByLocationId, canEditRoutes: canEditRoutes|default(false), locationProofs: locationProofs|default({}), locationPermissions: locationPermissions|default({})} %}</template>
                                     <template data-waybill-form-target="tripDayTemplate"><div class="wb-day-head" data-day=""><span class="wb-day-date"></span><span class="wb-day-sum"></span></div></template>
                                     <div class="wb-hint">При создании точки страна по умолчанию — «Россия». Следующая поездка копирует предыдущую в обратном направлении с той же датой и расстоянием. Между существующими поездками можно вставить новую.</div>
                                 </div>
@@ -175,7 +173,6 @@
                                         locationPermissions: locationPermissions|default({}),
                                         canEditRoutes: canEditRoutes,
                                         locked: locked,
-                                        destinationSnapshotSignature: currentDestinationSnapshotSignature,
                                     } only %}
                                 </div>
                             </div>
@@ -242,7 +239,6 @@
             {% endif %}
             {% if not locked %}
                 <fieldset class="wb-form-fields wb-card wb-autopick-fallback" data-destination-selection-target="fallback">
-                    <input type="hidden" name="destinationFallbackSnapshotSignature" value="{{ currentDestinationSnapshotSignature }}">
                     <div class="wb-aside-kicker">Направления для автоподбора</div>
                     <label class="visually-hidden" for="destination-fallback-mode">Выбор направлений для автоподбора</label>
                     <select id="destination-fallback-mode" name="destinationFallbackMode" class="form-select mb-2" required>
@@ -256,7 +252,7 @@
                         {% for destination in routeDestinations %}
                             {% set routeTitle = destination.enterprise ?: (destination.location.city ? destination.location.city.name : destination.location.street) %}
                             <label class="form-check">
-                                <input class="form-check-input" type="checkbox" name="destinationFallback[]" value="{{ loop.index0 }}"{% if selectedDestinationIndexes is not null and ((fallbackMode == 'include' and loop.index0 in selectedDestinationIndexes) or (fallbackMode == 'exclude' and loop.index0 not in selectedDestinationIndexes)) %} checked{% endif %}>
+                                <input class="form-check-input" type="checkbox" name="destinationFallback[]" value="{{ destination.location.id ?? '' }}"{% if selectedDestinationIndexes is not null and ((fallbackMode == 'include' and (destination.location.id ~ '') in selectedDestinationIndexes) or (fallbackMode == 'exclude' and (destination.location.id ~ '') not in selectedDestinationIndexes)) %} checked{% endif %}>
                                 <span class="form-check-label">{{ routeTitle }} — {{ destination.distance }} км</span>
                             </label>
                         {% endfor %}
@@ -268,7 +264,7 @@
 
         {% if not locked %}
             {% include 'cabinet/waybill/location/_create_modal.html.twig' with {settlementTypes: settlementTypes} %}
-            {% include 'cabinet/waybill/location/_edit_modal.html.twig' with {settlementTypes: settlementTypes, editToken: csrf_token('waybill_location_edit'), waybillId: creating ? '' : waybill.getId()} %}
+            {% include 'cabinet/waybill/location/_edit_modal.html.twig' with {settlementTypes: settlementTypes, editToken: csrf_token('waybill_location_edit')} %}
         {% endif %}
         {% if not creating and not locked %}
             <div class="modal fade" id="deleteWaybillModal" tabindex="-1" aria-labelledby="deleteWaybillModalLabel" aria-hidden="true">

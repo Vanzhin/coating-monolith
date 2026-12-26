@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Waybills\Domain\Aggregate\Route;
 
 use App\Shared\Infrastructure\Exception\AppException;
+use Symfony\Component\Uid\Uuid;
 
 final readonly class RouteSettings
 {
@@ -25,6 +26,48 @@ final readonly class RouteSettings
     public function destinations(): array
     {
         return $this->destinations;
+    }
+
+    /** @return list<int> */
+    public function destinationPositionsById(string ...$ids): array
+    {
+        $byId = [];
+        foreach ($this->destinations as $position => $destination) {
+            if (null !== $destination->location->id) {
+                $byId[(string) $destination->location->id][] = $position;
+            }
+        }
+        $positions = [];
+        foreach ($ids as $id) {
+            if (!Uuid::isValid($id)) {
+                throw new AppException('Некорректный или повторный идентификатор направления.');
+            }
+            $uuid = Uuid::fromString($id);
+            $id = (string) $uuid;
+            if (isset($positions[$id])) {
+                throw new AppException('Некорректный или повторный идентификатор направления.');
+            }
+            $matches = $byId[$id] ?? [];
+            if (1 !== count($matches)) {
+                throw new AppException('Направление отсутствует или неоднозначно. Обновите список и выберите направления заново.');
+            }
+            $positions[$id] = $matches[0];
+        }
+
+        return array_values($positions);
+    }
+
+    public function assertSelectedDestinationsHaveUniqueIds(self $selected): void
+    {
+        $ids = [];
+        foreach ($selected->destinations as $destination) {
+            if (null === $destination->location->id) {
+                throw new AppException('Направление отсутствует или неоднозначно. Обновите список и выберите направления заново.');
+            }
+            $ids[] = (string) $destination->location->id;
+        }
+
+        $this->destinationPositionsById(...$ids);
     }
 
     /**

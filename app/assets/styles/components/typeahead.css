@@ -14,6 +14,45 @@
     display: block;
 }
 
+.typeahead-menu.typeahead-grouped {
+    max-height: none;
+    overflow-y: auto;
+}
+
+.typeahead-menu.typeahead-grouped.show {
+    display: flex;
+    flex-direction: column;
+}
+
+.typeahead-group-block {
+    background: var(--sunken);
+    display: flex;
+    flex: 0 1 auto;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.typeahead-group {
+    flex: 0 1 auto;
+    min-height: 0;
+    max-height: min(10rem, 22vh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+}
+
+.typeahead-group .typeahead-item {
+    background: var(--surface);
+}
+
+.typeahead-group .typeahead-item:hover {
+    background: var(--bs-secondary-bg);
+}
+
+.typeahead-group .typeahead-item.active {
+    background: var(--bs-dropdown-link-active-bg);
+}
+
 .typeahead-item {
     display: flex;
     align-items: center;

@@ -8,29 +8,30 @@
         <button type="button" class="wb-trip-star" data-action="route-destination-modal#addLocation" data-role="route-add"
                 aria-label="Добавить в мои маршруты" title="Добавить в мои маршруты" aria-pressed="false"
                 data-route-id="{{ cardId }}" data-route-proof="{{ locationProofs[cardId]|default('') }}" data-route-country="{{ location.country|default('') }}" data-route-city-type="{{ location.cityType|default('') }}"
-                data-route-city="{{ location.city|default('') }}" data-route-street="{{ location.street|default('') }}"
+                data-route-city="{{ location.city|default('') }}" data-route-street-type="{{ location.streetType|default('') }}" data-route-street="{{ location.street|default('') }}"
                 data-route-house="{{ location.house|default('') }}" data-route-enterprise="{{ location.enterprise|default('') }}"
                 data-route-latitude="{{ location.latitude|default('') }}" data-route-longitude="{{ location.longitude|default('') }}"{% if not cardId or inRoutes %} hidden{% endif %}><i class="bi bi-star" aria-hidden="true"></i></button>
         <button type="button" class="wb-trip-star" data-bs-toggle="modal" data-bs-target="#deleteModal"
                 aria-label="Убрать из моих маршрутов" title="Убрать из моих маршрутов" aria-pressed="true"
                 data-bs-title="точку из «Моих маршрутов»" data-bs-url="{{ path('app_cabinet_waybills_profile_destination_delete_by_location', {locationId: cardId ?: placeholder}) }}"
                 data-delete-url-template="{{ path('app_cabinet_waybills_profile_destination_delete_by_location', {locationId: placeholder}) }}"
-                data-bs-location-id="{{ cardId }}" data-bs-snapshot="{{ destinationSnapshotSignature|default('') }}"
+                data-bs-location-id="{{ cardId }}"
                 data-role="route-remove"{% if not cardId or not inRoutes %} hidden{% endif %}><i class="bi bi-star-fill" aria-hidden="true"></i></button>
     {% else %}
         <button type="button" class="wb-trip-star" data-role="route-status" disabled aria-pressed="{{ inRoutes ? 'true' : 'false' }}" aria-label="{{ inRoutes ? 'В моих маршрутах' : 'Не в моих маршрутах' }}" title="{{ inRoutes ? 'В моих маршрутах' : 'Не в моих маршрутах' }}"{% if not cardId %} hidden{% endif %}><i class="bi {{ inRoutes ? 'bi-star-fill' : 'bi-star' }}" aria-hidden="true"></i></button>
     {% endif %}
 {% elseif not locked %}
     <div class="wb-trip-location-actions">
+        {% if canEditLocation %}<noscript><a class="btn btn-sm btn-outline-secondary" href="{{ path('app_cabinet_waybill_location_edit_page', {id: cardId}) }}" target="_blank" rel="noopener">Изменить точку в новой вкладке</a></noscript>{% endif %}
         <button type="button" class="btn btn-sm btn-outline-secondary" data-action="click->waybill-form#chooseTripLocation" data-location-side="{{ cardSide }}" data-role="location-replace" data-waybill-form-js-control{% if cardSide == 'departure' %} disabled{% endif %} hidden><i class="bi bi-arrow-left-right" aria-hidden="true"></i> Сменить</button>
         <button type="button" class="btn btn-sm btn-outline-secondary"
                 data-update-url-template="{{ path('app_cabinet_waybill_location_update', {id: placeholder}) }}"
                 data-update-url="{{ path('app_cabinet_waybill_location_update', {id: cardId ?: placeholder}) }}"
-                data-action="click->location-edit#open" data-role="location-edit" data-location-id="{{ cardId }}"
+                data-action="click->waybill-form#editLocation" data-role="location-edit" data-location-id="{{ cardId }}"
                 data-location-can-edit="{{ canEditLocation ? 'true' : 'false' }}"
                 data-location-proof="{{ locationProofs[cardId]|default('') }}"
                 data-location-country="{{ location.country|default('') }}" data-location-city-type="{{ location.cityType|default('') }}"
-                data-location-city="{{ location.city|default('') }}" data-location-street="{{ location.street|default('') }}"
+                data-location-city="{{ location.city|default('') }}" data-location-street-type="{{ location.streetType|default('') }}" data-location-street="{{ location.street|default('') }}"
                 data-location-house="{{ location.house|default('') }}" data-location-enterprise="{{ location.enterprise|default('') }}"
                 data-location-latitude="{{ location.latitude|default('') }}" data-location-longitude="{{ location.longitude|default('') }}" hidden><i class="bi bi-pencil" aria-hidden="true"></i> Изменить</button>
     </div>

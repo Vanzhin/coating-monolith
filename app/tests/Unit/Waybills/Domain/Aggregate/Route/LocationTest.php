@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Waybills\Domain\Aggregate\Route;
 
 use App\Shared\Infrastructure\Exception\AppException;
+use App\Waybills\Application\UseCase\Command\UpdateLocation\UpdateLocationCommand;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Settlement;
 use App\Waybills\Domain\Aggregate\Route\SettlementType;
+use App\Waybills\Domain\Aggregate\Route\StreetType;
 use App\Waybills\Infrastructure\Database\DBAL\LocationType;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -16,6 +18,147 @@ use Symfony\Component\Uid\Uuid;
 
 final class LocationTest extends TestCase
 {
+    public function test_country_city_and_enterprise_allow_255_unicode_characters(): void
+    {
+        $value = str_repeat('Я', 255);
+        $location = new Location($value, new Settlement($value, SettlementType::City), 'Лесная', '1', $value);
+        self::assertSame($value, $location->country);
+        self::assertSame($value, $location->city->name);
+        self::assertSame($value, $location->enterprise);
+    }
+
+    #[DataProvider('oversizedAddressFields')]
+    public function test_rejects_address_fields_longer_than_255_characters(string $field): void
+    {
+        $value = str_repeat('Я', 256);
+        $this->expectException(AppException::class);
+        new Location('country' === $field ? $value : 'Россия', new Settlement('city' === $field ? $value : 'Москва', SettlementType::City), 'Лесная', '1', 'enterprise' === $field ? $value : null);
+    }
+
+    /** @return iterable<array{string}> */
+    public static function oversizedAddressFields(): iterable
+    {
+        yield ['country'];
+        yield ['city'];
+        yield ['enterprise'];
+    }
+
+    public function test_with_enterprise_rejects_an_oversized_value(): void
+    {
+        $location = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Лесная', '1');
+        $this->expectException(AppException::class);
+        $location->withEnterprise(str_repeat('Я', 256));
+    }
+
+    public function test_house_accepts_25_unicode_characters_after_trimming(): void
+    {
+        $house = str_repeat('А', 16).', корп. 1';
+        self::assertSame(25, mb_strlen($house));
+        $location = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Лесная', ' '.$house.' ');
+        self::assertSame($house, $location->house);
+    }
+
+    public function test_house_rejects_more_than_25_unicode_characters(): void
+    {
+        $this->expectException(AppException::class);
+        $this->expectExceptionMessage('Дом точки маршрута не должен превышать 25 символов.');
+        new Location('Россия', new Settlement('Москва', SettlementType::City), 'Лесная', str_repeat('А', 26));
+    }
+
+    public function test_long_legacy_house_can_be_read_but_not_revalidated(): void
+    {
+        $data = ['id' => null, 'country' => 'Россия', 'city' => ['name' => 'Москва', 'type' => 'city'], 'street' => 'Лесная', 'house' => str_repeat('А', 26), 'enterprise' => null, 'latitude' => null, 'longitude' => null];
+        $location = Location::fromArray($data);
+        self::assertSame($data, $location->jsonSerialize());
+        self::assertSame($location->snapshotHash(), Location::fromArray($location->jsonSerialize())->snapshotHash());
+
+        $this->expectException(AppException::class);
+        $location->validated();
+    }
+
+    #[DataProvider('streetTypes')]
+    public function test_street_type_is_formatted(StreetType $type, string $expectedLabel): void
+    {
+        $location = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Лесная', '2, корп. 1', 'Склад', 0.0, 0.0, streetType: $type);
+
+        self::assertSame($type, $location->streetType);
+        self::assertSame('Россия, г. Москва, '.$expectedLabel.' Лесная, д. 2, корп. 1', $location->toString());
+        self::assertSame($location->jsonSerialize(), Location::fromArray($location->jsonSerialize())->jsonSerialize());
+        self::assertSame($type, $location->validated()->withId(Uuid::v7())->withEnterprise('Другое')->streetType);
+    }
+
+    /** @return iterable<array{StreetType, string}> */
+    public static function streetTypes(): iterable
+    {
+        yield [StreetType::Street, 'ул.'];
+        yield [StreetType::Avenue, 'просп.'];
+        yield [StreetType::Lane, 'пер.'];
+        yield [StreetType::Passage, 'пр.'];
+        yield [StreetType::Square, 'пл.'];
+        yield [StreetType::Highway, 'ш.'];
+        yield [StreetType::Boulevard, 'б-р'];
+        yield [StreetType::Alley, 'ал.'];
+        yield [StreetType::Tract, 'тракт'];
+    }
+
+    public function test_street_type_changes_address_identity_and_does_not_restore_coordinates(): void
+    {
+        $city = new Settlement('Москва', SettlementType::City);
+        $street = new Location('Россия', $city, 'Лесная', '1', 'Склад', 0.0, 0.0, streetType: StreetType::Street);
+        $avenue = new Location('Россия', $city, 'Лесная', '1', 'Склад', streetType: StreetType::Avenue);
+        $same = new Location('Россия', $city, 'Лесная', '1', 'Склад', 0.0, 0.0, streetType: StreetType::Street);
+
+        self::assertTrue($street->hasSameSnapshot($same));
+        self::assertFalse($street->equals($avenue));
+        self::assertFalse($street->samePlace($avenue));
+        self::assertFalse($street->hasSameDescription($avenue));
+        self::assertNull($avenue->withCoordinatesFromUnchangedAddress($street)->latitude);
+        self::assertNotSame($street->snapshotHash(), $avenue->snapshotHash());
+    }
+
+    public function test_direct_update_preserves_omitted_coordinates_with_named_street_type(): void
+    {
+        $id = Uuid::v7();
+        $city = new Settlement('Москва', SettlementType::City);
+        $current = new Location('Россия', $city, 'Лесная', '1', latitude: 55.0, longitude: 37.0, id: $id, streetType: StreetType::Street);
+        $address = new Location('Россия', $city, 'Лесная', '1', id: $id, streetType: StreetType::Lane);
+        $command = new UpdateLocationCommand($id, $address);
+
+        $result = $command->address->withId($command->id)->validated()->withOmittedFieldsFrom($current, $command->coordinatesProvided);
+        self::assertSame(StreetType::Lane, $result->streetType);
+        self::assertSame(55.0, $result->latitude);
+        self::assertSame(37.0, $result->longitude);
+    }
+
+    public function test_direct_update_distinguishes_explicit_clear_and_zero_from_omission(): void
+    {
+        $city = new Settlement('Москва', SettlementType::City);
+        $current = new Location('Россия', $city, 'Лесная', '1', latitude: 55.0, longitude: 37.0, streetType: StreetType::Street);
+        $legacy = new Location('Россия', $city, 'Лесная', '1');
+        $clear = new Location('Россия', $city, 'Лесная', '1', latitude: null, longitude: null, streetType: StreetType::Lane);
+        $zero = new Location('Россия', $city, 'Лесная', '1', latitude: 0.0, longitude: 0.0);
+
+        self::assertSame(55.0, $legacy->withOmittedFieldsFrom($current)->latitude);
+        self::assertSame(StreetType::Street, $legacy->withOmittedFieldsFrom($current)->streetType);
+        self::assertNull($clear->withOmittedFieldsFrom($current)->latitude);
+        self::assertNull($clear->withOmittedFieldsFrom($current)->longitude);
+        self::assertSame(0.0, $zero->withOmittedFieldsFrom($current)->latitude);
+        self::assertSame(0.0, $zero->withOmittedFieldsFrom($current)->longitude);
+    }
+
+    public function test_direct_update_rejects_one_explicit_coordinate_even_when_null(): void
+    {
+        $this->expectException(AppException::class);
+        $this->expectExceptionMessage('Укажите и широту, и долготу.');
+        new Location('Россия', new Settlement('Москва', SettlementType::City), 'Лесная', '1', latitude: null);
+    }
+
+    public function test_unknown_street_type_is_not_restored_as_a_valid_address(): void
+    {
+        $this->expectException(AppException::class);
+        Location::fromArray(['country' => 'Россия', 'city' => ['name' => 'Москва', 'type' => 'city'], 'street' => 'Лесная', 'house' => '1', 'streetType' => 'магистраль']);
+    }
+
     public function test_new_complete_address_is_normalized_and_optional_fields_are_optional(): void
     {
         $location = new Location(' Россия ', new Settlement('Москва', SettlementType::City), "  50  лет\tОктября  ", ' 1 ');

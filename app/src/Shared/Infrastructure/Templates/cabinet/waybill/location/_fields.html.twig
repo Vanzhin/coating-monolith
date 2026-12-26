@@ -28,7 +28,9 @@
                 {% include 'cabinet/waybill/location/_search.html.twig' with {searchId: 'location-search-' ~ key, styled: styledFields, target: 'location-fields', selectedIndicator: styledFields, hiddenTarget: 'location-fields', hiddenName: flatPrefix is defined ? flatPrefix ~ 'LocationId' : name ~ '[' ~ idField ~ ']', existingId: locationId, existingTitle: locationId ? existingTitle : ''} only %}
             </div>
         {% endif %}
-        {% include 'cabinet/waybill/location/_address_fields.html.twig' with {values: location, idPrefix: 'location', idSuffix: '-' ~ key, namePrefix: flatPrefix is defined ? flatPrefix : name, flatNames: flatPrefix is defined, targetController: 'location-fields', styled: styledFields, inputAction: inputAction, newLocation: (newLocation|default(false)) or location.cityType is not defined, settlementTypes: settlementTypes} only %}
+        {% if referenceOnly|default(false) %}<fieldset class="row g-2" data-location-fields-target="referenceFields"{% if locationId %} disabled{% endif %}>{% endif %}
+        {% include 'cabinet/waybill/location/_address_fields.html.twig' with {values: location, idPrefix: 'location', idSuffix: '-' ~ key, namePrefix: flatPrefix is defined ? flatPrefix : name, flatNames: flatPrefix is defined, targetController: 'location-fields', styled: styledFields, inputAction: inputAction, newLocation: (newLocation|default(false)) or location.cityType is not defined, settlementTypes: settlementTypes, coordinates: true, coordinatesReadonly: coordinatesReadonly|default(false)} only %}
+        {% if referenceOnly|default(false) %}</fieldset>{% endif %}
     </div>
     {% if locationCard %}</details></details>{% endif %}
 </div>

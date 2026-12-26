@@ -10,6 +10,7 @@ use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
 use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
+use App\Waybills\Domain\Aggregate\Route\RouteSettings;
 use App\Waybills\Domain\Aggregate\Route\Settlement;
 use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use PHPUnit\Framework\TestCase;
@@ -61,6 +62,23 @@ final class DriverProfileTest extends TestCase
             self::assertSame('База', $profile->getBase()->city?->name);
             self::assertSame($storedDestinations, $profile->getDestinations());
         }
+    }
+
+    public function test_existing_locations_become_references_but_new_location_is_preserved(): void
+    {
+        $baseId = Uuid::v7();
+        $destinationId = Uuid::v7();
+        $base = $this->location('База')->withId($baseId);
+        $existing = $this->location('Существующая')->withId($destinationId);
+        $new = $this->location('Новая');
+        $route = DriverProfile::routeWithLocationReferences(new RouteSettings($base, new Destination($existing, 10), new Destination($new, 20)));
+
+        self::assertTrue($route->base->isReference());
+        self::assertTrue($baseId->equals($route->base->id));
+        self::assertTrue($route->destinations()[0]->location->isReference());
+        self::assertTrue($destinationId->equals($route->destinations()[0]->location->id));
+        self::assertSame($new, $route->destinations()[1]->location);
+        self::assertSame(20, $route->destinations()[1]->distance);
     }
 
     private function profile(): DriverProfile
