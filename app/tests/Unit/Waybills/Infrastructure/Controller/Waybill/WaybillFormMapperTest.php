@@ -179,7 +179,7 @@ final class WaybillFormMapperTest extends TestCase
         self::assertSame(0.0, $mapped->destination->location->latitude);
     }
 
-    public function test_preview_preserves_each_new_linked_row_evidence_and_coordinates(): void
+    public function test_preview_uses_current_coordinates_for_each_linked_row(): void
     {
         $waybill = $this->draft();
         $mapper = new WaybillFormMapper(new LocationFormMapper());
@@ -198,8 +198,8 @@ final class WaybillFormMapperTest extends TestCase
             $input = $mapper->withRoute($input, $route);
             $rows = [$input['trips'][0], $input['trips'][2]];
             self::assertSame(['first', ''], array_column($rows, 'locationProof'));
-            self::assertSame(['first snapshot', 'second snapshot'], array_column($rows, 'coordinateOriginal'));
-            self::assertSame(['1', '55'], array_column($rows, 'latitude'));
+            self::assertArrayNotHasKey('coordinateOriginal', $rows[0]);
+            self::assertSame(['55', '55'], array_column($rows, 'latitude'));
             self::assertSame(['', ''], array_column($rows, 'id'));
         }
     }
@@ -211,7 +211,37 @@ final class WaybillFormMapperTest extends TestCase
         $input = $mapper->input($waybill, 1);
         $input['trips'] = [['date' => '2026-01-10', 'distance' => '5', 'locationId' => (string) Uuid::v7(), 'linked' => '1']];
 
-        self::assertNull($mapper->updateCommand($waybill, $input)->trips[0]->coordinateUpdate);
+        self::assertTrue($mapper->updateCommand($waybill, $input)->trips[0]->destination->location->isReference());
+    }
+
+    public function test_linked_trip_with_disabled_address_fields_remains_a_reference(): void
+    {
+        $waybill = $this->draft();
+        $mapper = new WaybillFormMapper(new LocationFormMapper());
+        $id = Uuid::v7();
+        $input = $mapper->input($waybill, 1);
+        $input['trips'] = [['date' => '2026-01-10', 'distance' => '5', 'locationId' => (string) $id, 'linked' => '1', 'seenAddress' => 'Россия|Москва|city||Лесная|1|']];
+
+        $location = $mapper->updateCommand($waybill, $input)->trips[0]->destination->location;
+
+        self::assertTrue($location->isReference());
+        self::assertSame((string) $id, (string) $location->id);
+    }
+
+    public function test_changed_submitted_address_with_old_link_is_a_new_manual_address(): void
+    {
+        $waybill = $this->draft();
+        $mapper = new WaybillFormMapper(new LocationFormMapper());
+        $input = $mapper->input($waybill, 1);
+        $input['trips'] = [['date' => '2026-01-10', 'distance' => '5', 'locationId' => (string) Uuid::v7(), 'linked' => '1', 'seenAddress' => 'Россия|Москва|city||Старая|1|', 'country' => 'Россия', 'city' => 'Москва', 'cityType' => 'city', 'street' => 'Новая', 'house' => '1', 'latitude' => '0', 'longitude' => '0']];
+
+        $location = $mapper->updateCommand($waybill, $input)->trips[0]->destination->location;
+
+        self::assertFalse($location->isReference());
+        self::assertNull($location->id);
+        self::assertSame('Новая', $location->street);
+        self::assertSame(0.0, $location->latitude);
+        self::assertSame(0.0, $location->longitude);
     }
 
     public function test_preview_preserves_legacy_omitted_coordinates_across_repeated_fills(): void
@@ -226,14 +256,15 @@ final class WaybillFormMapperTest extends TestCase
 
         for ($attempt = 0; $attempt < 2; ++$attempt) {
             $input = $mapper->withRoute($input, $route);
-            self::assertSame('1', $input['trips'][0]['coordinatesOmitted']);
-            self::assertNull($mapper->updateCommand($waybill, $input)->trips[0]->coordinateUpdate);
+            self::assertArrayNotHasKey('coordinatesOmitted', $input['trips'][0]);
+            self::assertSame('55', $input['trips'][0]['latitude']);
+            self::assertTrue($mapper->updateCommand($waybill, $input)->trips[0]->destination->location->isReference());
         }
         $input['trips'][0]['editCoordinates'] = '1';
-        self::assertNotNull($mapper->updateCommand($waybill, $input)->trips[0]->coordinateUpdate);
+        self::assertTrue($mapper->updateCommand($waybill, $input)->trips[0]->destination->location->isReference());
     }
 
-    public function test_preview_replacing_an_edited_automatic_trip_with_same_location_is_rejected(): void
+    public function test_preview_automatic_trip_uses_actual_location(): void
     {
         $waybill = $this->draft();
         $mapper = new WaybillFormMapper(new LocationFormMapper());
@@ -247,22 +278,17 @@ final class WaybillFormMapperTest extends TestCase
         $rows = $mapper->withRoute($input, new Route($waybill->vehicle(), $trip, $trip))['trips'];
         self::assertNull($rows[0]['locationProof']);
         self::assertSame('1', $rows[0]['latitude']);
-        $controller = (new \ReflectionClass(WaybillController::class))->newInstanceWithoutConstructor();
-        $guard = new \ReflectionMethod($controller, 'assertPendingChangesRetained');
-        $this->expectException(AppException::class);
-        $guard->invoke($controller, $rows, [(string) $location->id => ['before' => $location, 'after' => $location, 'proofs' => ['old-proof']]]);
+        self::assertSame((string) $location->id, $rows[0]['locationId']);
     }
 
-    public function test_linked_trip_with_only_one_coordinate_field_is_rejected_even_when_empty(): void
+    public function test_linked_trip_with_only_one_coordinate_field_remains_a_reference(): void
     {
         $waybill = $this->draft();
         $mapper = new WaybillFormMapper(new LocationFormMapper());
         $input = $mapper->input($waybill, 1);
         $input['trips'] = [['date' => '2026-01-10', 'distance' => '5', 'locationId' => (string) Uuid::v7(), 'linked' => '1', 'latitude' => '']];
 
-        $this->expectException(AppException::class);
-        $this->expectExceptionMessage('Укажите и широту, и долготу.');
-        $mapper->updateCommand($waybill, $input);
+        self::assertTrue($mapper->updateCommand($waybill, $input)->trips[0]->destination->location->isReference());
     }
 
     public function test_legacy_omitted_coordinates_remain_unchanged_after_rerender(): void
@@ -272,19 +298,13 @@ final class WaybillFormMapperTest extends TestCase
         $input = $mapper->input($waybill, 1);
         $input['trips'] = [['date' => '2026-01-10', 'distance' => '5', 'locationId' => (string) Uuid::v7(), 'linked' => '1', 'latitude' => '', 'longitude' => '', 'coordinatesOmitted' => '1']];
 
-        self::assertNull($mapper->updateCommand($waybill, $input)->trips[0]->coordinateUpdate);
+        self::assertTrue($mapper->updateCommand($waybill, $input)->trips[0]->destination->location->isReference());
         $input['trips'][0]['editCoordinates'] = '1';
-        $clear = $mapper->updateCommand($waybill, $input)->trips[0]->coordinateUpdate;
-        self::assertNotNull($clear);
-        self::assertNull($clear->latitude);
-        self::assertNull($clear->longitude);
+        self::assertTrue($mapper->updateCommand($waybill, $input)->trips[0]->destination->location->isReference());
         $input['trips'][0]['editCoordinates'] = '';
         $input['trips'][0]['latitude'] = '0';
         $input['trips'][0]['longitude'] = '0';
-        $zero = $mapper->updateCommand($waybill, $input)->trips[0]->coordinateUpdate;
-        self::assertNotNull($zero);
-        self::assertSame(0.0, $zero->latitude);
-        self::assertSame(0.0, $zero->longitude);
+        self::assertTrue($mapper->updateCommand($waybill, $input)->trips[0]->destination->location->isReference());
     }
 
     public function test_round_trip_normalizes_period_and_trip_calendar_day(): void
@@ -386,7 +406,7 @@ final class WaybillFormMapperTest extends TestCase
         self::assertNull($changed->id);
     }
 
-    public function test_linked_trip_passes_coordinates_and_proof_without_changing_the_reference(): void
+    public function test_linked_trip_does_not_pass_coordinate_edits_or_proof(): void
     {
         $waybill = $this->draft();
         $location = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Лесная', '1', latitude: 55.7, longitude: 37.6, id: Uuid::v7());
@@ -400,21 +420,15 @@ final class WaybillFormMapperTest extends TestCase
 
         $mapped = $mapper->updateCommand($waybill, $input)->trips[0];
         self::assertTrue($mapped->destination->location->isReference());
-        self::assertNotNull($mapped->coordinateUpdate);
-        self::assertSame((string) $location->id, (string) $mapped->coordinateUpdate->id);
-        self::assertSame(0.0, $mapped->coordinateUpdate->latitude);
-        self::assertSame(0.0, $mapped->coordinateUpdate->longitude);
-        self::assertSame('signed-snapshot', $mapped->locationProof);
+        self::assertSame((string) $location->id, (string) $mapped->destination->location->id);
 
         $input['trips'][0]['latitude'] = '';
         $input['trips'][0]['longitude'] = '';
         $cleared = $mapper->updateCommand($waybill, $input)->trips[0];
-        self::assertNotNull($cleared->coordinateUpdate);
-        self::assertNull($cleared->coordinateUpdate->latitude);
-        self::assertNull($cleared->coordinateUpdate->longitude);
+        self::assertTrue($cleared->destination->location->isReference());
 
         unset($input['trips'][0]['latitude'], $input['trips'][0]['longitude']);
-        self::assertNull($mapper->updateCommand($waybill, $input)->trips[0]->coordinateUpdate);
+        self::assertTrue($mapper->updateCommand($waybill, $input)->trips[0]->destination->location->isReference());
     }
 
     public function test_linked_trip_rejects_half_of_a_coordinate_pair(): void
@@ -756,113 +770,27 @@ final class WaybillFormMapperTest extends TestCase
         self::assertNull($mapper->destinationSelection(['destinationSelectionSubmitted' => '']));
     }
 
-    public function test_destination_selection_parses_all_include_and_exclude_modes(): void
+    public function test_destination_selection_uses_stable_ids_in_compact_and_fallback_formats(): void
     {
         $mapper = new WaybillFormMapper(new LocationFormMapper());
-
-        self::assertSame(['mode' => 'all', 'indexes' => [], 'signature' => 'sig'], $mapper->destinationSelection($this->selection(['destinationSelectionMode' => 'all', 'destinationSelection' => '[]'])));
-        self::assertSame(['mode' => 'include', 'indexes' => [0, 2], 'signature' => 'sig'], $mapper->destinationSelection($this->selection(['destinationSelection' => '[0,2]'])));
-        self::assertSame(['mode' => 'include', 'indexes' => [], 'signature' => 'sig'], $mapper->destinationSelection($this->selection(['destinationSelection' => '[]'])));
-        self::assertSame(['mode' => 'exclude', 'indexes' => [1], 'signature' => 'sig'], $mapper->destinationSelection($this->selection(['destinationSelectionMode' => 'exclude', 'destinationSelection' => '[1]'])));
-        self::assertSame(['mode' => 'exclude', 'indexes' => [], 'signature' => 'sig'], $mapper->destinationSelection($this->selection(['destinationSelectionMode' => 'exclude', 'destinationSelection' => '[]'])));
+        $id = '018f0000-0000-7000-8000-000000000001';
+        $compact = ['destinationSelectionSubmitted' => '1', 'destinationSelectionFormat' => 'compact', 'destinationSelectionMode' => 'include', 'destinationSelection' => json_encode([$id])];
+        $fallback = ['destinationSelectionSubmitted' => '1', 'destinationSelectionFormat' => 'fallback', 'destinationFallbackMode' => 'exclude', 'destinationFallback' => [$id]];
+        self::assertSame(['mode' => 'include', 'ids' => [$id]], $mapper->destinationSelection($compact));
+        self::assertSame(['mode' => 'exclude', 'ids' => [$id]], $mapper->destinationSelection($fallback));
+        self::assertSame(['mode' => 'include', 'ids' => []], $mapper->destinationSelection(array_replace($fallback, ['destinationFallbackMode' => 'none'])));
+        self::assertSame(['mode' => 'all', 'ids' => []], $mapper->destinationSelection(array_replace($fallback, ['destinationFallbackMode' => 'all', 'destinationFallback' => ['']])));
     }
 
-    public function test_destination_selection_fields_without_marker_are_rejected(): void
+    public function test_destination_selection_rejects_indexes_missing_ids_and_duplicates(): void
     {
         $mapper = new WaybillFormMapper(new LocationFormMapper());
-
-        $this->expectException(AppException::class);
-        $this->expectExceptionMessage('Некорректный выбор направлений');
-        $mapper->destinationSelection(['destinationSelectionMode' => 'all', 'destinationSelection' => '[]', 'destinationSnapshotSignature' => 'sig']);
-    }
-
-    public function test_destination_selection_rejects_unknown_mode_nonempty_all_and_missing_signature(): void
-    {
-        $mapper = new WaybillFormMapper(new LocationFormMapper());
-        $rejected = 0;
-        foreach ([
-            $this->selection(['destinationSelectionMode' => 'bogus']),
-            $this->selection(['destinationSelectionMode' => 'all', 'destinationSelection' => '[0]']),
-            $this->selection(['destinationSnapshotSignature' => '']),
-        ] as $input) {
+        $id = '018f0000-0000-7000-8000-000000000001';
+        $base = ['destinationSelectionSubmitted' => '1', 'destinationSelectionFormat' => 'compact', 'destinationSelectionMode' => 'include'];
+        foreach (['[1]', '["0"]', '[""]', json_encode([$id, strtoupper($id)]), '{}', '[null]'] as $json) {
             try {
-                $mapper->destinationSelection($input);
-            } catch (AppException) {
-                ++$rejected;
-            }
-        }
-
-        self::assertSame(3, $rejected);
-    }
-
-    public function test_destination_selection_rejects_invalid_json_values(): void
-    {
-        $mapper = new WaybillFormMapper(new LocationFormMapper());
-        $rejected = 0;
-        foreach (['["a"]', '[-1]', '[1.5]', '[9223372036854775808]', '[[0]]', '[0,0]', '{}', '{"0":1}', '{"a":1}', '[0,1', '', 'not json'] as $json) {
-            try {
-                $mapper->destinationSelection($this->selection(['destinationSelection' => $json]));
-            } catch (AppException) {
-                ++$rejected;
-            }
-        }
-
-        self::assertSame(12, $rejected);
-    }
-
-    public function test_destination_selection_rejects_duplicate_indexes(): void
-    {
-        $mapper = new WaybillFormMapper(new LocationFormMapper());
-
-        $this->expectException(AppException::class);
-        $this->expectExceptionMessage('повторно');
-        $mapper->destinationSelection($this->selection(['destinationSelection' => '[1,1]']));
-    }
-
-    public function test_destination_fallback_all_none_include_exclude(): void
-    {
-        $mapper = new WaybillFormMapper(new LocationFormMapper());
-        $base = ['destinationSelectionSubmitted' => '1', 'destinationSelectionFormat' => 'fallback', 'destinationSnapshotSignature' => 'sig'];
-
-        self::assertSame(['mode' => 'all', 'indexes' => [], 'signature' => 'sig'], $mapper->destinationSelection($base + ['destinationFallbackMode' => 'all']));
-        self::assertSame(['mode' => 'include', 'indexes' => [], 'signature' => 'sig'], $mapper->destinationSelection($base + ['destinationFallbackMode' => 'none']));
-        self::assertSame(['mode' => 'include', 'indexes' => [0, 2], 'signature' => 'sig'], $mapper->destinationSelection($base + ['destinationFallbackMode' => 'include', 'destinationFallback' => ['0', '2']]));
-        self::assertSame(['mode' => 'exclude', 'indexes' => [1], 'signature' => 'sig'], $mapper->destinationSelection($base + ['destinationFallbackMode' => 'exclude', 'destinationFallback' => ['1']]));
-    }
-
-    public function test_destination_fallback_rejects_invalid_mode_and_checked(): void
-    {
-        $mapper = new WaybillFormMapper(new LocationFormMapper());
-        $base = ['destinationSelectionSubmitted' => '1', 'destinationSelectionFormat' => 'fallback', 'destinationSnapshotSignature' => 'sig'];
-        $rejected = 0;
-        foreach ([
-            $base + ['destinationFallbackMode' => 'bogus'],
-            $base + ['destinationFallbackMode' => 'include', 'destinationFallback' => ['abc']],
-            $base + ['destinationFallbackMode' => 'include', 'destinationFallback' => ['1', '1']],
-            $base + ['destinationFallbackMode' => 'include', 'destinationFallback' => '1'],
-        ] as $input) {
-            try {
-                $mapper->destinationSelection($input);
-            } catch (AppException) {
-                ++$rejected;
-            }
-        }
-
-        self::assertSame(4, $rejected);
-    }
-
-    public function test_reselection_fallback_requires_explicit_mode_and_uses_its_own_signature(): void
-    {
-        $mapper = new WaybillFormMapper(new LocationFormMapper());
-        $base = ['destinationSelectionSubmitted' => '1', 'destinationSelectionFormat' => 'fallback', 'destinationFallbackSnapshotSignature' => 'fresh'];
-        foreach (['all' => ['all', []], 'none' => ['include', []], 'include' => ['include', [1]], 'exclude' => ['exclude', [1]]] as $mode => [$expectedMode, $indexes]) {
-            self::assertSame(['mode' => $expectedMode, 'indexes' => $indexes, 'signature' => 'fresh'], $mapper->destinationSelection($base + ['destinationFallbackMode' => $mode, 'destinationFallback' => ['1']]));
-        }
-
-        foreach ([$base, $base + ['destinationFallbackMode' => ''], $base + ['destinationFallbackMode' => 'all', 'destinationSnapshotSignature' => 'old'], $base + ['destinationFallbackMode' => 'include', 'destinationSelectionMode' => 'include', 'destinationSelection' => '[1]']] as $invalid) {
-            try {
-                $mapper->destinationSelection($invalid);
-                self::fail('Неполный или смешанный выбор должен быть отклонён.');
+                $mapper->destinationSelection($base + ['destinationSelection' => $json]);
+                self::fail('Некорректный выбор должен быть отклонён.');
             } catch (AppException $exception) {
                 self::assertNotSame('', $exception->getMessage());
             }

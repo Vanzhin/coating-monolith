@@ -34,21 +34,6 @@ final readonly class HmacLocationSnapshotSigner implements LocationSnapshotSigne
         return $this->signMap($context, $map);
     }
 
-    public function refreshTransition(string $context, string $receipt, Location $before, Location $after): ?string
-    {
-        $map = $this->verify($context, $receipt);
-        if (null === $map || null === $before->id || null === $after->id || !$before->id->equals($after->id)) {
-            return null;
-        }
-        $id = (string) $before->id;
-        if (!isset($map[$id]) || !hash_equals($map[$id], $before->snapshotHash())) {
-            return null;
-        }
-        $map[$id] = $after->snapshotHash();
-
-        return $this->signMap($context, $map);
-    }
-
     public function verify(string $context, string $receipt): ?array
     {
         $parts = explode('.', $receipt, 2);

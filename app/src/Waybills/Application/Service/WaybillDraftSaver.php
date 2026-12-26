@@ -28,8 +28,7 @@ final readonly class WaybillDraftSaver
     ) {
     }
 
-    /** @return array<string, array{before: string, after: string}> */
-    public function save(UpdateWaybillCommand $command, string ...$additionalLocationIds): array
+    public function save(UpdateWaybillCommand $command): void
     {
         $waybill = $this->waybills->findOneById($command->waybillId)
             ?? throw new AppException('Путевой лист не найден.', Response::HTTP_NOT_FOUND);
@@ -46,13 +45,6 @@ final readonly class WaybillDraftSaver
         // Управляемый лист мог получить несохранённый номер до прямого вызова хендлера.
         $ownerId = $vehicle->driver()?->getOwnerId() ?? throw new \LogicException('У автомобиля путевого листа нет водителя.');
         $this->waybills->lockNumberCounter($ownerId);
-        foreach ($command->trips as $trip) {
-            if (null !== $trip->coordinateUpdate?->id) {
-                $additionalLocationIds[] = (string) $trip->coordinateUpdate->id;
-            }
-        }
-        $this->locations->lockLocations(...$additionalLocationIds);
-        $coordinateUpdates = $this->locations->updateTripCoordinates(...$command->trips);
         $previous = $this->waybills->findPredecessor($waybill);
         $departure = null === $previous ? $this->locations->actualize($vehicle->initialLocation()) : null;
         $trips = $this->locations->resolveTrips($waybill, $previous, ...$command->trips);
@@ -63,7 +55,5 @@ final readonly class WaybillDraftSaver
             $waybill->changeNumber($command->number);
         }
         $this->waybills->add($waybill);
-
-        return $coordinateUpdates;
     }
 }

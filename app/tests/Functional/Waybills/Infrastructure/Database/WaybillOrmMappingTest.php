@@ -660,13 +660,10 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $this->em->clear();
         $draftForApproval = $repository->findOneById($id);
         self::assertInstanceOf(Waybill::class, $draftForApproval);
-        $signer = new HmacLocationSnapshotSigner('test');
-        $points = [$draftForApproval->trips()[0]->departure(), ...array_map(static fn (RouteLog $trip): Location => $trip->destination->location, $draftForApproval->trips())];
-        $receipt = $signer->sign('waybill-approve-v1|owner|'.$id, ...$points);
         $saver = new WaybillDraftSaver($repository, $vehicles, $access, new WaybillRouteBuilder($repository), new RefuelingOperationBuilder(), $locations);
-        $approve = new ApproveWaybillCommandHandler($repository, $vehicles, $access, $saver, new LocationRepository($registry), $signer);
+        $approve = new ApproveWaybillCommandHandler($repository, $vehicles, $access, $saver, new LocationRepository($registry), new HmacLocationSnapshotSigner('test'));
         try {
-            $this->connection->transactional(fn () => $approve(new ApproveWaybillCommand($id, locationsReceipt: $receipt)));
+            $this->connection->transactional(fn () => $approve(new ApproveWaybillCommand($id)));
             self::fail('Нельзя утвердить лист без данных о топливе.');
         } catch (AppException $exception) {
             self::assertStringContainsString('Заполните данные о топливе', $exception->getMessage());

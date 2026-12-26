@@ -67,8 +67,8 @@ export default class extends Controller {
 
     apply() {
         if (this.pendingSelectionHtml !== null) return;
-        const checked = this.checkboxIndexes(true);
-        const unchecked = this.checkboxIndexes(false);
+        const checked = this.checkboxIds(true);
+        const unchecked = this.checkboxIds(false);
         const mode = this.modeFor(checked, unchecked);
 
         this.writeApplied(mode, checked.length <= unchecked.length ? checked : unchecked);
@@ -210,28 +210,22 @@ export default class extends Controller {
 
     readApplied() {
         const form = this.modalTarget.closest('.wb-sheet-screen').querySelector('#waybill-form') || this.element.closest('form');
-        const signature = form?.querySelector('input[name="destinationSnapshotSignature"]')?.value ?? '';
-        if (signature !== (this.element.dataset.destinationCurrentSignature ?? '')) return new Set();
         const mode = form?.querySelector('input[name="destinationSelectionMode"]')?.value ?? 'all';
         const raw = form?.querySelector('input[name="destinationSelection"]')?.value ?? '[]';
-        let indexes = [];
-        try { indexes = JSON.parse(raw) || []; } catch (e) { /* пустой список */ }
-        const count = this.checkboxCount();
+        let ids = [];
+        try { ids = JSON.parse(raw) || []; } catch (e) { /* пустой список */ }
+        const specified = new Set(Array.isArray(ids) ? ids : []);
         const selected = new Set();
-        if (mode === 'all') {
-            for (let i = 0; i < count; i++) selected.add(i);
-        } else if (mode === 'include') {
-            for (const i of indexes) selected.add(i);
-        } else if (mode === 'exclude') {
-            const excluded = new Set(indexes);
-            for (let i = 0; i < count; i++) if (!excluded.has(i)) selected.add(i);
-        }
+        this.eachCheckbox((box, row) => {
+            const id = row.dataset.destinationId ?? '';
+            if (mode === 'all' || (mode === 'include' && id && specified.has(id)) || (mode === 'exclude' && !specified.has(id))) selected.add(row);
+        });
         return selected;
     }
 
     renderDraft() {
         this.eachCheckbox((box, row) => {
-            box.checked = this.applied.has(Number(row.dataset.destinationIndex));
+            box.checked = this.applied.has(row);
         });
         this.renderVisibility();
     }
@@ -289,12 +283,12 @@ export default class extends Controller {
         });
     }
 
-    checkboxIndexes(checked) {
+    checkboxIds(checked) {
         const result = [];
         this.eachCheckbox((box, row) => {
-            if (box.checked === checked) result.push(Number(row.dataset.destinationIndex));
+            if (box.checked === checked) result.push(row.dataset.destinationId ?? '');
         });
-        result.sort((a, b) => a - b);
+        result.sort();
         return result;
     }
 
@@ -305,15 +299,13 @@ export default class extends Controller {
         return checked.length <= unchecked.length ? 'include' : 'exclude';
     }
 
-    writeApplied(mode, indexes) {
+    writeApplied(mode, ids) {
         const form = this.modalTarget.closest('.wb-sheet-screen').querySelector('#waybill-form') || this.element.closest('form');
         if (!form) return;
         const modeInput = form.querySelector('input[name="destinationSelectionMode"]');
         const selectionInput = form.querySelector('input[name="destinationSelection"]');
-        const signatureInput = form.querySelector('input[name="destinationSnapshotSignature"]');
         if (modeInput) modeInput.value = mode;
-        if (selectionInput) selectionInput.value = JSON.stringify(indexes);
-        if (signatureInput) signatureInput.value = this.element.dataset.destinationCurrentSignature ?? '';
+        if (selectionInput) selectionInput.value = JSON.stringify(ids);
     }
 
     updateCard() {

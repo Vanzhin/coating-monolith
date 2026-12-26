@@ -171,9 +171,6 @@ final class WaybillRouteBuilder
                     $input->pairId,
                     $input->originalDate,
                     $input->originalDestination,
-                    $input->coordinateUpdate,
-                    $input->locationProof,
-                    $input->coordinateOriginal,
                 );
             }
         }

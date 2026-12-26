@@ -53,6 +53,54 @@ export default class WaybillFormController extends Controller {
         });
     }
 
+    editLocation(event) {
+        event.preventDefault();
+        const screen = this.element.closest('.wb-sheet-screen');
+        const editor = screen && this.application.getControllerForElementAndIdentifier(screen, 'location-edit');
+        editor?.openLocation({ ...event.currentTarget.dataset });
+    }
+
+    locationSaved(event) {
+        const screen = this.element.closest('.wb-sheet-screen');
+        if (event.target !== screen) return;
+        const location = event.detail.location;
+        if (this.initialLocationValue?.id === location.id) {
+            this.initialLocationValue = { ...this.initialLocationValue, ...location };
+        }
+        const preservedRows = new Set();
+        for (const row of this.element.querySelectorAll('[data-trip-location-id]')) {
+            if (row.dataset.tripLocationId !== location.id) continue;
+            const host = row.querySelector('[data-controller~="location-fields"]');
+            const fields = host && this.application.getControllerForElementAndIdentifier(host, 'location-fields');
+            if (this.hasPendingLocationInput(row, fields)) {
+                preservedRows.add(row);
+                continue;
+            }
+            const destination = row.querySelector('[data-role="destination"]');
+            if (destination) destination.textContent = location.title ?? location.street ?? '';
+            fields?.applyLocation?.(location);
+        }
+        for (const trigger of this.element.querySelectorAll(`[data-location-id="${CSS.escape(location.id)}"]`)) {
+            if (preservedRows.has(trigger.closest?.('[data-trip-location-id]'))) continue;
+            for (const field of ['country', 'cityType', 'city', 'streetType', 'street', 'house', 'enterprise', 'latitude', 'longitude']) {
+                trigger.dataset[`location${field.charAt(0).toUpperCase()}${field.slice(1)}`] = location[field] ?? '';
+            }
+            trigger.dataset.locationProof = location.approvalProof ?? location.locationProof ?? '';
+        }
+        this.refreshTrips(false);
+        if (preservedRows.size) showToast('В некоторых поездках сохранён незавершённый ввод. Проверьте их перед утверждением.', 'warning');
+    }
+
+    hasPendingLocationInput(row, fields) {
+        if (fields?.hasLocationIdTarget && fields.locationIdTarget.value !== row.dataset.tripLocationId) return true;
+        if (fields?.hasLinkedTarget && fields.linkedTarget.value !== '1') return true;
+        const seen = fields?.seenAddressInput?.()?.value;
+        if (!seen || !fields?.read) return false;
+        const address = fields.read();
+        return ['country', 'city', 'cityType', 'streetType', 'street', 'house', 'enterprise']
+            .map(field => address[field] ?? '').join('|') !== seen;
+    }
+
     add(event) {
         const kind = event.params.kind;
         const rows = this.rows(kind);
@@ -675,8 +723,6 @@ export default class WaybillFormController extends Controller {
         if (linked) linked.value = destination.locationId ? '1' : '0';
         const proof = this.input(added, 'locationProof');
         if (proof) proof.value = destination.locationProof || '';
-        const original = this.input(added, 'coordinateOriginal');
-        if (original) original.value = destination.coordinateOriginal || '';
         const seen = this.input(added, 'seenAddress');
         if (seen) seen.value = destination.locationId
             ? ['country', 'city', 'cityType', 'streetType', 'street', 'house', 'enterprise'].map((field) => destination[field] ?? '').join('|')
@@ -714,7 +760,6 @@ export default class WaybillFormController extends Controller {
         const linked = this.input(row, 'linked');
         if (linked && linked.value !== '1') destination.locationId = '';
         destination.locationProof = this.input(row, 'locationProof')?.value ?? '';
-        destination.coordinateOriginal = this.input(row, 'coordinateOriginal')?.value ?? '';
         const edit = row.querySelector('[data-location-card="destination"] [data-role="location-edit"]');
         if (edit?.dataset.locationId === destination.locationId && !this.input(row, 'latitude')) {
             destination.latitude = edit.dataset.locationLatitude;

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Waybills\Infrastructure\Security;
 
 use App\Waybills\Application\Service\LocationSnapshotConflictException;
+use App\Waybills\Application\Service\LocationSnapshotSigner;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Settlement;
 use App\Waybills\Domain\Aggregate\Route\SettlementType;
@@ -59,35 +60,17 @@ final class HmacLocationSnapshotSignerTest extends TestCase
         $signer->sign('context', $location, $different);
     }
 
-    public function test_refresh_transition_updates_only_a_matching_snapshot(): void
+    public function test_selection_proof_tracks_the_selected_snapshot(): void
     {
         $signer = new HmacLocationSnapshotSigner('secret');
         $before = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Тверская', '1', null, null, null, Uuid::v7());
         $after = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Новая', '1', null, null, null, $before->id);
-        $other = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Другая', '2', null, null, null, Uuid::v7());
-        $receipt = $signer->sign('context', $before, $other);
+        $context = LocationSnapshotSigner::SELECTION_CONTEXT.'user';
+        $proof = $signer->sign($context, $after);
 
-        self::assertSame($signer->sign('context', $after, $other), $signer->refreshTransition('context', $receipt, $before, $after));
-        self::assertSame($receipt, $signer->refreshTransition('context', $receipt, $before, $before));
-        self::assertSame($signer->sign('context', $before, $other), $receipt);
-    }
-
-    public function test_refresh_transition_rejects_unverified_or_incompatible_snapshots(): void
-    {
-        $signer = new HmacLocationSnapshotSigner('secret');
-        $before = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Тверская', '1', null, null, null, Uuid::v7());
-        $after = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Новая', '1', null, null, null, $before->id);
-        $other = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Другая', '2', null, null, null, Uuid::v7());
-        $withoutId = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Тверская', '1');
-        $receipt = $signer->sign('context', $before);
-
-        self::assertNull($signer->refreshTransition('other-context', $receipt, $before, $after));
-        self::assertNull($signer->refreshTransition('context', 'invalid', $before, $after));
-        self::assertNull($signer->refreshTransition('context', $receipt, $withoutId, $after));
-        self::assertNull($signer->refreshTransition('context', $receipt, $before, $withoutId));
-        self::assertNull($signer->refreshTransition('context', $receipt, $before, $other));
-        self::assertNull($signer->refreshTransition('context', $receipt, $other, $other));
-        self::assertNull($signer->refreshTransition('context', $receipt, $after, $before));
+        self::assertSame([(string) $after->id => $after->snapshotHash()], $signer->verify($context, $proof));
+        self::assertNotSame($signer->sign($context, $before), $proof);
+        self::assertNull($signer->verify(LocationSnapshotSigner::SELECTION_CONTEXT.'another-user', $proof));
     }
 
     public function test_verify_accepts_a_payload_whose_length_is_a_multiple_of_four(): void

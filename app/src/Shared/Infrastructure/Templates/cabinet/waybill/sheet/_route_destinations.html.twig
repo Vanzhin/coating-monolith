@@ -1,6 +1,6 @@
 {# Общий список точек «Моих маршрутов» с действиями редактирования/удаления.
    Выбор для автоподбора живёт отдельно в модалке/fallback и не дублируется здесь.
-   Ожидает: routeDestinations, canEditRoutes, locked, destinationSnapshotSignature. #}
+   Ожидает: routeDestinations, canEditRoutes, locked. #}
 {% for destination in routeDestinations %}
     {% set routeTitle = destination.enterprise ?: (destination.location.city ? destination.location.city.name : destination.location.street) %}
     {% set canEditPoint = canEditRoutes and not locked and destination.location.id is not null and locationPermissions[destination.location.id]|default(false) %}
@@ -21,11 +21,16 @@
          data-route-distance="{{ destination.distance }}"
          {% if canEditPoint %}title="Редактировать точку"{% endif %}>
         {% include 'cabinet/waybill/location/_route_card.html.twig' with {routeTitle: routeTitle, address: destination.location.toString(), distance: destination.distance} only %}
+        {% if canEditPoint %}<noscript><a href="{{ path('app_cabinet_waybill_location_edit_page', {id: destination.location.id}) }}" target="_blank" rel="noopener">Изменить точку в новой вкладке</a></noscript>{% endif %}
         {% if canEditRoutes and not locked %}
             <div class="dropdown wb-route-menu">
                 <button type="button" class="btn btn-sm btn-link text-body-secondary p-1" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Действия с точкой «{{ routeTitle }}»" title="Действия с точкой"><i class="bi bi-three-dots-vertical"></i></button>
                 <ul class="dropdown-menu dropdown-menu-end">
                     {% if canEditPoint %}
+                    <li>
+                        <button type="button" class="dropdown-item" data-action="route-destination-modal#editLocation"><i class="bi bi-pencil me-2"></i>Изменить точку</button>
+                    </li>
+                    {% endif %}
                     <li>
                         <button type="button" class="dropdown-item" data-action="route-destination-modal#edit"
                                 data-route-index="{{ loop.index0 }}"
@@ -40,15 +45,14 @@
                                 data-route-enterprise="{{ destination.enterprise ?? '' }}"
                                 data-route-latitude="{{ destination.location.latitude ?? '' }}"
                                 data-route-longitude="{{ destination.location.longitude ?? '' }}"
-                                data-route-distance="{{ destination.distance }}"><i class="bi bi-pencil me-2"></i>Редактировать</button>
+                                data-route-distance="{{ destination.distance }}"><i class="bi bi-pencil me-2"></i>Изменить расстояние</button>
                     </li>
-                    {% endif %}
-                    <li>
+                    {% if destination.location.id %}<li>
                         <button type="button" class="dropdown-item text-danger" data-bs-toggle="modal" data-bs-target="#deleteModal"
                                 data-bs-title="точку «{{ routeTitle }}»"
-                                data-bs-url="{{ path('app_cabinet_waybills_profile_destination_delete', {index: loop.index0}) }}"
-                                data-bs-snapshot="{{ destinationSnapshotSignature }}"><i class="bi bi-trash me-2"></i>Удалить</button>
-                    </li>
+                                data-bs-location-id="{{ destination.location.id }}"
+                                data-bs-url="{{ path('app_cabinet_waybills_profile_destination_delete_by_location', {locationId: destination.location.id}) }}"><i class="bi bi-trash me-2"></i>Удалить</button>
+                    </li>{% endif %}
                 </ul>
             </div>
         {% endif %}

@@ -1,6 +1,6 @@
 {% for destination in routeDestinations %}
     {% set routeTitle = destination.enterprise ?: (destination.location.city ? destination.location.city.name : destination.location.street) %}
-    {% set isChecked = selectedDestinationIndexes is null or loop.index0 in selectedDestinationIndexes %}
+    {% set isChecked = selectedDestinationIndexes is null or (destination.location.id ~ '') in selectedDestinationIndexes %}
     <label class="wb-select-row" data-destination-index="{{ loop.index0 }}" data-destination-id="{{ destination.location.id ?? '' }}" data-destination-text="{{ (routeTitle ~ ' ' ~ destination.location.toString() ~ ' ' ~ destination.location.country)|lower }}">
         <input type="checkbox"{% if isChecked %} checked{% endif %} aria-label="В автоподбор: {{ routeTitle }}, {{ destination.location.toString() }}, {{ destination.distance }} км" data-action="change->destination-selection#change">
         <span class="wb-select-body">

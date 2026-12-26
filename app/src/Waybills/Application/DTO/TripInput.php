@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Waybills\Application\DTO;
 
 use App\Waybills\Domain\Aggregate\Route\Destination;
-use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\RouteLogOrigin;
 use Symfony\Component\Uid\Uuid;
 
@@ -19,9 +18,6 @@ final readonly class TripInput
         public ?Uuid $pairId = null,
         public ?\DateTimeImmutable $originalDate = null,
         public ?Destination $originalDestination = null,
-        public ?Location $coordinateUpdate = null,
-        public string $locationProof = '',
-        public ?Location $coordinateOriginal = null,
     ) {
     }
 }

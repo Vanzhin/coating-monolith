@@ -7,30 +7,12 @@ namespace App\Tests\Unit\Waybills\Infrastructure\Controller\Waybill;
 use App\Waybills\Infrastructure\Controller\Waybill\WaybillController;
 use App\Waybills\Infrastructure\Controller\Waybill\WaybillFormMapper;
 use App\Waybills\Infrastructure\Mapper\LocationFormMapper;
-use App\Waybills\Domain\Aggregate\Route\Location;
-use App\Waybills\Domain\Aggregate\Route\Settlement;
-use App\Waybills\Domain\Aggregate\Route\SettlementType;
-use App\Shared\Infrastructure\Exception\AppException;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Uid\Uuid;
 
 final class WaybillControllerLegacyAddressTest extends TestCase
 {
-    public function test_new_automatic_row_cannot_replace_disappeared_edited_row(): void
-    {
-        $controller = (new \ReflectionClass(WaybillController::class))->newInstanceWithoutConstructor();
-        $id = (string) Uuid::v7();
-        $after = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Лесная', '1', latitude: 1.0, longitude: 2.0, id: Uuid::fromString($id));
-        $pending = [$id => ['proofs' => ['same-deterministic-proof'], 'after' => $after]];
-        $guard = new \ReflectionMethod($controller, 'assertPendingChangesRetained');
-        $newRow = ['locationId' => $id, 'locationProof' => null, 'latitude' => '1', 'longitude' => '2'];
-
-        $guard->invoke($controller, [array_replace($newRow, ['locationProof' => 'same-deterministic-proof'])], $pending);
-        $this->expectException(AppException::class);
-        $guard->invoke($controller, [$newRow], $pending);
-    }
-
     public function test_old_form_survives_post_and_error_rerender_but_edits_are_detached(): void
     {
         $locationId = Uuid::v7();

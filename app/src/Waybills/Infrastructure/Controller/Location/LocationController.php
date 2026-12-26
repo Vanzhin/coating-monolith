@@ -135,13 +135,7 @@ final class LocationController extends AbstractController
             return new JsonResponse($payload, $exception->getCode() ?: Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
-        $payload = $this->presentForSelection($result->location);
-        $receipt = $this->refreshReceipt($request, $result);
-        if (null !== $receipt) {
-            $payload['receipt'] = $receipt;
-        }
-
-        return $this->json($payload);
+        return $this->json($this->presentForSelection($result->location));
     }
 
     private function originalLocation(Request $request, string $id): Location
@@ -162,20 +156,5 @@ final class LocationController extends AbstractController
             'canEdit' => $canEdit ?? $this->locations->canEditReference($location),
             'approvalProof' => $this->signer->sign(LocationSnapshotSigner::SELECTION_CONTEXT.$this->access->currentUserId(), $location),
         ];
-    }
-
-    /**
-     * Обновлённая подпись увиденных точек: после явного сохранения точки форма
-     * подтверждает уже новые данные, а не требует перезагрузки и потери ввода.
-     */
-    private function refreshReceipt(Request $request, UpdateLocationCommandResult $result): ?string
-    {
-        $waybillId = $request->request->getString('waybillId');
-        $receipt = $request->request->getString('receipt');
-        if ('' === $waybillId || '' === $receipt || !Uuid::isValid($waybillId) || null === $result->before) {
-            return null;
-        }
-
-        return $this->signer->refreshTransition('waybill-approve-v1|'.$this->access->currentUserId().'|'.$waybillId, $receipt, $result->before, $result->location);
     }
 }

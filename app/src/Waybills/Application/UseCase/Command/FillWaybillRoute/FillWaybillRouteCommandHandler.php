@@ -8,15 +8,12 @@ use App\Shared\Application\Command\CommandHandlerInterface;
 use App\Shared\Domain\ValueObject\DateTimeInterval;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Shared\Infrastructure\Exception\ForbiddenException;
-use App\Waybills\Application\DTO\TripInput;
 use App\Waybills\Application\Service\AccessControl\WaybillAccessControl;
 use App\Waybills\Application\Service\LocationCatalog;
-use App\Waybills\Application\Service\RouteSnapshotSigner;
 use App\Waybills\Application\Service\WaybillRouteBuilder;
 use App\Waybills\Application\UseCase\Command\CreateWaybill\CreateWaybillCommand;
 use App\Waybills\Application\UseCase\Command\UpdateWaybill\UpdateWaybillCommand;
 use App\Waybills\Domain\Aggregate\Waybill\OdometerRange;
-use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Waybill\Waybill;
 use App\Waybills\Domain\Repository\VehicleRepositoryInterface;
 use App\Waybills\Domain\Repository\WaybillRepositoryInterface;
@@ -35,7 +32,6 @@ final readonly class FillWaybillRouteCommandHandler implements CommandHandlerInt
         private WaybillRouteFiller $filler,
         private ProductionCalendar $calendar,
         private LocationCatalog $locations,
-        private RouteSnapshotSigner $signer,
     ) {
     }
 
@@ -56,8 +52,6 @@ final readonly class FillWaybillRouteCommandHandler implements CommandHandlerInt
         $previous = $this->waybills->findPredecessor($waybill);
         $departure = null === $previous ? $this->locations->actualize($vehicle->initialLocation()) : null;
         $trips = $this->locations->restoreTripCoordinates($waybill, $settings, $previous, ...$source->trips);
-        $changes = $this->locations->pendingTripCoordinateChanges(...$source->trips);
-        $trips = $this->overlayTripCoordinates($trips, $changes);
         $fixedRoute = $this->routes->buildFixedWithDeparture($waybill, $source->period, $previous, $source->routePresent, $departure, ...$trips);
         if (null === $fixedRoute) {
             throw new AppException('Для автоматического заполнения укажите маршрут.');
@@ -68,21 +62,15 @@ final readonly class FillWaybillRouteCommandHandler implements CommandHandlerInt
         $fillSettings = $settings;
         $restrictedPositions = $fullPositions;
         if (null !== $command->destinationMode) {
-            $signature = $command->snapshotSignature;
-            if (null === $signature || '' === $signature) {
-                throw new AppException('Выбор направлений не подтверждён. Обновите страницу и повторите операцию.');
-            }
-            if (!$this->signer->verify($driver->getId(), $settings, $signature)) {
-                throw new AppException('Направления изменились. Обновите страницу и выберите направления заново.');
-            }
+            $positions = $settings->destinationPositionsById(...$command->destinationIds);
             [$fillSettings, $restrictedPositions] = match ($command->destinationMode) {
                 'all' => [$settings, $fullPositions],
-                'include' => [$settings->onlyDestinations(...$command->destinationIndexes), $command->destinationIndexes],
-                'exclude' => [$settings->exceptDestinations(...$command->destinationIndexes), array_values(array_filter($fullPositions, static fn (int $position): bool => !in_array($position, $command->destinationIndexes, true)))],
+                'include' => [$settings->onlyDestinations(...$positions), $positions],
+                'exclude' => [$settings->exceptDestinations(...$positions), array_values(array_filter($fullPositions, static fn (int $position): bool => !in_array($position, $positions, true)))],
                 default => throw new AppException('Некорректный режим выбора направлений.'),
             };
+            $settings->assertSelectedDestinationsHaveUniqueIds($fillSettings);
         }
-
         $result = $this->filler->fill(
             $fillSettings,
             $source->period,
@@ -110,28 +98,6 @@ final readonly class FillWaybillRouteCommandHandler implements CommandHandlerInt
         }
 
         return FillWaybillRouteCommandResult::success($route, $usedDestinations);
-    }
-
-    /**
-     * @param list<TripInput> $trips
-     * @param array<string, array{after: \App\Waybills\Domain\Aggregate\Route\Location}> $changes
-     * @return list<TripInput>
-     */
-    private function overlayTripCoordinates(array $trips, array $changes): array
-    {
-        return array_map(static function (TripInput $trip) use ($changes): TripInput {
-            $id = $trip->destination->location->id;
-            $change = null === $id ? null : ($changes[(string) $id] ?? null);
-            if (null === $change) {
-                return $trip;
-            }
-
-            return new TripInput(
-                $trip->id, $trip->date, new Destination($change['after'], $trip->destination->distance),
-                $trip->origin, $trip->pairId, $trip->originalDate, $trip->originalDestination,
-                $trip->coordinateUpdate, $trip->locationProof, $trip->coordinateOriginal,
-            );
-        }, $trips);
     }
 
     /** @return array{Waybill, int} */

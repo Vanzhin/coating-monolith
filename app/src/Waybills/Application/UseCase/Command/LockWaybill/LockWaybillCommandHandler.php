@@ -16,7 +16,7 @@ final readonly class LockWaybillCommandHandler implements CommandHandlerInterfac
 
     public function __invoke(LockWaybillCommand $command): bool
     {
-        $result = $this->commands->execute(new ApproveWaybillCommand($command->waybillId, $command->expectedVersion, locationsReceipt: $command->locationsReceipt));
+        $result = $this->commands->execute(new ApproveWaybillCommand($command->waybillId, $command->expectedVersion));
         \assert(is_bool($result));
 
         return $result;

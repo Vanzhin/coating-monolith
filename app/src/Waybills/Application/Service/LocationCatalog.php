@@ -225,107 +225,6 @@ final readonly class LocationCatalog
         }
     }
 
-    /**
-     * Подготовка ввода не изменяет справочник и используется также при предпросмотре маршрута.
-     *
-     * @return array<string, array{before: Location, after: Location, proofs: list<string>}>
-     */
-    public function pendingTripCoordinateChanges(TripInput ...$trips): array
-    {
-        $changes = [];
-        $proofs = [];
-        foreach ($trips as $trip) {
-            $coordinates = $trip->coordinateUpdate;
-            $reference = $trip->destination->location;
-            $verified = [];
-            if ($reference->isReference() && null !== $reference->id && '' !== $trip->locationProof) {
-                $id = (string) $reference->id;
-                $verified = $this->seenLocations($trip->locationProof);
-                if (!isset($verified[$id])) {
-                    throw new LocationSnapshotConflictException();
-                }
-                $proofs[$id][] = $trip->locationProof;
-            }
-            if (null === $coordinates) {
-                continue;
-            }
-            if (!$reference->isReference() || null === $coordinates->id || !$reference->hasSameIdentity($coordinates)) {
-                throw new AppException('Некорректная точка для изменения координат.');
-            }
-            $id = (string) $coordinates->id;
-            $current = $this->findById($coordinates->id)->snapshot();
-            $original = $trip->coordinateOriginal;
-            if (null !== $original) {
-                if (!$reference->hasSameIdentity($original) || '' === $trip->locationProof
-                    || !isset($verified[$id]) || !hash_equals($verified[$id], $original->snapshotHash())) {
-                    throw new LocationSnapshotConflictException($current);
-                }
-            } elseif ('' !== $trip->locationProof && !hash_equals($verified[$id], $current->snapshotHash())) {
-                // Без исходной пары невозможно отличить неизменённый ввод старого
-                // клиента от правки, которую конкурент уже успел записать.
-                throw new LocationSnapshotConflictException($current);
-            }
-            if (($original ?? $current)->hasSameCoordinates($coordinates)) {
-                continue;
-            }
-            if ('' === $trip->locationProof || !isset($verified[$id])) {
-                throw new LocationSnapshotConflictException($current);
-            }
-            $updated = Location::fromArray([
-                ...$current->jsonSerialize(),
-                'latitude' => $coordinates->latitude,
-                'longitude' => $coordinates->longitude,
-            ]);
-            if (isset($changes[$id]) && !$changes[$id]['after']->hasSameCoordinates($updated)) {
-                throw new LocationSnapshotConflictException(message: 'Для одной точки указаны разные координаты.');
-            }
-            $changes[$id] ??= ['before' => $current, 'after' => $updated, 'proofs' => [], 'original' => $original ?? $current];
-            $changes[$id]['proofs'][] = $trip->locationProof;
-        }
-        foreach ($proofs as $id => $locationProofs) {
-            $this->seenLocations(...$locationProofs);
-            if (isset($changes[$id])) {
-                $changes[$id]['proofs'] = $locationProofs;
-            }
-        }
-        ksort($changes);
-
-        return $changes;
-    }
-
-    /** @return array<string, array{before: string, after: string}> */
-    public function updateTripCoordinates(TripInput ...$trips): array
-    {
-        $ids = [];
-        foreach ($trips as $trip) {
-            if (null !== $trip->coordinateUpdate?->id) {
-                if (!$trip->destination->location->isReference() || !$trip->destination->location->hasSameIdentity($trip->coordinateUpdate)) {
-                    throw new AppException('Некорректная точка для изменения координат.');
-                }
-                $ids[] = (string) $trip->coordinateUpdate->id;
-            }
-        }
-        $this->lockLocations(...$ids);
-        $updates = [];
-        foreach ($this->pendingTripCoordinateChanges(...$trips) as $id => $change) {
-            $seen = $this->seenLocations(...$change['proofs']);
-            [$before, $updated] = $this->updateExistingWithTransition($change['after'], $seen);
-            $updates[$id] = ['before' => $before->snapshotHash(), 'after' => $updated->snapshotHash()];
-        }
-
-        return $updates;
-    }
-
-    /** Блокирует точки в едином порядке до изменения или утверждения. */
-    public function lockLocations(string ...$ids): void
-    {
-        $ids = array_values(array_unique($ids));
-        sort($ids);
-        foreach ($ids as $id) {
-            $this->locations->findOneById($id, forUpdate: true);
-        }
-    }
-
     /** @return list<TripInput> */
     public function resolveTrips(?Waybill $waybill, ?RouteLog $previous, TripInput ...$trips): array
     {
@@ -339,7 +238,7 @@ final readonly class LocationCatalog
         return array_map(function (TripInput $trip, TripInput $input) use ($originals, $waybill, $previous): TripInput {
             $address = $trip->destination->location;
             if ($input->destination->location->isReference()) {
-                // Ссылка уже разрешена из справочника, включая подтверждённую правку координат.
+                // Ссылка уже разрешена из справочника.
                 return $trip;
             }
             $original = null === $trip->id ? null : ($originals[(string) $trip->id] ?? null);
@@ -412,9 +311,6 @@ final readonly class LocationCatalog
             $trip->pairId,
             $trip->originalDate,
             $original,
-            $trip->coordinateUpdate,
-            $trip->locationProof,
-            $trip->coordinateOriginal,
         );
     }
 

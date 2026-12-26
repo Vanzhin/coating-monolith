@@ -5,11 +5,15 @@
 {% set destinationStreet = trip.street|default('') %}
 {% if departureStreet and departureStreetType and not (departureStreet|lower starts with (departureStreetType.abbreviation()|lower ~ ' ')) %}{% set departureStreet = departureStreetType.abbreviation() ~ ' ' ~ departureStreet %}{% endif %}
 {% if destinationStreet and destinationStreetType and not (destinationStreet|lower starts with (destinationStreetType.abbreviation()|lower ~ ' ')) %}{% set destinationStreet = destinationStreetType.abbreviation() ~ ' ' ~ destinationStreet %}{% endif %}
-{% set departureText = [departure.country, departure.city, departureStreet, departure.house, departure.enterprise|default('')]|filter(value => value)|join(', ') %}
+{% set departureText = [departure.country|default(''), departure.city|default(''), departureStreet, departure.house|default(''), departure.enterprise|default('')]|filter(value => value)|join(', ') %}
 {% set destinationText = [trip.country|default(''), trip.city|default(''), destinationStreet, trip.house|default(''), trip.enterprise|default('')]|filter(value => value)|join(', ') %}
-{% set hasContent = trip.date or trip.distance or destinationText %}
+{% set hasContent = trip.date|default('') or trip.distance|default('') or destinationText %}
 {% set locationId = trip.locationId|default('') %}
 {% set linked = trip.linked is defined ? trip.linked == '1' : locationId is not empty %}
+{% set seenAddress = trip.seenAddress|default('') %}
+{% set submittedAddress = [trip.country|default(''), trip.city|default(''), trip.cityType|default(''), trip.streetType|default(''), trip.street|default(''), trip.house|default(''), trip.enterprise|default('')]|join('|') %}
+{% set legacyAddress = [trip.country|default(''), trip.city|default(''), trip.cityType|default(''), trip.street|default(''), trip.house|default(''), trip.enterprise|default('')]|join('|') %}
+{% set manualAddress = linked and seenAddress and (trip.country|default('') or trip.city|default('') or trip.street|default('') or trip.house|default('') or trip.streetType is defined or trip.latitude is defined or trip.longitude is defined) and submittedAddress != seenAddress and (trip.streetType is defined or legacyAddress != seenAddress) %}
 {% set destinationCardId = linked and (locationId matches '/^[0-9a-fA-F-]{36}$/') ? locationId : '' %}
 {% set departureCardId = departure.locationId is defined ? departure.locationId : departure.id|default('') %}
 {% if (departure.linked is defined and departure.linked != '1') or not (departureCardId matches '/^[0-9a-fA-F-]{36}$/') %}{% set departureCardId = '' %}{% endif %}
@@ -22,22 +26,17 @@
                 <span class="wb-trip-point"><span class="wb-trip-dot" aria-hidden="true"></span><span class="from" data-role="departure">{{ departureText }}</span></span>
                 <span class="wb-trip-point wb-trip-point--to"><span class="wb-trip-dot wb-trip-dot--to" aria-hidden="true"></span><b data-role="destination">{{ destinationText ?: 'Новая поездка' }}</b></span>
             </span>
-            <span class="wb-trip-dist" data-role="trip-distance">{{ trip.distance ? trip.distance ~ ' км' : '' }}</span>
+            <span class="wb-trip-dist" data-role="trip-distance">{{ trip.distance|default('') ? trip.distance ~ ' км' : '' }}</span>
             <span class="wb-badge {{ automatic ? 'wb-badge--auto' : 'wb-badge--manual' }}">{{ automatic ? 'Авто' : 'Ручная' }}</span>
             <span class="wb-trip-warning" data-role="trip-date-warning" hidden><i class="bi bi-exclamation-triangle" aria-hidden="true"></i><span data-role="trip-date-warning-text"></span></span>
-            <span class="wb-trip-date visually-hidden" data-role="trip-date">{{ trip.date ? trip.date|slice(8, 2) ~ '.' ~ trip.date|slice(5, 2) ~ '.' ~ trip.date|slice(0, 4) : '' }}</span>
+            <span class="wb-trip-date visually-hidden" data-role="trip-date">{{ trip.date|default('') ? trip.date|slice(8, 2) ~ '.' ~ trip.date|slice(5, 2) ~ '.' ~ trip.date|slice(0, 4) : '' }}</span>
         </summary>
         <div class="waybill-trip-content wb-trip-body">
             <strong data-role="row-title" class="visually-hidden">Поездка {{ number }}</strong>
-            <input type="hidden" name="trips[{{ index }}][id]" value="{{ trip.id }}">
+            <input type="hidden" name="trips[{{ index }}][id]" value="{{ trip.id|default('') }}">
             <input type="hidden" name="trips[{{ index }}][origin]" value="{{ automatic ? 'automatic' : 'manual' }}">
             <input type="hidden" name="trips[{{ index }}][seenAddress]" value="{{ trip.seenAddress|default('')|e('html_attr') }}">
             <input type="hidden" name="trips[{{ index }}][locationProof]" value="{{ linked ? (trip.locationProof is defined and trip.locationProof is not null ? trip.locationProof : locationProofs[locationId]|default('')) : '' }}">
-            <input type="hidden" name="trips[{{ index }}][coordinateOriginal]" value="{{ trip.coordinateOriginal|default('')|e('html_attr') }}">
-            {% if linked and ((trip.latitude is not defined and trip.longitude is not defined) or trip.coordinatesOmitted|default('') == '1') %}
-                <input type="hidden" name="trips[{{ index }}][coordinatesOmitted]" value="1">
-                <label class="wb-hint"><input type="checkbox" name="trips[{{ index }}][editCoordinates]" value="1" {{ trip.editCoordinates|default('') == '1' ? 'checked' : '' }}> Изменить или очистить координаты точки</label>
-            {% endif %}
             <input type="hidden" name="trips[{{ index }}][pairId]" value="{{ trip.pairId|default('') }}">
             <input type="hidden" name="trips[{{ index }}][originalDate]" value="{{ trip.originalDate|default('') }}">
             <input type="hidden" name="trips[{{ index }}][originalDistance]" value="{{ trip.originalDistance|default('') }}">
@@ -53,12 +52,12 @@
             <input type="hidden" name="trips[{{ index }}][originalLongitude]" value="{{ trip.originalLongitude|default('') }}">
             <div class="row g-2 mb-2">
                 <div class="col-6">
-                    {% include 'components/date_picker.html.twig' with {id: 'trip-date', index: index, name: 'trips[' ~ index ~ '][date]', value: trip.date, label: 'Дата'} %}
+                    {% include 'components/date_picker.html.twig' with {id: 'trip-date', index: index, name: 'trips[' ~ index ~ '][date]', value: trip.date|default(''), label: 'Дата'} %}
                 </div>
                 <div class="col-6">
                     <div class="wb-field"><div class="wb-field-body">
                         <label class="wb-field-label" for="trip-distance-{{ index }}">Расстояние, км</label>
-                        <input id="trip-distance-{{ index }}" name="trips[{{ index }}][distance]" value="{{ trip.distance }}" class="wb-field-control" type="number" min="1" step="1" data-action="input->waybill-form#recalculate">
+                        <input id="trip-distance-{{ index }}" name="trips[{{ index }}][distance]" value="{{ trip.distance|default('') }}" class="wb-field-control" type="number" min="1" step="1" data-action="input->waybill-form#recalculate">
                     </div></div>
                 </div>
             </div>
@@ -76,7 +75,8 @@
                 </div>
                 <div class="wb-meta-v" data-role="destination">{{ destinationText ?: 'Новая поездка' }}</div>
                 {% include 'cabinet/waybill/location/_card_actions.html.twig' with {location: trip, cardAction: 'edit', cardSide: 'destination'} %}
-                {% include 'cabinet/waybill/location/_fields.html.twig' with {name: 'trips[' ~ index ~ ']', location: trip, key: 'trip-' ~ index, idField: 'locationId', inputAction: 'input->waybill-form#refreshTripLocations', settlementTypes: settlementTypes, card: true, linked: linked, linkedField: 'trips[' ~ index ~ '][linked]', newLocation: index == '__i__'} %}
+                {% if not locked and linked and locationId %}<noscript><button type="submit" class="btn btn-sm btn-outline-secondary" name="manualTrip" value="{{ index }}" formnovalidate>Сменить на адрес вручную</button></noscript>{% endif %}
+                {% include 'cabinet/waybill/location/_fields.html.twig' with {name: 'trips[' ~ index ~ ']', location: trip, key: 'trip-' ~ index, idField: 'locationId', inputAction: 'input->waybill-form#refreshTripLocations', settlementTypes: settlementTypes, card: true, linked: linked, linkedField: 'trips[' ~ index ~ '][linked]', newLocation: index == '__i__', referenceOnly: not manualAddress, coordinatesReadonly: linked and locationId is not empty and not manualAddress} %}
             </div>
             {% if not locked %}<div class="wb-trip-footer"><button type="button" class="btn btn-sm btn-outline-danger w-100" data-bs-toggle="modal" data-bs-target="#deleteModal" data-bs-title="поездку" data-waybill-delete-trip data-waybill-form-js-control hidden><i class="bi bi-trash" aria-hidden="true"></i> Удалить поездку</button></div>{% endif %}
         </div>

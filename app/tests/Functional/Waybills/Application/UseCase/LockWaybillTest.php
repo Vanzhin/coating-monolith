@@ -9,7 +9,6 @@ use App\Shared\Domain\Aggregate\ValueObject\Email;
 use App\Shared\Domain\Aggregate\ValueObject\PositiveNumber;
 use App\Shared\Domain\Audit\TrackedClassRepositoryInterface;
 use App\Shared\Domain\Security\AuthUserInterface;
-use App\Shared\Domain\Security\SystemUser;
 use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Audit\CachedAuditPolicy;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000000;
@@ -32,10 +31,10 @@ use App\Shared\Infrastructure\Database\Migrations\Version20261212000000;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Shared\Infrastructure\Exception\ForbiddenException;
 use App\Tests\Support\AuthenticatesActorTrait;
-use App\Waybills\Application\Service\LocationSnapshotSigner;
 use App\Waybills\Application\UseCase\Command\LockWaybill\LockWaybillCommand;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
+use App\Waybills\Domain\Aggregate\Location\Location as CatalogLocation;
 use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
@@ -126,14 +125,48 @@ final class LockWaybillTest extends KernelTestCase
         self::assertNull($reconciliation['draft_waybill_id']);
     }
 
-    public function test_lock_without_the_viewed_locations_receipt_is_rejected(): void
+    public function test_lock_without_receipt_freezes_current_catalog_locations(): void
+    {
+        $base = new CatalogLocation(Uuid::v7(), 'owner', new Location('Россия', new Settlement('База', SettlementType::City), 'Старая', '1'), new \DateTimeImmutable());
+        $destination = new CatalogLocation(Uuid::v7(), 'owner', new Location('Россия', new Settlement('Клиент', SettlementType::City), 'Старая', '1'), new \DateTimeImmutable());
+        $this->em->persist($base);
+        $this->em->persist($destination);
+        $this->em->flush();
+        [$sheet] = $this->createSheet($base->snapshot(), $destination->snapshot());
+        $base->change(new Location('Россия', new Settlement('База', SettlementType::City), 'Новая база', '2'), new \DateTimeImmutable());
+        $destination->change(new Location('Россия', new Settlement('Клиент', SettlementType::City), 'Новый клиент', '2'), new \DateTimeImmutable());
+        $this->em->flush();
+        $this->em->clear();
+
+        self::assertTrue($this->bus->execute(new LockWaybillCommand($sheet->getId(), 1)));
+        $this->em->clear();
+        $stored = $this->waybills->findOneById($sheet->getId());
+        self::assertNotNull($stored);
+        self::assertTrue($stored->isLocked());
+        self::assertSame('Новая база', $stored->trips()[0]->departure()->street);
+        self::assertSame('Новый клиент', $stored->trips()[0]->destination->location->street);
+        self::assertSame('Новая база', $stored->trips()[1]->destination->location->street);
+
+        $base = $this->em->find(CatalogLocation::class, $base->getId());
+        $destination = $this->em->find(CatalogLocation::class, $destination->getId());
+        $base->change(new Location('Россия', new Settlement('База', SettlementType::City), 'Поздняя база', '3'), new \DateTimeImmutable());
+        $destination->change(new Location('Россия', new Settlement('Клиент', SettlementType::City), 'Поздний клиент', '3'), new \DateTimeImmutable());
+        $this->em->flush();
+        $this->em->clear();
+        $stored = $this->waybills->findOneById($sheet->getId());
+        self::assertSame('Новая база', $stored->trips()[0]->departure()->street);
+        self::assertSame('Новый клиент', $stored->trips()[0]->destination->location->street);
+        self::assertSame('Новая база', $stored->trips()[1]->destination->location->street);
+    }
+
+    public function test_lock_rejects_stale_waybill_version(): void
     {
         [$sheet] = $this->createSheet();
         try {
-            $this->bus->execute(new LockWaybillCommand($sheet->getId()));
-            self::fail('Нельзя утвердить лист без подтверждения просмотренных точек.');
+            $this->bus->execute(new LockWaybillCommand($sheet->getId(), 0));
+            self::fail('Устаревшую версию листа нельзя утвердить.');
         } catch (AppException $exception) {
-            self::assertStringContainsString('точек маршрута изменились', $exception->getMessage());
+            self::assertStringContainsString('Путевой лист изменился', $exception->getMessage());
         }
         $this->em->clear();
         self::assertFalse($this->waybills->findOneById($sheet->getId())?->isLocked());
@@ -261,22 +294,14 @@ final class LockWaybillTest extends KernelTestCase
 
     private function lockCommand(Waybill $sheet): LockWaybillCommand
     {
-        $locations = [];
-        foreach ($sheet->trips() as $trip) {
-            $locations[] = $trip->departure();
-            $locations[] = $trip->destination->location;
-        }
-        $signer = static::getContainer()->get(LocationSnapshotSigner::class);
-        $receipt = $signer->sign('waybill-approve-v1|'.SystemUser::ID.'|'.$sheet->getId(), ...$locations);
-
-        return new LockWaybillCommand($sheet->getId(), locationsReceipt: $receipt);
+        return new LockWaybillCommand($sheet->getId());
     }
 
     /** @return array{Waybill, Vehicle} */
-    private function createSheet(): array
+    private function createSheet(?Location $base = null, ?Location $destination = null): array
     {
-        $base = new Location('Россия', new Settlement('База', SettlementType::City), 'Транспортная', '1');
-        $destination = new Location('Россия', new Settlement('Клиент', SettlementType::City), 'Транспортная', '1');
+        $base ??= new Location('Россия', new Settlement('База', SettlementType::City), 'Транспортная', '1');
+        $destination ??= new Location('Россия', new Settlement('Клиент', SettlementType::City), 'Транспортная', '1');
         $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), $base, 100000, BigDecimal::of(10));
         $driver = new DriverProfile(Uuid::v7(), 'owner', new DriverDetails(FullName::of('Тестовый', 'водитель'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), $base);
         $vehicle->enter($driver);

@@ -77,7 +77,6 @@ use App\Waybills\Infrastructure\Repository\LocationRepository;
 use App\Waybills\Infrastructure\Repository\VehicleRepository;
 use App\Waybills\Infrastructure\Repository\WaybillRepository;
 use App\Waybills\Infrastructure\Security\HmacLocationSnapshotSigner;
-use App\Waybills\Infrastructure\Security\HmacRouteSnapshotSigner;
 use Brick\Math\BigDecimal;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
@@ -185,7 +184,6 @@ final class WaybillConcurrencyTest extends KernelTestCase
             $worker = $this->startWorker([
                 'operation' => $operation, 'vehicle' => $this->vehicle->getId(), 'waybill' => $draftId,
                 'location' => (string) $location->getId(),
-                'proof' => (new HmacLocationSnapshotSigner('test'))->sign(LocationSnapshotSigner::SELECTION_CONTEXT.'owner', $location->snapshot()),
             ]);
             $this->assertWorkerIsBlocked($worker['pid']);
             self::assertSame((string) $location->getId(), $this->first->fetchOne('SELECT id FROM waybills_location WHERE id = ? FOR UPDATE NOWAIT', [(string) $location->getId()]));
@@ -1048,7 +1046,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
     }
 
     #[DataProvider('manualApprovalCases')]
-    public function test_approval_matches_manual_rows_and_does_not_accept_unseen_coordinates(string $case): void
+    public function test_approval_accepts_manual_rows_without_receipts(string $case): void
     {
         $catalogAddress = new Location('Россия', new Settlement('Клиент', SettlementType::City), 'Транспортная', '1', latitude: 55.0, longitude: 37.0);
         $catalog = new CatalogLocation(Uuid::v7(), 'owner', $catalogAddress, new \DateTimeImmutable());
@@ -1058,7 +1056,6 @@ final class WaybillConcurrencyTest extends KernelTestCase
         $period = WaybillPeriod::fromDates(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31'));
         $fuel = new Fuel(30, 25, new Refuelings(), 'АИ-95');
         $id = $create(new CreateWaybillCommand($this->vehicle->getId(), $period, fuel: $fuel));
-        $receipt = (new HmacLocationSnapshotSigner('test'))->sign('waybill-approve-v1|owner|'.$id);
         $date = new \DateTimeImmutable('2026-01-10');
         $address = 'unseen' === $case ? self::address('Клиент') : $catalogAddress;
         $inputs = [new TripInput(null, $date, new Destination($address, 5))];
@@ -1070,28 +1067,11 @@ final class WaybillConcurrencyTest extends KernelTestCase
         }
         $changes = new UpdateWaybillCommand($id, 1, $period, 100 + 5 * count($inputs), $fuel, true, [], null, null, ...$inputs);
 
-        if ('distinct' === $case) {
-            self::assertTrue($approve(new ApproveWaybillCommand($id, changes: $changes, locationsReceipt: $receipt)));
-            self::assertTrue((bool) $this->second->fetchOne('SELECT locked FROM waybills_waybill WHERE id = ?', [$id]));
-            $approved = $repository->findOneById($id);
-            self::assertInstanceOf(Waybill::class, $approved);
-            $reordered = new UpdateWaybillCommand($id, 1, $period, 110, $fuel, true, [], null, null, ...array_reverse($inputs));
-            $seen = [];
-            $method = new \ReflectionMethod($approve, 'addManuallyEnteredLocations');
-            $method->invokeArgs($approve, [&$seen, $approved, $reordered]);
-            self::assertCount(2, $seen);
+        self::assertTrue($approve(new ApproveWaybillCommand($id, changes: $changes)));
+        self::assertTrue((bool) $this->second->fetchOne('SELECT locked FROM waybills_waybill WHERE id = ?', [$id]));
+        self::assertSame(3, (int) $this->second->fetchOne('SELECT version FROM waybills_waybill WHERE id = ?', [$id]));
+        self::assertSame(count($inputs), (int) $this->second->fetchOne('SELECT COUNT(*) FROM waybills_route_log WHERE draft_waybill_id IS NULL'));
 
-            return;
-        }
-        try {
-            $approve(new ApproveWaybillCommand($id, changes: $changes, locationsReceipt: $receipt));
-            self::fail('Невиданные координаты или неоднозначное соответствие должны остановить утверждение.');
-        } catch (AppException $exception) {
-            self::assertStringContainsString('Данные точек маршрута изменились', $exception->getMessage());
-        }
-        self::assertFalse((bool) $this->second->fetchOne('SELECT locked FROM waybills_waybill WHERE id = ?', [$id]));
-        self::assertSame(1, (int) $this->second->fetchOne('SELECT version FROM waybills_waybill WHERE id = ?', [$id]));
-        self::assertSame(0, (int) $this->second->fetchOne('SELECT COUNT(*) FROM waybills_route_log'));
     }
 
     /** @return iterable<string, array{string}> */
@@ -1102,7 +1082,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
         yield 'две различимые строки' => ['distinct'];
     }
 
-    public function test_approval_holds_location_lock_until_the_snapshot_is_fixed(): void
+    public function test_approval_does_not_lock_catalog_and_keeps_the_fixed_snapshot(): void
     {
         [, $repository, $create, $approve] = self::handlersFor($this->firstManager, $this->first, 'owner');
         $period = WaybillPeriod::fromDates(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31'));
@@ -1113,8 +1093,6 @@ final class WaybillConcurrencyTest extends KernelTestCase
         self::assertInstanceOf(Waybill::class, $draft);
         $point = $draft->trips()[0]->destination->location;
         self::assertNotNull($point->id);
-        $signer = new HmacLocationSnapshotSigner('test');
-        $receipt = $signer->sign('waybill-approve-v1|owner|'.$id, $draft->trips()[0]->departure(), $point);
         $listener = new class($this->second, (string) $point->id) {
             public ?string $sqlState = null;
 
@@ -1134,12 +1112,13 @@ final class WaybillConcurrencyTest extends KernelTestCase
         $events = $this->firstManager->getEventManager();
         $events->addEventListener(Events::onFlush, $listener);
         try {
-            self::assertTrue($approve(new ApproveWaybillCommand($id, locationsReceipt: $receipt)));
+            self::assertTrue($approve(new ApproveWaybillCommand($id)));
         } finally {
             $events->removeEventListener(Events::onFlush, $listener);
         }
 
-        self::assertSame('55P03', $listener->sqlState);
+        self::assertNull($listener->sqlState);
+        self::assertSame('Параллельное название', $this->second->fetchOne('SELECT enterprise FROM waybills_location WHERE id = ?', [(string) $point->id]));
         self::assertSame('Исходное название', $this->second->fetchOne("SELECT location->>'enterprise' FROM waybills_route_log WHERE draft_waybill_id IS NULL"));
         self::assertSame(1, $this->second->executeStatement('UPDATE waybills_location SET enterprise = ? WHERE id = ?', ['Параллельное название', (string) $point->id]));
         self::assertSame('Исходное название', $this->second->fetchOne("SELECT location->>'enterprise' FROM waybills_route_log WHERE draft_waybill_id IS NULL"));
@@ -1239,44 +1218,29 @@ final class WaybillConcurrencyTest extends KernelTestCase
         self::assertSame('Параллельное', $this->second->fetchOne('SELECT enterprise FROM waybills_location WHERE id = ?', [(string) $id]));
     }
 
-    public function test_profile_destination_edit_rejects_a_second_editor_with_a_stale_location_snapshot(): void
+    public function test_profile_destination_edits_keep_catalog_point_and_last_distance_wins(): void
     {
-        [$profileId, , $destinationId, $signature, $proof, $settings] = $this->seedProfileWithCatalogLocations();
+        [$profileId, , $destinationId] = $this->seedProfileWithCatalogLocations();
         [$updateDestination] = self::profileHandlersFor($this->firstManager, $this->first, 'profile-owner');
         $updateDestination(new UpdateDriverDestinationCommand(
             0,
-            new Destination(self::address('Клиент', 'Первая улица', '1', id: $destinationId), 10),
-            $signature,
-            $proof,
+            new Destination(self::address('Клиент', 'Первая улица', '1', id: $destinationId), 20),
+            originalLocationId: $destinationId,
         ));
-
-        self::assertSame('Первая улица', $this->first->fetchOne('SELECT street FROM waybills_location WHERE id = ?', [(string) $destinationId]));
-
         [$staleUpdate] = self::profileHandlersFor($this->secondManager, $this->second, 'profile-owner');
-        try {
-            $staleUpdate(new UpdateDriverDestinationCommand(
-                0,
-                new Destination(self::address('Клиент', 'Устаревшая улица', '2', id: $destinationId), 10),
-                $signature,
-                $proof,
-            ));
-            self::fail('Устаревший снимок не должен перезаписать изменение другого редактора.');
-        } catch (LocationSnapshotConflictException $exception) {
-            self::assertStringContainsString('Точка изменилась', $exception->getMessage());
-            self::assertNotNull($exception->currentLocation());
-            self::assertSame('Первая улица', $exception->currentLocation()->street);
-        }
-
-        self::assertSame('Первая улица', $this->first->fetchOne('SELECT street FROM waybills_location WHERE id = ?', [(string) $destinationId]));
-        $stored = json_decode((string) $this->first->fetchOne("SELECT route_settings->'destinations'->0->'location' FROM waybills_driver_profile WHERE id = ?", [$profileId]), true, flags: JSON_THROW_ON_ERROR);
-        self::assertSame('Первая улица', $stored['street']);
-        self::assertSame(10, (int) $this->first->fetchOne("SELECT route_settings->'destinations'->0->>'distance' FROM waybills_driver_profile WHERE id = ?", [$profileId]));
-        self::assertNotSame($settings->destinations()[0]->location->street, $stored['street']);
+        $staleUpdate(new UpdateDriverDestinationCommand(
+            0,
+            new Destination(self::address('Клиент', 'Устаревшая улица', '2', id: $destinationId), 30),
+            originalLocationId: $destinationId,
+        ));
+        self::assertSame('Старая улица', $this->first->fetchOne('SELECT street FROM waybills_location WHERE id = ?', [(string) $destinationId]));
+        self::assertSame((string) $destinationId, $this->first->fetchOne("SELECT route_settings->'destinations'->0->'location'->>'id' FROM waybills_driver_profile WHERE id = ?", [$profileId]));
+        self::assertSame(30, (int) $this->first->fetchOne("SELECT route_settings->'destinations'->0->>'distance' FROM waybills_driver_profile WHERE id = ?", [$profileId]));
     }
 
-    public function test_profile_save_rejects_a_stale_editor_without_saving_driver_details_or_points(): void
+    public function test_last_profile_save_wins_without_overwriting_catalog_points(): void
     {
-        [$profileId, $baseId, $destinationId, $signature, $proof] = $this->seedProfileWithCatalogLocations();
+        [$profileId, $baseId, $destinationId] = $this->seedProfileWithCatalogLocations();
         [, $updateProfile] = self::profileHandlersFor($this->firstManager, $this->first, 'profile-owner');
         $details = new DriverDetails(FullName::of('Первый', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595');
         $updateProfile(new UpdateDriverProfileCommand(
@@ -1284,39 +1248,29 @@ final class WaybillConcurrencyTest extends KernelTestCase
             $details,
             new RouteSettings(
                 self::address('База', id: $baseId),
-                new Destination(self::address('Клиент', 'Обновлённая улица', '1', id: $destinationId), 10),
+                new Destination(self::address('Клиент', 'Обновлённая улица', '1', id: $destinationId), 20),
             ),
-            $signature,
-            [$proof],
         ));
-        self::assertSame('Обновлённая улица', $this->first->fetchOne('SELECT street FROM waybills_location WHERE id = ?', [(string) $destinationId]));
-
         [, $staleProfile] = self::profileHandlersFor($this->secondManager, $this->second, 'profile-owner');
-        try {
-            $staleProfile(new UpdateDriverProfileCommand(
+        $staleProfile(new UpdateDriverProfileCommand(
                 Uuid::fromString($profileId),
                 new DriverDetails(FullName::of('Устаревший', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'),
                 new RouteSettings(
                     self::address('База', id: $baseId),
-                    new Destination(self::address('Клиент', 'Устаревшая улица', '2', id: $destinationId), 10),
+                    new Destination(self::address('Клиент', 'Устаревшая улица', '2', id: $destinationId), 30),
                 ),
-                $signature,
-                [$proof],
             ));
-            self::fail('Устаревшее сохранение профиля должно быть отклонено без перезаписи.');
-        } catch (LocationSnapshotConflictException $exception) {
-            self::assertStringContainsString('Точка изменилась', $exception->getMessage());
-        }
-
-        self::assertSame('Обновлённая улица', $this->first->fetchOne('SELECT street FROM waybills_location WHERE id = ?', [(string) $destinationId]));
-        self::assertSame('Первый', $this->first->fetchOne("SELECT driver_details->'fullName'->>'lastName' FROM waybills_driver_profile WHERE id = ?", [$profileId]));
+        self::assertSame('Старая улица', $this->first->fetchOne('SELECT street FROM waybills_location WHERE id = ?', [(string) $destinationId]));
+        self::assertSame('Устаревший', $this->first->fetchOne("SELECT driver_details->'fullName'->>'lastName' FROM waybills_driver_profile WHERE id = ?", [$profileId]));
+        self::assertSame(30, (int) $this->first->fetchOne("SELECT route_settings->'destinations'->0->>'distance' FROM waybills_driver_profile WHERE id = ?", [$profileId]));
     }
 
-    public function test_profile_save_rolls_back_a_changed_point_when_another_point_has_no_valid_snapshot(): void
+    public function test_profile_save_rejects_unrelated_foreign_point_without_saving_details(): void
     {
-        [$profileId, $baseId, $destinationId, $signature, , $settings] = $this->seedProfileWithCatalogLocations();
-        $locationSigner = new HmacLocationSnapshotSigner('test');
-        $baseProof = $locationSigner->sign(LocationSnapshotSigner::SELECTION_CONTEXT.'profile-owner', $settings->base);
+        [$profileId, $baseId, $destinationId] = $this->seedProfileWithCatalogLocations();
+        $foreign = new CatalogLocation(Uuid::v7(), 'other-owner', self::address('Чужая'), new \DateTimeImmutable());
+        $this->firstManager->persist($foreign);
+        $this->firstManager->flush();
         [, $updateProfile] = self::profileHandlersFor($this->firstManager, $this->first, 'profile-owner');
         $details = new DriverDetails(FullName::of('Откат', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595');
         try {
@@ -1325,20 +1279,17 @@ final class WaybillConcurrencyTest extends KernelTestCase
                 $details,
                 new RouteSettings(
                     self::address('База', 'Новая база', '1', id: $baseId),
-                    new Destination(self::address('Клиент', 'Новая улица', '1', id: $destinationId), 10),
+                    new Destination($foreign->snapshot(), 10),
                 ),
-                $signature,
-                [$baseProof],
             ));
-            self::fail('Без подписи второй точки сохранение должно быть отклонено.');
-        } catch (LocationSnapshotConflictException $exception) {
-            self::assertStringContainsString('Точка изменилась', $exception->getMessage());
+            self::fail('Чужую точку нельзя добавить в профиль.');
+        } catch (ForbiddenException) {
         }
 
         self::assertSame('Транспортная', $this->first->fetchOne('SELECT street FROM waybills_location WHERE id = ?', [(string) $baseId]));
         self::assertSame('Старая улица', $this->first->fetchOne('SELECT street FROM waybills_location WHERE id = ?', [(string) $destinationId]));
         self::assertSame('Водитель', $this->first->fetchOne("SELECT driver_details->'fullName'->>'lastName' FROM waybills_driver_profile WHERE id = ?", [$profileId]));
-        self::assertSame('Старая улица', $this->first->fetchOne("SELECT route_settings->'destinations'->0->'location'->>'street' FROM waybills_driver_profile WHERE id = ?", [$profileId]));
+        self::assertSame((string) $destinationId, $this->first->fetchOne("SELECT route_settings->'destinations'->0->'location'->>'id' FROM waybills_driver_profile WHERE id = ?", [$profileId]));
     }
 
     private function draft(Vehicle $vehicle, int $number): Waybill
@@ -1347,7 +1298,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
     }
 
     /**
-     * @return array{UpdateDriverDestinationCommandHandler, UpdateDriverProfileCommandHandler, HmacRouteSnapshotSigner, LocationCatalog}
+     * @return array{UpdateDriverDestinationCommandHandler, UpdateDriverProfileCommandHandler}
      */
     private static function profileHandlersFor(EntityManager $manager, Connection $connection, string $actor): array
     {
@@ -1374,14 +1325,11 @@ final class WaybillConcurrencyTest extends KernelTestCase
         };
         $guard = static::getContainer()->get(AccessGuard::class);
         $locations = new LocationCatalog(new LocationRepository($registry), new LocationAccessControl($guard, $fetcher), new HmacLocationSnapshotSigner('test'));
-        $routeSigner = new HmacRouteSnapshotSigner('test');
         $profiles = new DriverProfileRepository($registry);
 
         return [
-            new UpdateDriverDestinationCommandHandler($profiles, new DriverProfileAccessControl($guard, $fetcher), $locations, $routeSigner),
-            new UpdateDriverProfileCommandHandler($profiles, new DriverProfileAccessControl($guard, $fetcher), $locations, $routeSigner),
-            $routeSigner,
-            $locations,
+            new UpdateDriverDestinationCommandHandler($profiles, new DriverProfileAccessControl($guard, $fetcher), $locations),
+            new UpdateDriverProfileCommandHandler($profiles, new DriverProfileAccessControl($guard, $fetcher), $locations),
         ];
     }
 
@@ -1390,7 +1338,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
         return new Location('Россия', new Settlement($city, SettlementType::City), $street, $house, $enterprise, id: $id);
     }
 
-    /** @return array{string, Uuid, Uuid, string, string, RouteSettings} */
+    /** @return array{string, Uuid, Uuid} */
     private function seedProfileWithCatalogLocations(): array
     {
         $baseId = Uuid::v7();
@@ -1408,12 +1356,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
         $this->firstManager->persist($destination);
         $this->firstManager->persist($profile);
         $this->firstManager->flush();
-        $routeSigner = new HmacRouteSnapshotSigner('test');
-        $locationSigner = new HmacLocationSnapshotSigner('test');
-        $signature = $routeSigner->sign($profile->getId(), $profile->getRouteSettings());
-        $proof = $locationSigner->sign(LocationSnapshotSigner::SELECTION_CONTEXT.'profile-owner', $destination->snapshot());
-
-        return [$profile->getId(), $baseId, $destinationId, $signature, $proof, $profile->getRouteSettings()];
+        return [$profile->getId(), $baseId, $destinationId];
     }
 
     /** @return array{UpdateWaybillCommandHandler, WaybillRepository, CreateWaybillCommandHandler, ApproveWaybillCommandHandler, UpdateLocationCommandHandler} */
@@ -1460,7 +1403,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
             new UpdateWaybillCommandHandler($repository, $saver),
             $repository,
             new CreateWaybillCommandHandler($vehicles, $repository, $access, $routes, $refuelings, $locations),
-            new ApproveWaybillCommandHandler($repository, $vehicles, $access, $saver, new LocationRepository($registry), new HmacLocationSnapshotSigner('test')),
+            new ApproveWaybillCommandHandler($repository, $vehicles, $access, $saver),
             new UpdateLocationCommandHandler(new LocationRepository($registry), new LocationAccessControl(static::getContainer()->get(AccessGuard::class), $fetcher), new HmacLocationSnapshotSigner('test')),
         ];
     }
@@ -1511,7 +1454,6 @@ final class WaybillConcurrencyTest extends KernelTestCase
         $fuel = new Fuel(30, 25, new Refuelings(), 'АИ-95');
         $trip = isset($input['location']) ? new TripInput(
             null, new \DateTimeImmutable('2026-01-10'), new Destination(Location::reference(Uuid::fromString($input['location'])), 5),
-            coordinateUpdate: self::address('Точка', id: Uuid::fromString($input['location'])), locationProof: $input['proof'],
         ) : null;
         try {
             $value = match ($input['operation']) {

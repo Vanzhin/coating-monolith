@@ -11,6 +11,7 @@ use App\Shared\Infrastructure\Exception\AppException;
 use App\Waybills\Domain\Aggregate\Location\Location as CatalogLocation;
 use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
+use App\Waybills\Domain\Aggregate\Route\Route;
 use App\Waybills\Domain\Aggregate\Route\RouteLog;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelOperation;
 use App\Waybills\Domain\Aggregate\Vehicle\RefuelingOperations;
@@ -44,8 +45,11 @@ final readonly class WaybillRepository implements WaybillRepositoryInterface
 
     public function transactional(callable $operation): mixed
     {
+        $this->assertNoPendingLocationChanges();
         try {
             return $this->connection->transactional(static fn () => $operation());
+        } catch (PendingLocationChangesException $exception) {
+            throw $exception;
         } catch (\Throwable $exception) {
             $this->clearAfterFailure();
             throw $exception;
@@ -118,6 +122,7 @@ final readonly class WaybillRepository implements WaybillRepositoryInterface
 
     public function finalize(Waybill $waybill): bool
     {
+        $this->assertNoPendingLocationChanges();
         $waybill->assertEditable();
         $flushed = false;
         try {
@@ -148,15 +153,14 @@ final readonly class WaybillRepository implements WaybillRepositoryInterface
                 $this->assertNoPendingRefuelingChanges($refuelingIds, ...$refuelings);
                 $waybill->assertSavedRefuelingsAreValid();
 
-                // Предшественник берётся из того же маршрута: живое разрешение точки
-                // справочника пересобирает объект, и сравнение по идентичности в
-                // Vehicle::approveRoute должно видеть именно его.
+                $snapshots = $this->currentLocationSnapshots($trips);
+                if ([] !== $trips) {
+                    $trips = $this->actualizeDraftTrips($trips, $snapshots);
+                    $waybill->setTrips(...$trips);
+                    $trips = $waybill->trips();
+                }
                 $lastApprovedLog = $waybill->route()->predecessor();
                 $departure = $waybill->route()->first()?->departure();
-                if (null !== $departure?->id) {
-                    $catalog = $this->em->find(CatalogLocation::class, (string) $departure->id);
-                    $departure = null === $catalog ? $departure : $catalog->snapshot();
-                }
                 if (null !== $departure) {
                     $waybill->freezeDeparture($departure);
                 }
@@ -168,15 +172,17 @@ final readonly class WaybillRepository implements WaybillRepositoryInterface
                 $this->em->persist($vehicle);
                 $flushed = true;
                 $this->em->flush();
-                // Фиксируем именно те данные точек, которые водитель видел при утверждении.
                 $this->syncDraftTrips($waybill, $draftIds, ...$trips);
                 $this->connection->executeStatement('UPDATE waybills_route_log SET draft_waybill_id = NULL WHERE vehicle_id = ? AND draft_waybill_id = ?', [$waybill->vehicleId(), $waybill->getId()]);
                 $this->connection->executeStatement('UPDATE waybills_fuel_operation SET draft_waybill_id = NULL WHERE vehicle_id = ? AND draft_waybill_id = ?', [$waybill->vehicleId(), $waybill->getId()]);
                 $version = (int) $old['version'] + 1;
                 $this->connection->executeStatement('UPDATE waybills_waybill SET version = ? WHERE id = ?', [$version, $waybill->getId()]);
+                $this->detachTrips($draftIds, ...$trips);
 
                 return $version;
             });
+        } catch (PendingLocationChangesException $exception) {
+            throw $exception;
         } catch (\Throwable $exception) {
             if ($this->em->isOpen()) {
                 // После неудачного flush менеджер нельзя переиспользовать; до flush достаточно
@@ -336,6 +342,8 @@ final readonly class WaybillRepository implements WaybillRepositoryInterface
         }
         if (!$waybill->isLocked()) {
             $trips = $this->actualizeDraftTrips($trips);
+        } elseif (null !== $waybill->approvedDeparture() && [] !== $trips) {
+            $trips = $this->restoreApprovedRootDeparture($waybill, $trips);
         }
         $waybill->restoreTrips(...$trips);
         $waybill->restoreRefuelingOperations(new RefuelingOperations(...$orderedRefuelings));
@@ -438,7 +446,7 @@ final readonly class WaybillRepository implements WaybillRepositoryInterface
      *
      * @return list<RouteLog>
      */
-    private function actualizeDraftTrips(array $trips): array
+    private function actualizeDraftTrips(array $trips, ?array $snapshots = null): array
     {
         $byId = [];
         foreach ($trips as $trip) {
@@ -456,8 +464,8 @@ final readonly class WaybillRepository implements WaybillRepositoryInterface
         }
 
         $resolved = [];
-        $previous = null === $first || null === $first->previous ? null : $this->withActualLocation($first->previous);
-        $startLocation = null === $first || null !== $first->previous ? null : $this->actualCatalogLocation($first->departure());
+        $previous = null === $first || null === $first->previous ? null : $this->withActualLocation($first->previous, $snapshots);
+        $startLocation = null === $first || null !== $first->previous ? null : $this->actualCatalogLocation($first->departure(), $snapshots);
         $current = $first;
         while (null !== $current) {
             $log = new RouteLog(
@@ -465,7 +473,7 @@ final readonly class WaybillRepository implements WaybillRepositoryInterface
                 $current->vehicle,
                 $previous,
                 $current->date,
-                $this->withActualDestination($current->destination),
+                $this->withActualDestination($current->destination, $snapshots),
                 $current->origin,
                 null === $current->previous ? $startLocation : null,
             );
@@ -480,23 +488,82 @@ final readonly class WaybillRepository implements WaybillRepositoryInterface
         return $resolved;
     }
 
-    private function withActualLocation(RouteLog $log): RouteLog
+    private function withActualLocation(RouteLog $log, ?array $snapshots = null): RouteLog
     {
-        return new RouteLog($log->id, $log->vehicle, $log->previous, $log->date, $this->withActualDestination($log->destination), $log->origin);
+        return new RouteLog($log->id, $log->vehicle, $log->previous, $log->date, $this->withActualDestination($log->destination, $snapshots), $log->origin);
     }
 
-    private function withActualDestination(Destination $destination): Destination
+    private function withActualDestination(Destination $destination, ?array $snapshots = null): Destination
     {
-        return new Destination($this->actualCatalogLocation($destination->location), $destination->distance);
+        return new Destination($this->actualCatalogLocation($destination->location, $snapshots), $destination->distance);
     }
 
-    private function actualCatalogLocation(Location $location): Location
+    private function actualCatalogLocation(Location $location, ?array $snapshots = null): Location
     {
         if (null === $location->id) {
             return $location;
         }
 
+        if (null !== $snapshots) {
+            return $snapshots[(string) $location->id] ?? $location;
+        }
+
         return $this->em->find(CatalogLocation::class, (string) $location->id)?->snapshot() ?? $location;
+    }
+
+    /** @param list<RouteLog> $trips
+     *  @return array<string, Location> */
+    private function currentLocationSnapshots(array $trips): array
+    {
+        $ids = [];
+        foreach ($trips as $trip) {
+            foreach ([$trip->departure(), $trip->destination->location] as $location) {
+                if (null !== $location->id) {
+                    $ids[(string) $location->id] = true;
+                }
+            }
+        }
+        if ([] === $ids) {
+            return [];
+        }
+
+        $rows = $this->connection->fetchAllAssociative(
+            'SELECT id, country, city, city_type, street, street_type, house, enterprise, latitude, longitude FROM waybills_location WHERE id IN (?)',
+            [array_keys($ids)],
+            [ArrayParameterType::STRING],
+        );
+        $snapshots = [];
+        foreach ($rows as $row) {
+            $snapshots[$row['id']] = Location::fromArray([
+                'id' => $row['id'], 'country' => $row['country'],
+                'city' => '' === $row['city'] ? null : ['name' => $row['city'], 'type' => $row['city_type']],
+                'street' => $row['street'], 'streetType' => $row['street_type'], 'house' => $row['house'],
+                'enterprise' => $row['enterprise'], 'latitude' => $row['latitude'], 'longitude' => $row['longitude'],
+            ]);
+        }
+
+        return $snapshots;
+    }
+
+    /** @param list<RouteLog> $trips
+     *  @return list<RouteLog> */
+    private function restoreApprovedRootDeparture(Waybill $waybill, array $trips): array
+    {
+        $route = Route::fromUnorderedTrips($waybill->vehicle(), ...$trips);
+        if (null !== $route->predecessor()) {
+            return $trips;
+        }
+        $restored = [];
+        $previous = null;
+        foreach ($route->logs() as $trip) {
+            $previous = new RouteLog(
+                $trip->id, $trip->vehicle, $previous, $trip->date, $trip->destination, $trip->origin,
+                null === $previous ? $waybill->approvedDeparture() : null,
+            );
+            $restored[] = $previous;
+        }
+
+        return $restored;
     }
 
     private function assertPeriodsAvailable(Waybill $waybill): void
@@ -657,6 +724,23 @@ final readonly class WaybillRepository implements WaybillRepositoryInterface
         }
     }
 
+    private function assertNoPendingLocationChanges(): void
+    {
+        $uow = $this->em->getUnitOfWork();
+        foreach ([...$uow->getScheduledEntityInsertions(), ...$uow->getScheduledEntityDeletions()] as $entity) {
+            if ($entity instanceof CatalogLocation) {
+                throw new PendingLocationChangesException('Нельзя сохранять путевой лист с несохранёнными изменениями точек.');
+            }
+        }
+        $metadata = $this->em->getClassMetadata(CatalogLocation::class);
+        foreach ($uow->getIdentityMap()[CatalogLocation::class] ?? [] as $location) {
+            $uow->computeChangeSet($metadata, $location);
+            if ([] !== $uow->getEntityChangeSet($location)) {
+                throw new PendingLocationChangesException('Нельзя сохранять путевой лист с несохранёнными изменениями точек.');
+            }
+        }
+    }
+
     /** @param list<string> $draftIds */
     private function assertNoPendingTripChanges(array $draftIds, RouteLog ...$trips): void
     {
@@ -720,4 +804,9 @@ final readonly class WaybillRepository implements WaybillRepositoryInterface
             $this->em->clear();
         }
     }
+}
+
+/** Отклонение до записи не должно отсоединять несохранённые объекты пользователя. */
+final class PendingLocationChangesException extends \LogicException
+{
 }
