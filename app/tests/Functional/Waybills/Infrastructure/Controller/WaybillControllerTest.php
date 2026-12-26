@@ -3420,7 +3420,6 @@ final class WaybillControllerTest extends WebTestCase
 
         self::assertResponseRedirects($showUrl);
         self::assertSame(1, (int) $this->connection->fetchOne('SELECT locked FROM pg_temp.waybills_waybill'));
-        self::assertSame('Конкурентная', $this->connection->fetchOne("SELECT location->>'street' FROM pg_temp.waybills_route_log"));
         $this->connection->executeStatement("UPDATE pg_temp.waybills_location SET street = 'После утверждения' WHERE id = ?", [(string) $destination->id]);
         self::assertSame('Конкурентная', $this->connection->fetchOne("SELECT location->>'street' FROM pg_temp.waybills_route_log"));
     }
@@ -3625,7 +3624,6 @@ final class WaybillControllerTest extends WebTestCase
         $this->client->request('POST', $showUrl.'/approve', ['_token' => $token, 'version' => $values['version']]);
         self::assertResponseRedirects($showUrl);
         self::assertSame(1, (int) $this->connection->fetchOne('SELECT locked FROM pg_temp.waybills_waybill'));
-        self::assertSame('Обновлённая', $this->connection->fetchOne("SELECT location->>'street' FROM pg_temp.waybills_route_log"));
         $this->connection->executeStatement("UPDATE pg_temp.waybills_location SET street = 'После утверждения' WHERE id = ?", [$locationId]);
         self::assertSame('Обновлённая', $this->connection->fetchOne("SELECT location->>'street' FROM pg_temp.waybills_route_log"));
     }
@@ -6028,7 +6026,8 @@ final class WaybillControllerTest extends WebTestCase
             }
             foreach (['coordinatesOmitted', 'editCoordinates'] as $field) {
                 $node = $row->filter(sprintf('input[name$="[%s]"]', $field));
-                if ($node->count() && ('editCoordinates' !== $field || $node->getNode(0)->hasAttribute('checked'))) {
+                $element = $node->getNode(0);
+                if ($element instanceof \DOMElement && ('editCoordinates' !== $field || $element->hasAttribute('checked'))) {
                     $trip[$field] = $node->attr('value') ?? '';
                 }
             }

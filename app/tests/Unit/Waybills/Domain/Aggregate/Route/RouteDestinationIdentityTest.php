@@ -55,7 +55,7 @@ final class RouteDestinationIdentityTest extends TestCase
         $settings->assertSelectedDestinationsHaveUniqueIds($settings);
         $settings->assertSelectedDestinationsHaveUniqueIds($settings->exceptDestinations(0));
         $settings->assertSelectedDestinationsHaveUniqueIds($settings->onlyDestinations());
-        self::assertTrue(true);
+        self::assertSame([1], $settings->destinationPositionsById((string) $b));
     }
 
     public function test_selected_destination_without_id_is_rejected(): void

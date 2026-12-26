@@ -1048,6 +1048,7 @@ final class WaybillUseCasesTest extends KernelTestCase
         self::assertSame('Актуальная', $again->trips()[2]->destination->location->street);
     }
 
+    /** @return iterable<string, array{bool, float, float}> */
     public static function approvalPaths(): iterable
     {
         yield 'lock, ненулевые координаты' => [false, 55.12345, 37.54321];
@@ -1118,6 +1119,7 @@ final class WaybillUseCasesTest extends KernelTestCase
         }
     }
 
+    /** @return iterable<string, array{bool, string}> */
     public static function pendingLocationCases(): iterable
     {
         foreach ([false, true] as $withChanges) {

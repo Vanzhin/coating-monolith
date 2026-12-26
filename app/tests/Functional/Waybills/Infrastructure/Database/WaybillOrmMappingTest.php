@@ -661,7 +661,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $draftForApproval = $repository->findOneById($id);
         self::assertInstanceOf(Waybill::class, $draftForApproval);
         $saver = new WaybillDraftSaver($repository, $vehicles, $access, new WaybillRouteBuilder($repository), new RefuelingOperationBuilder(), $locations);
-        $approve = new ApproveWaybillCommandHandler($repository, $vehicles, $access, $saver, new LocationRepository($registry), new HmacLocationSnapshotSigner('test'));
+        $approve = new ApproveWaybillCommandHandler($repository, $vehicles, $access, $saver);
         try {
             $this->connection->transactional(fn () => $approve(new ApproveWaybillCommand($id)));
             self::fail('Нельзя утвердить лист без данных о топливе.');

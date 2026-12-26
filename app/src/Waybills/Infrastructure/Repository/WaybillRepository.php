@@ -443,6 +443,7 @@ final readonly class WaybillRepository implements WaybillRepositoryInterface
      * в том числе из другого черновика, видно без повторного сохранения листа.
      *
      * @param list<RouteLog> $trips
+     * @param array<string, Location>|null $snapshots
      *
      * @return list<RouteLog>
      */
@@ -488,16 +489,19 @@ final readonly class WaybillRepository implements WaybillRepositoryInterface
         return $resolved;
     }
 
+    /** @param array<string, Location>|null $snapshots */
     private function withActualLocation(RouteLog $log, ?array $snapshots = null): RouteLog
     {
         return new RouteLog($log->id, $log->vehicle, $log->previous, $log->date, $this->withActualDestination($log->destination, $snapshots), $log->origin);
     }
 
+    /** @param array<string, Location>|null $snapshots */
     private function withActualDestination(Destination $destination, ?array $snapshots = null): Destination
     {
         return new Destination($this->actualCatalogLocation($destination->location, $snapshots), $destination->distance);
     }
 
+    /** @param array<string, Location>|null $snapshots */
     private function actualCatalogLocation(Location $location, ?array $snapshots = null): Location
     {
         if (null === $location->id) {
