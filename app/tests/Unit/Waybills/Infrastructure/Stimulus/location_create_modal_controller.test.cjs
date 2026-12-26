@@ -82,7 +82,10 @@ test('picker opens the standard modal with search and create actions', () => {
     assert.equal(controller.formPanelTarget.hidden, true);
     assert.equal(controller.createButtonTarget.hidden, false);
     assert.equal(controller.submitButtonTarget.hidden, true);
+    assert.deepEqual(controller.searchInputTarget.events, []);
+    controller._openPickerSearch();
     assert.deepEqual(controller.searchInputTarget.events, ['input']);
+    assert.equal(controller.searchInputTarget.focused, true);
     assert.equal(modal.shown, 1);
 
     controller.searchInputTarget.value = 'Москва';
@@ -104,6 +107,7 @@ test('picker opens the standard modal with search and create actions', () => {
     assert.equal(controller.streetTarget.value, 'Лесная');
     assert.equal(controller.enterpriseTarget.value, 'Склад');
 
+    controller._modalShown = true;
     controller.openPicker(requester);
     assert.equal(controller.cityTarget.value, '');
     assert.equal(controller.streetTarget.value, '');
@@ -112,6 +116,32 @@ test('picker opens the standard modal with search and create actions', () => {
     controller.searchInputTarget.value = 'Новый поиск';
     controller.showCreate();
     assert.equal(controller.cityTarget.value, '');
+});
+
+test('picker waits for the modal and cancels pending search when closed or switched to creation', () => {
+    const controller = modalController();
+    const listeners = {};
+    let cancelled = 0;
+    controller.application = { getControllerForElementAndIdentifier: () => ({ cancelSearch() { cancelled++; } }) };
+    const modalElement = {
+        addEventListener(name, listener) { listeners[name] = listener; },
+        removeEventListener(name) { delete listeners[name]; },
+    };
+    controller.element = { querySelector: () => modalElement };
+    controller.connect();
+    controller.openPicker({});
+    assert.deepEqual(controller.searchInputTarget.events, []);
+    listeners['shown.bs.modal']();
+    assert.deepEqual(controller.searchInputTarget.events, ['input']);
+    listeners['hide.bs.modal']();
+    assert.equal(cancelled, 2);
+    listeners['hidden.bs.modal']();
+    controller.openPicker({});
+    controller.showCreate();
+    listeners['shown.bs.modal']();
+    assert.deepEqual(controller.searchInputTarget.events, ['input']);
+    controller.disconnect();
+    assert.deepEqual(Object.keys(listeners), []);
 });
 
 test('selecting a found location returns it to the trip requester and closes the modal', () => {

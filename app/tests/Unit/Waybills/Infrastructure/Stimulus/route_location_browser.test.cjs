@@ -6,6 +6,73 @@ const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
+test('trip location picker opens its results under the search field after each modal animation', { skip: !process.env.CHROME_BIN }, () => {
+    const dir = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'route-picker-position-'));
+    try {
+        const url = file => pathToFileURL(path.resolve(file)).href;
+        const typeahead = fs.readFileSync('assets/controllers/typeahead_controller.js', 'utf8')
+            .replace("import { Controller } from '@hotwired/stimulus';", '')
+            .replace('export default class extends Controller', 'class TypeaheadController extends Stimulus.Controller');
+        const picker = fs.readFileSync('assets/controllers/location_create_modal_controller.js', 'utf8')
+            .replace("import { Controller } from '@hotwired/stimulus';", '')
+            .replace('export default class extends Controller', 'class PickerController extends Stimulus.Controller');
+        const html = `<!doctype html><html><head>
+            <link rel="stylesheet" href="${url('node_modules/bootstrap/dist/css/bootstrap.min.css')}">
+            <link rel="stylesheet" href="${url('assets/styles/components/typeahead.css')}"></head><body>
+            <div data-controller="location-create-modal">
+              <div class="modal fade" id="locationCreateModal"><div class="modal-dialog"><div class="modal-content"><div class="modal-body">
+                <h5 data-location-create-modal-target="title"></h5><div data-location-create-modal-target="errorBox"></div>
+                <div data-location-create-modal-target="searchPanel" hidden><input id="picker-search" data-location-create-modal-target="searchInput"
+                  data-controller="typeahead" data-typeahead-hidden-name-value="locationPickerId" data-typeahead-secondary-endpoint-value="/address" data-typeahead-min-length-value="1"></div>
+                <div data-location-create-modal-target="formPanel"><input data-location-create-modal-target="cityType" data-default-city-type="city"></div>
+                <button data-location-create-modal-target="createButton"></button><button data-location-create-modal-target="backButton"></button><button data-location-create-modal-target="submitButton"></button>
+              </div></div></div></div>
+            </div><script src="${url('node_modules/bootstrap/dist/js/bootstrap.bundle.min.js')}"></script>
+            <script src="${url('node_modules/@hotwired/stimulus/dist/stimulus.umd.js')}"></script><script>
+              ${typeahead}
+              ${picker}
+              window.Stimulus = Stimulus.Application.start();
+              Stimulus.register('typeahead', TypeaheadController);
+              Stimulus.register('location-create-modal', PickerController);
+              setTimeout(() => {
+                const host = document.querySelector('[data-controller="location-create-modal"]');
+                const modal = document.querySelector('#locationCreateModal');
+                const input = document.querySelector('#picker-search');
+                const controller = Stimulus.getControllerForElementAndIdentifier(host, 'location-create-modal');
+                controller.addressFields = () => ({fill() {}});
+                let openings = 0;
+                modal.addEventListener('shown.bs.modal', () => {
+                  const menu = document.querySelector('.typeahead-menu.show');
+                  const field = input.getBoundingClientRect();
+                  const rect = menu.getBoundingClientRect();
+                  const result = {left: Math.abs(rect.left - field.left), top: Math.abs(rect.top - field.bottom - 4), width: rect.width, fieldWidth: field.width, focused: document.activeElement === input, group: !!menu.querySelector('[aria-label="Мои точки"]')};
+                  if (++openings === 1) {
+                    window.firstResult = result;
+                    modal.addEventListener('hidden.bs.modal', () => controller.openPicker({}), {once:true});
+                    bootstrap.Modal.getInstance(modal).hide();
+                  } else {
+                    const output = document.createElement('pre'); output.id = 'result'; output.textContent = JSON.stringify([window.firstResult, result]); document.body.append(output);
+                  }
+                });
+                controller.openPicker({});
+              }, 400);
+            </script></body></html>`;
+        const file = path.join(dir, 'picker.html');
+        fs.writeFileSync(file, html);
+        const output = execFileSync(process.env.CHROME_BIN, ['--headless=new', '--disable-gpu', '--no-sandbox', '--disable-background-networking', '--virtual-time-budget=6000', `--user-data-dir=${path.join(dir, 'profile')}`, '--dump-dom', pathToFileURL(file).href], { encoding: 'utf8', timeout: 30000, stdio: ['ignore', 'pipe', 'ignore'] });
+        const match = output.match(/<pre id="result">([^<]+)<\/pre>/);
+        assert.ok(match, output.slice(-3000));
+        for (const result of JSON.parse(match[1])) {
+            assert.ok(result.width > 0 && Math.abs(result.width - result.fieldWidth) <= 1);
+            assert.ok(result.left <= 1 && result.top <= 1);
+            assert.equal(result.focused, true);
+            assert.equal(result.group, true);
+        }
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
 test('Bootstrap route picker keeps one modal, blocks unselected search and restores focus on cancel', { skip: !process.env.CHROME_BIN }, () => {
     const dir = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'route-location-browser-'));
     try {

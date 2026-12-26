@@ -9,12 +9,27 @@ export default class extends Controller {
 
     connect() {
         this._modalElement = this.element.querySelector('#locationCreateModal');
-        this._onHidden = () => { this._generation = (this._generation || 0) + 1; };
+        this._onShown = () => {
+            this._modalShown = true;
+            this._openPickerSearch();
+        };
+        this._onHide = () => {
+            this._pickerOpening = false;
+            this.application?.getControllerForElementAndIdentifier(this.searchInputTarget, 'typeahead')?.cancelSearch();
+        };
+        this._onHidden = () => {
+            this._modalShown = false;
+            this._generation = (this._generation || 0) + 1;
+        };
+        this._modalElement?.addEventListener('shown.bs.modal', this._onShown);
+        this._modalElement?.addEventListener('hide.bs.modal', this._onHide);
         this._modalElement?.addEventListener('hidden.bs.modal', this._onHidden);
     }
 
     disconnect() {
         this._generation = (this._generation || 0) + 1;
+        this._modalElement?.removeEventListener('shown.bs.modal', this._onShown);
+        this._modalElement?.removeEventListener('hide.bs.modal', this._onHide);
         this._modalElement?.removeEventListener('hidden.bs.modal', this._onHidden);
     }
 
@@ -31,13 +46,19 @@ export default class extends Controller {
         this._generation = (this._generation || 0) + 1;
         this._requester = requester;
         this._resetForm();
+        this.application?.getControllerForElementAndIdentifier(this.searchInputTarget, 'typeahead')?.cancelSearch();
         this.searchInputTarget.value = '';
-        this.searchInputTarget.dispatchEvent(new Event('input', { bubbles: true }));
         this._showSearchPanel();
-        this._modal().show();
-        setTimeout(() => {
-            if (!this.searchPanelTarget.hidden) this.searchInputTarget.focus();
-        }, 200);
+        this._pickerOpening = true;
+        if (this._modalShown) this._openPickerSearch();
+        else this._modal().show();
+    }
+
+    _openPickerSearch() {
+        if (!this._pickerOpening || this.searchPanelTarget.hidden) return;
+        this._pickerOpening = false;
+        this.searchInputTarget.dispatchEvent(new Event('input', { bubbles: true }));
+        this.searchInputTarget.focus();
     }
 
     showCreate(event) {
@@ -125,6 +146,7 @@ export default class extends Controller {
     }
 
     _showCreatePanel(withBack) {
+        this._pickerOpening = false;
         this.titleTarget.textContent = 'Новая точка маршрута';
         this.searchPanelTarget.hidden = true;
         this.formPanelTarget.hidden = false;
