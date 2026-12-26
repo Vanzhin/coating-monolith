@@ -112,7 +112,8 @@ final class WaybillFormMapper
     }
 
     /** @param array<string, mixed> $input
-     *  @param array<string, Location> $locations
+     * @param array<string, Location> $locations
+     *
      *  @return array<string, mixed> */
     public function hydrateLinkedTrips(array $input, array $locations): array
     {
@@ -134,6 +135,7 @@ final class WaybillFormMapper
 
     /**
      * @param array<string, mixed> $input
+     *
      * @return array{mode: 'all'|'include'|'exclude', ids: list<string>}|null
      */
     public function destinationSelection(array $input): ?array
@@ -155,6 +157,7 @@ final class WaybillFormMapper
                 throw new AppException('Некорректный выбор направлений.');
             }
             $ids = in_array($mode, ['all', 'none'], true) ? [] : $this->destinationIds($values);
+
             return ['mode' => 'none' === $mode ? 'include' : $mode, 'ids' => $ids];
         }
         if ('compact' !== $format || $hasFallback || !$hasCompact) {
@@ -177,6 +180,7 @@ final class WaybillFormMapper
         if ('all' === $mode && [] !== $ids) {
             throw new AppException('Некорректный выбор направлений.');
         }
+
         return ['mode' => $mode, 'ids' => $ids];
     }
 
@@ -195,13 +199,13 @@ final class WaybillFormMapper
             }
             $ids[$id] = true;
         }
+
         return array_keys($ids);
     }
 
     /**
      * @param array<string, array<string, mixed>>|null $previousRows
-     *
-     * @param list<array<string, mixed>> $newRows
+     * @param list<array<string, mixed>>               $newRows
      *
      * @return list<array<string, string|null>>
      */

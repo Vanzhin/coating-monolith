@@ -250,6 +250,7 @@ final class DriverProfileController extends AbstractController
 
                 return $this->json($payload, Response::HTTP_UNPROCESSABLE_ENTITY);
             }
+
             return $this->destinationErrorPage($request, $exception->getMessage());
         }
 
@@ -419,6 +420,7 @@ final class DriverProfileController extends AbstractController
             'selectionMode' => $selectionMode,
             'selectionJson' => $selectionJson,
         ];
+
         return $this->json($payload);
     }
 

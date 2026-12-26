@@ -1071,7 +1071,6 @@ final class WaybillConcurrencyTest extends KernelTestCase
         self::assertTrue((bool) $this->second->fetchOne('SELECT locked FROM waybills_waybill WHERE id = ?', [$id]));
         self::assertSame(3, (int) $this->second->fetchOne('SELECT version FROM waybills_waybill WHERE id = ?', [$id]));
         self::assertSame(count($inputs), (int) $this->second->fetchOne('SELECT COUNT(*) FROM waybills_route_log WHERE draft_waybill_id IS NULL'));
-
     }
 
     /** @return iterable<string, array{string}> */
@@ -1253,13 +1252,13 @@ final class WaybillConcurrencyTest extends KernelTestCase
         ));
         [, $staleProfile] = self::profileHandlersFor($this->secondManager, $this->second, 'profile-owner');
         $staleProfile(new UpdateDriverProfileCommand(
-                Uuid::fromString($profileId),
-                new DriverDetails(FullName::of('Устаревший', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'),
-                new RouteSettings(
-                    self::address('База', id: $baseId),
-                    new Destination(self::address('Клиент', 'Устаревшая улица', '2', id: $destinationId), 30),
-                ),
-            ));
+            Uuid::fromString($profileId),
+            new DriverDetails(FullName::of('Устаревший', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'),
+            new RouteSettings(
+                self::address('База', id: $baseId),
+                new Destination(self::address('Клиент', 'Устаревшая улица', '2', id: $destinationId), 30),
+            ),
+        ));
         self::assertSame('Старая улица', $this->first->fetchOne('SELECT street FROM waybills_location WHERE id = ?', [(string) $destinationId]));
         self::assertSame('Устаревший', $this->first->fetchOne("SELECT driver_details->'fullName'->>'lastName' FROM waybills_driver_profile WHERE id = ?", [$profileId]));
         self::assertSame(30, (int) $this->first->fetchOne("SELECT route_settings->'destinations'->0->>'distance' FROM waybills_driver_profile WHERE id = ?", [$profileId]));
@@ -1356,6 +1355,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
         $this->firstManager->persist($destination);
         $this->firstManager->persist($profile);
         $this->firstManager->flush();
+
         return [$profile->getId(), $baseId, $destinationId];
     }
 
@@ -1522,20 +1522,17 @@ final class WaybillConcurrencyTest extends KernelTestCase
             $line = fgets($pipes[1]);
             if (false === $line) {
                 stream_set_blocking($pipes[2], false);
-                throw new \RuntimeException(sprintf('Конкурентный процесс не запустился. stdout: EOF; stderr: %s; состояние потока: %s; процесс: %s',
-                    var_export(stream_get_contents($pipes[2]), true), var_export(stream_get_meta_data($pipes[1]), true), var_export(proc_get_status($process), true)));
+                throw new \RuntimeException(sprintf('Конкурентный процесс не запустился. stdout: EOF; stderr: %s; состояние потока: %s; процесс: %s', var_export(stream_get_contents($pipes[2]), true), var_export(stream_get_meta_data($pipes[1]), true), var_export(proc_get_status($process), true)));
             }
             try {
                 $ready = json_decode($line, true, flags: JSON_THROW_ON_ERROR);
             } catch (\JsonException $exception) {
                 stream_set_blocking($pipes[2], false);
-                throw new \RuntimeException(sprintf('Некорректное стартовое сообщение конкурентного процесса. stdout: %s; stderr: %s; состояние потока: %s; процесс: %s',
-                    var_export($line, true), var_export(stream_get_contents($pipes[2]), true), var_export(stream_get_meta_data($pipes[1]), true), var_export(proc_get_status($process), true)), previous: $exception);
+                throw new \RuntimeException(sprintf('Некорректное стартовое сообщение конкурентного процесса. stdout: %s; stderr: %s; состояние потока: %s; процесс: %s', var_export($line, true), var_export(stream_get_contents($pipes[2]), true), var_export(stream_get_meta_data($pipes[1]), true), var_export(proc_get_status($process), true)), previous: $exception);
             }
             if (!is_array($ready) || !is_int($ready['pid'] ?? null)) {
                 stream_set_blocking($pipes[2], false);
-                throw new \RuntimeException(sprintf('Стартовое сообщение не содержит PID соединения. stdout: %s; stderr: %s; процесс: %s',
-                    var_export($line, true), var_export(stream_get_contents($pipes[2]), true), var_export(proc_get_status($process), true)));
+                throw new \RuntimeException(sprintf('Стартовое сообщение не содержит PID соединения. stdout: %s; stderr: %s; процесс: %s', var_export($line, true), var_export(stream_get_contents($pipes[2]), true), var_export(proc_get_status($process), true)));
             }
 
             return ['process' => $process, 'pipes' => $pipes, 'pid' => $ready['pid']];
@@ -1617,8 +1614,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
         try {
             $result = json_decode($output, true, flags: JSON_THROW_ON_ERROR);
         } catch (\JsonException $exception) {
-            throw new \RuntimeException(sprintf('Некорректный результат конкурентного процесса. stdout: %s; stderr: %s; код завершения: %d',
-                var_export($output, true), var_export($error, true), $exitCode), previous: $exception);
+            throw new \RuntimeException(sprintf('Некорректный результат конкурентного процесса. stdout: %s; stderr: %s; код завершения: %d', var_export($output, true), var_export($error, true), $exitCode), previous: $exception);
         }
         self::assertIsArray($result);
 

@@ -442,7 +442,7 @@ final readonly class WaybillRepository implements WaybillRepositoryInterface
      * Черновик показывает актуальные данные связанных точек: изменение справочника,
      * в том числе из другого черновика, видно без повторного сохранения листа.
      *
-     * @param list<RouteLog> $trips
+     * @param list<RouteLog>               $trips
      * @param array<string, Location>|null $snapshots
      *
      * @return list<RouteLog>

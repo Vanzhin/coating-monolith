@@ -34,7 +34,6 @@ use App\Shared\Infrastructure\Exception\AppException;
 use App\Shared\Infrastructure\Exception\ForbiddenException;
 use App\Waybills\Application\DTO\TripInput;
 use App\Waybills\Application\Service\LocationCatalog;
-use App\Waybills\Application\Service\LocationSnapshotConflictException;
 use App\Waybills\Application\Service\LocationSnapshotSigner;
 use App\Waybills\Application\UseCase\Command\AddDriverDestination\AddDriverDestinationCommand;
 use App\Waybills\Application\UseCase\Command\ApproveWaybill\ApproveWaybillCommand;
@@ -46,7 +45,6 @@ use App\Waybills\Application\UseCase\Command\FillWaybillRoute\FillWaybillRouteCo
 use App\Waybills\Application\UseCase\Command\LockWaybill\LockWaybillCommand;
 use App\Waybills\Application\UseCase\Command\UpdateLocation\UpdateLocationCommand;
 use App\Waybills\Application\UseCase\Command\UpdateWaybill\UpdateWaybillCommand;
-use App\Waybills\Application\UseCase\Command\UpdateWaybill\UpdateWaybillCommandHandler;
 use App\Waybills\Application\UseCase\Query\GetOwnDriverProfile\GetOwnDriverProfileQuery;
 use App\Waybills\Application\UseCase\Query\GetPagedWaybills\GetPagedWaybillsQuery;
 use App\Waybills\Application\UseCase\Query\GetWaybill\GetWaybillQuery;

@@ -149,8 +149,8 @@ final readonly class LocationCatalog
     }
 
     /**
-     * @param array<string, string> $seenLocations проверенные хеши точек, которые видел пользователь
-     * @param array<int, bool> $destinationCoordinatesProvided наличие полей координат по индексам направлений
+     * @param array<string, string>                         $seenLocations                  проверенные хеши точек, которые видел пользователь
+     * @param array<int, bool>                              $destinationCoordinatesProvided наличие полей координат по индексам направлений
      * @param array<string, array{Location, Location}>|null $transitions
      */
     public function synchronizeSettings(RouteSettings $settings, ?RouteSettings $previous = null, array $seenLocations = [], bool $baseCoordinatesProvided = true, array $destinationCoordinatesProvided = [], ?array &$transitions = null): RouteSettings
@@ -319,8 +319,8 @@ final readonly class LocationCatalog
      * для точки без ссылки ищется или создаётся запись, а изменённый адрес связанной
      * точки сохраняется сразу — отдельной операцией редактирования справочника.
      *
-     * @param array<string, true>   $linkedIds
-     * @param array<string, string> $seenLocations
+     * @param array<string, true>                           $linkedIds
+     * @param array<string, string>                         $seenLocations
      * @param array<string, array{Location, Location}>|null $transitions
      */
     private function synchronize(Location $address, array $linkedIds, ?RouteSettings $previous, array $seenLocations, ?array &$transitions): Location
@@ -355,6 +355,7 @@ final readonly class LocationCatalog
             if ($address->hasSameDescription($current)) {
                 throw new ForbiddenException();
             }
+
             return $this->resolve($address->withId(null));
         }
 
@@ -381,6 +382,7 @@ final readonly class LocationCatalog
      * Возвращать пару вызывающему коду можно только после успешной транзакции.
      *
      * @param array<string, string> $seenLocations
+     *
      * @return array{Location, Location}
      */
     public function updateExistingWithTransition(Location $address, array $seenLocations, ?bool $coordinatesProvided = null): array
@@ -502,8 +504,9 @@ final readonly class LocationCatalog
     }
 
     /**
-     * @param array<string, Location> $overlay проверенные вызывающим кодом виртуальные изменения существующих точек
-     * @param list<Location> $plannedNew точки, которые будут созданы ранее в этой операции
+     * @param array<string, Location> $overlay    проверенные вызывающим кодом виртуальные изменения существующих точек
+     * @param list<Location>          $plannedNew точки, которые будут созданы ранее в этой операции
+     *
      * @return array{Location, ?Location, ?Location} адрес, выбранная версия и исходный снимок БД
      */
     public function planAddress(Location $address, bool $inferMissingCoordinates, array $overlay = [], array $plannedNew = []): array

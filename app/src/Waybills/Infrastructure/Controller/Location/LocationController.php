@@ -17,8 +17,8 @@ use App\Waybills\Application\UseCase\Command\CreateLocation\CreateLocationComman
 use App\Waybills\Application\UseCase\Command\CreateLocation\CreateLocationCommandResult;
 use App\Waybills\Application\UseCase\Command\UpdateLocation\UpdateLocationCommand;
 use App\Waybills\Application\UseCase\Command\UpdateLocation\UpdateLocationCommandResult;
-use App\Waybills\Application\UseCase\Query\GetPagedLocations\GetPagedLocationsQuery;
 use App\Waybills\Application\UseCase\Query\GetEditableLocation\GetEditableLocationQuery;
+use App\Waybills\Application\UseCase\Query\GetPagedLocations\GetPagedLocationsQuery;
 use App\Waybills\Domain\Aggregate\Location\Location as CatalogLocation;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Repository\LocationFilter;

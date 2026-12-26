@@ -38,7 +38,6 @@ use App\Users\Domain\Entity\User;
 use App\Users\Domain\Entity\ValueObject\Email;
 use App\Waybills\Application\DTO\TripInput;
 use App\Waybills\Application\Service\LocationCatalog;
-use App\Waybills\Application\Service\LocationSnapshotSigner;
 use App\Waybills\Application\UseCase\Query\GetWaybillForEdit\GetWaybillForEditQuery;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;

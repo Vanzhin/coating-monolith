@@ -467,7 +467,7 @@ final class WaybillController extends AbstractController
     }
 
     /**
-     * @param array<string, mixed>                                                                                   $input
+     * @param array<string, mixed>                                             $input
      * @param array{routeDestinations: list<Destination>, canEditRoutes: bool} $routeContext
      *
      * @return array{list<string>|null, string, string, ?string} [выбранные ID (null — все), режим, JSON, ошибка]

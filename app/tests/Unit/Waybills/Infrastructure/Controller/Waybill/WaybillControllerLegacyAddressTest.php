@@ -70,5 +70,4 @@ final class WaybillControllerLegacyAddressTest extends TestCase
 
         return $input;
     }
-
 }
