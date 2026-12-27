@@ -6,8 +6,8 @@ namespace App\Waybills\Infrastructure\Controller\Profile;
 
 use App\Shared\Application\Command\CommandBusInterface;
 use App\Shared\Application\Query\QueryBusInterface;
-use App\Shared\Domain\Repository\Pager;
 use App\Shared\Infrastructure\Exception\AppException;
+use App\Shared\Infrastructure\Exception\ForbiddenException;
 use App\Waybills\Application\Service\AccessControl\LocationAccessControl;
 use App\Waybills\Application\Service\LocationCatalog;
 use App\Waybills\Application\Service\LocationSnapshotConflictException;
@@ -23,7 +23,6 @@ use App\Waybills\Application\UseCase\Query\GetPagedVehicles\GetPagedVehiclesQuer
 use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\SettlementType;
-use App\Waybills\Domain\Repository\VehicleFilter;
 use App\Waybills\Infrastructure\Mapper\DriverProfileFormMapper;
 use App\Waybills\Infrastructure\Mapper\LocationFormMapper;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -51,8 +50,11 @@ final class DriverProfileController extends AbstractController
         $profile = $this->queries->execute(new GetOwnDriverProfileQuery());
         $vehicle = null;
         if (null !== $profile->id) {
-            $vehicles = $this->queries->execute(new GetPagedVehiclesQuery(new VehicleFilter(pager: Pager::fromPage(1, 1)), currentDriverOnly: true));
-            $vehicle = $vehicles->items[0] ?? null;
+            $vehicles = $this->queries->execute(new GetPagedVehiclesQuery(page: 1, limit: 1, currentDriverOnly: true));
+            if (!$vehicles->isSuccess()) {
+                throw new ForbiddenException($vehicles->getError()->message);
+            }
+            $vehicle = $vehicles->getBody()->items[0] ?? null;
         }
 
         return $this->render('cabinet/waybill/profile/show.html.twig', ['profile' => $profile, 'vehicle' => $vehicle]);

@@ -450,6 +450,7 @@ final class WaybillControllerTest extends WebTestCase
         self::assertSelectorTextNotContains('body', 'Путевой лист № 2');
         $this->client->request('GET', '/cabinet/waybill/sheets/new');
         self::assertResponseRedirects('/cabinet/waybill/sheets/new/'.$this->vehicleId);
+        self::assertSame(1, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM pg_temp.waybills_waybill'));
         $crawler = $this->client->followRedirect();
         self::assertResponseIsSuccessful();
         self::assertSelectorTextContains('body', 'Модель');
@@ -465,6 +466,35 @@ final class WaybillControllerTest extends WebTestCase
         self::assertSelectorTextContains('.wb-sheet-main small', '0 поездок');
         self::assertSelectorTextContains('.wb-sheet-card .wb-tag--draft', 'Черновик');
         self::assertSelectorTextNotContains('body', 'Путевой лист № 2');
+    }
+
+    public function test_vehicle_list_and_suggest_use_paged_vehicle_query(): void
+    {
+        $this->client->request('GET', '/cabinet/waybill/vehicle');
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString('Модель', $this->client->getResponse()->getContent());
+
+        $this->client->request('GET', '/cabinet/waybill/vehicle/suggest?q=Модель');
+        self::assertResponseIsSuccessful();
+        $data = json_decode($this->client->getResponse()->getContent(), true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame($this->vehicleId, $data['items'][0]['id']);
+        self::assertStringContainsString('Модель', $data['items'][0]['title']);
+        self::assertSame(1, $data['page']);
+        self::assertFalse($data['hasMore']);
+    }
+
+    public function test_new_waybill_route_rejects_user_without_web_access(): void
+    {
+        $user = new User(new Email('waybill-new-no-access@example.com'));
+        (new \ReflectionProperty($user, 'roles'))->setValue($user, ['ROLE_USER']);
+        (new \ReflectionProperty($user, 'isActive'))->setValue($user, true);
+        $this->connection->executeStatement("INSERT INTO pg_temp.user_user (ulid, email, password, roles, is_active) VALUES (?, ?, 'test', '[\"ROLE_USER\"]', true)", [$user->getUlid(), 'waybill-new-no-access@example.com']);
+        $this->client->loginUser($user);
+
+        $this->client->request('GET', '/cabinet/waybill/sheets/new');
+        self::assertResponseStatusCodeSame(403);
+        self::assertStringNotContainsString($this->vehicleId, $this->client->getResponse()->getContent());
+        self::assertSame(0, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM pg_temp.waybills_waybill'));
     }
 
     public function test_manual_number_is_preserved_and_drives_the_next_suggestion_and_download(): void

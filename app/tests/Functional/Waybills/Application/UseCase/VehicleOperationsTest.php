@@ -8,20 +8,19 @@ use App\Shared\Application\Command\CommandBusInterface;
 use App\Shared\Application\Query\QueryBusInterface;
 use App\Shared\Domain\Aggregate\ValueObject\Email;
 use App\Shared\Domain\Aggregate\ValueObject\PositiveNumber;
-use App\Shared\Domain\Repository\Pager;
-use App\Shared\Domain\Repository\PaginationResult;
 use App\Shared\Domain\Security\AuthUserInterface;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Shared\Infrastructure\Exception\ForbiddenException;
+use App\Waybills\Application\DTO\VehicleListItem;
 use App\Waybills\Application\UseCase\Command\CreateVehicle\CreateVehicleCommand;
 use App\Waybills\Application\UseCase\Command\UpdateVehicle\UpdateVehicleCommand;
 use App\Waybills\Application\UseCase\Query\GetPagedVehicles\GetPagedVehiclesQuery;
+use App\Waybills\Application\UseCase\Query\GetPagedVehicles\GetPagedVehiclesResult;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Settlement;
 use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelType;
 use App\Waybills\Domain\Aggregate\Vehicle\VehicleType;
-use App\Waybills\Domain\Repository\VehicleFilter;
 use App\Waybills\Domain\Repository\VehicleRepositoryInterface;
 use Brick\Math\BigDecimal;
 use Doctrine\ORM\EntityManagerInterface;
@@ -100,10 +99,13 @@ final class VehicleOperationsTest extends KernelTestCase
     {
         $this->commands->execute($this->createVehicle('Тест Альфа', 'M128KK77'));
         $this->commands->execute($this->createVehicle('Тест Бета', 'H129MM77'));
-        $result = $this->queries->execute(new GetPagedVehiclesQuery(new VehicleFilter('тест', Pager::fromPage(2, 1))));
-        self::assertInstanceOf(PaginationResult::class, $result);
-        self::assertSame(2, $result->total);
-        self::assertCount(1, $result->items);
+        $result = $this->queries->execute(new GetPagedVehiclesQuery(search: 'тест', page: 2, limit: 1));
+        self::assertInstanceOf(GetPagedVehiclesResult::class, $result);
+        self::assertTrue($result->isSuccess());
+        self::assertNull($result->getError());
+        self::assertSame(2, $result->getBody()->total);
+        self::assertCount(1, $result->getBody()->items);
+        self::assertInstanceOf(VehicleListItem::class, $result->getBody()->items[0]);
     }
 
     #[DataProvider('operations')]
@@ -111,11 +113,19 @@ final class VehicleOperationsTest extends KernelTestCase
     {
         static::getContainer()->get(TokenStorageInterface::class)->setToken(null);
         $id = (string) Uuid::v7();
+        if ('query' === $operation) {
+            $result = $this->queries->execute(new GetPagedVehiclesQuery());
+            self::assertInstanceOf(GetPagedVehiclesResult::class, $result);
+            self::assertFalse($result->isSuccess());
+            self::assertNull($result->getBody());
+            self::assertSame(403, $result->getError()->code);
+
+            return;
+        }
         $this->expectException(ForbiddenException::class);
         match ($operation) {
             'create' => $this->commands->execute($this->createVehicle('Модель', 'O130PP77')),
             'update' => $this->commands->execute(new UpdateVehicleCommand($id, 'Модель', 'O130PP77', null, FuelType::Ai95, null, FuelType::Ai95)),
-            'query' => $this->queries->execute(new GetPagedVehiclesQuery(new VehicleFilter())),
             default => throw new \LogicException('Неизвестная операция.'),
         };
     }

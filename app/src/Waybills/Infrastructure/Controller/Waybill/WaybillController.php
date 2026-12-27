@@ -20,7 +20,6 @@ use App\Waybills\Application\UseCase\Command\CreateWaybill\CreateWaybillCommand;
 use App\Waybills\Application\UseCase\Command\FillWaybillRoute\FillWaybillRouteCommand;
 use App\Waybills\Application\UseCase\Command\LockWaybill\LockWaybillCommand;
 use App\Waybills\Application\UseCase\Command\UpdateWaybill\UpdateWaybillCommand;
-use App\Waybills\Application\UseCase\Query\GetPagedVehicles\GetPagedVehiclesQuery;
 use App\Waybills\Application\UseCase\Query\GetPagedWaybills\GetPagedWaybillsQuery;
 use App\Waybills\Application\UseCase\Query\GetVehicle\GetVehicleQuery;
 use App\Waybills\Application\UseCase\Query\GetWaybill\GetWaybillQuery;
@@ -33,7 +32,6 @@ use App\Waybills\Domain\Aggregate\Route\RouteLog;
 use App\Waybills\Domain\Aggregate\Route\RouteSettings;
 use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Domain\Aggregate\Waybill\Waybill;
-use App\Waybills\Domain\Repository\VehicleFilter;
 use App\Waybills\Domain\Repository\WaybillFilter;
 use App\Waybills\Infrastructure\Mapper\LocationFormMapper;
 use App\Waybills\Infrastructure\Security\HmacFillReceiptSigner;
@@ -96,20 +94,6 @@ final class WaybillController extends AbstractController
             'status' => $status, 'from' => $from, 'to' => $to, 'selectedVehicle' => $selectedVehicle,
             'page' => $page, 'perPage' => self::PER_PAGE,
         ]);
-    }
-
-    #[Route('/new', name: 'app_cabinet_waybill_sheet_new', methods: ['GET'])]
-    public function new(): Response
-    {
-        $vehicles = $this->queries->execute(new GetPagedVehiclesQuery(new VehicleFilter(pager: Pager::fromPage(1, 1)), currentDriverOnly: true));
-        $vehicle = $vehicles->items[0] ?? null;
-        if (null === $vehicle) {
-            $this->addFlash('warning', 'Чтобы создать путевой лист, сначала сядьте в автомобиль.');
-
-            return $this->redirectToRoute('app_cabinet_waybill_vehicle_list');
-        }
-
-        return $this->redirectToRoute('app_cabinet_waybill_sheet_create', ['vehicleId' => $vehicle->id]);
     }
 
     #[Route('/new/{vehicleId}', name: 'app_cabinet_waybill_sheet_create', methods: ['GET', 'POST'])]
