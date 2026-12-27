@@ -5057,6 +5057,30 @@ final class WaybillControllerTest extends WebTestCase
         self::assertResponseStatusCodeSame(403);
     }
 
+    public function test_delete_checks_csrf_before_version_and_preserves_draft_on_invalid_input(): void
+    {
+        $url = '/cabinet/waybill/sheets/new/'.$this->vehicleId;
+        $crawler = $this->client->request('GET', $url);
+        $this->client->request('POST', $url, $this->creationInput($crawler));
+        self::assertResponseRedirects();
+        $showUrl = $this->client->getResponse()->headers->get('Location');
+        self::assertNotNull($showUrl);
+        $crawler = $this->client->request('GET', $showUrl);
+        $token = $crawler->filter('form[action$="/delete"] input[name="_token"]')->attr('value');
+
+        $this->client->request('POST', $showUrl.'/delete', ['_token' => 'invalid', 'version' => '0']);
+        self::assertResponseRedirects($showUrl);
+        $this->client->followRedirect();
+        self::assertStringContainsString('Сессия устарела, попробуйте ещё раз.', $this->client->getResponse()->getContent());
+        self::assertSame(1, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM pg_temp.waybills_waybill'));
+
+        $this->client->request('POST', $showUrl.'/delete', ['_token' => $token, 'version' => '0']);
+        self::assertResponseRedirects($showUrl);
+        $this->client->followRedirect();
+        self::assertStringContainsString('Версия путевого листа не указана. Обновите страницу.', $this->client->getResponse()->getContent());
+        self::assertSame(1, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM pg_temp.waybills_waybill'));
+    }
+
     public function test_absences_and_draft_deletion(): void
     {
         $url = '/cabinet/waybill/sheets/new/'.$this->vehicleId;

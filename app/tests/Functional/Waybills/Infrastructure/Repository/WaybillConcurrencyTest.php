@@ -43,6 +43,8 @@ use App\Waybills\Application\UseCase\Command\ApproveWaybill\ApproveWaybillComman
 use App\Waybills\Application\UseCase\Command\ApproveWaybill\ApproveWaybillCommandHandler;
 use App\Waybills\Application\UseCase\Command\CreateWaybill\CreateWaybillCommand;
 use App\Waybills\Application\UseCase\Command\CreateWaybill\CreateWaybillCommandHandler;
+use App\Waybills\Application\UseCase\Command\DeleteWaybill\DeleteWaybillCommand;
+use App\Waybills\Application\UseCase\Command\DeleteWaybill\DeleteWaybillCommandHandler;
 use App\Waybills\Application\UseCase\Command\UpdateDriverDestination\UpdateDriverDestinationCommand;
 use App\Waybills\Application\UseCase\Command\UpdateDriverDestination\UpdateDriverDestinationCommandHandler;
 use App\Waybills\Application\UseCase\Command\UpdateDriverProfile\UpdateDriverProfileCommand;
@@ -880,6 +882,40 @@ final class WaybillConcurrencyTest extends KernelTestCase
         self::assertSame(1, (int) $this->first->fetchOne('SELECT version FROM waybills_waybill WHERE id = ?', [$draft->getId()]));
     }
 
+    public function test_delete_checks_current_driver_through_the_locked_waybill_vehicle(): void
+    {
+        $newDriver = new DriverProfile(Uuid::v7(), 'other', new DriverDetails(FullName::of('Новый', 'водитель'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), self::address('База'));
+        $this->firstManager->persist($newDriver);
+        $this->firstManager->flush();
+        $draft = $this->draft($this->vehicle, 1);
+        (new WaybillRepository($this->firstManager, $this->first))->add($draft);
+        [, $repository, , , , $handler] = $this->handlers();
+        $loaded = $repository->findOneById($draft->getId());
+        self::assertInstanceOf(Waybill::class, $loaded);
+        self::assertTrue($loaded->vehicle()->isDrivenBy('owner'));
+        $command = new DeleteWaybillCommand($draft->getId(), 1);
+
+        $this->first->beginTransaction();
+        $this->first->executeStatement('UPDATE waybills_vehicle SET driver_id = ? WHERE id = ?', [$newDriver->getId(), $this->vehicle->getId()]);
+        try {
+            $this->second->transactional(fn () => $handler($command));
+            self::fail('Удаление должно ждать смену водителя.');
+        } catch (DriverException $exception) {
+            self::assertSame('55P03', $exception->getSQLState());
+        }
+        $this->first->commit();
+        self::assertTrue($loaded->vehicle()->isDrivenBy('owner'));
+
+        try {
+            $this->second->transactional(fn () => $handler($command));
+            self::fail('Прежний водитель больше не может удалить лист.');
+        } catch (ForbiddenException) {
+            self::assertTrue($loaded->vehicle()->isDrivenBy('other'));
+        }
+        self::assertSame(1, (int) $this->first->fetchOne('SELECT COUNT(*) FROM waybills_waybill WHERE id = ?', [$draft->getId()]));
+        self::assertSame(1, (int) $this->first->fetchOne('SELECT version FROM waybills_waybill WHERE id = ?', [$draft->getId()]));
+    }
+
     public function test_direct_handler_rolls_back_a_new_location_and_can_be_used_again(): void
     {
         $draft = $this->draft($this->vehicle, 41);
@@ -983,13 +1019,13 @@ final class WaybillConcurrencyTest extends KernelTestCase
         $this->first->beginTransaction();
         $this->first->fetchOne('SELECT id FROM waybills_vehicle WHERE id = ? FOR UPDATE', [$this->vehicle->getId()]);
         try {
-            $secondRepo->remove($loaded);
+            $this->second->transactional(fn () => $secondRepo->remove($loaded));
             self::fail('Удаление должно ждать блокировку автомобиля.');
         } catch (DriverException $exception) {
             self::assertSame('55P03', $exception->getSQLState());
         }
         $this->first->commit();
-        $secondRepo->remove($loaded);
+        $this->second->transactional(fn () => $secondRepo->remove($loaded));
 
         self::assertSame(0, (int) $this->first->fetchOne('SELECT COUNT(*) FROM waybills_waybill'));
         self::assertSame(1, (int) $this->first->fetchOne('SELECT COUNT(*) FROM waybills_vehicle'));
@@ -1359,13 +1395,13 @@ final class WaybillConcurrencyTest extends KernelTestCase
         return [$profile->getId(), $baseId, $destinationId];
     }
 
-    /** @return array{UpdateWaybillCommandHandler, WaybillRepository, CreateWaybillCommandHandler, ApproveWaybillCommandHandler, UpdateLocationCommandHandler} */
+    /** @return array{UpdateWaybillCommandHandler, WaybillRepository, CreateWaybillCommandHandler, ApproveWaybillCommandHandler, UpdateLocationCommandHandler, DeleteWaybillCommandHandler} */
     private function handlers(): array
     {
         return self::handlersFor($this->secondManager, $this->second, 'owner');
     }
 
-    /** @return array{UpdateWaybillCommandHandler, WaybillRepository, CreateWaybillCommandHandler, ApproveWaybillCommandHandler, UpdateLocationCommandHandler} */
+    /** @return array{UpdateWaybillCommandHandler, WaybillRepository, CreateWaybillCommandHandler, ApproveWaybillCommandHandler, UpdateLocationCommandHandler, DeleteWaybillCommandHandler} */
     private static function handlersFor(EntityManager $manager, Connection $connection, string $actor): array
     {
         $registry = self::registryFor($manager, $connection);
@@ -1405,6 +1441,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
             new CreateWaybillCommandHandler($vehicles, $repository, $access, $routes, $refuelings, $locations),
             new ApproveWaybillCommandHandler($repository, $vehicles, $access, $saver),
             new UpdateLocationCommandHandler(new LocationRepository($registry), new LocationAccessControl(static::getContainer()->get(AccessGuard::class), $fetcher), new HmacLocationSnapshotSigner('test')),
+            new DeleteWaybillCommandHandler($repository, $vehicles, $access),
         ];
     }
 

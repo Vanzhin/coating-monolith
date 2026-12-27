@@ -198,37 +198,39 @@ final readonly class WaybillRepository implements WaybillRepositoryInterface
 
     public function remove(Waybill $waybill): void
     {
-        $waybill->assertEditable();
-        $this->connection->transactional(function () use ($waybill): void {
-            if ('read committed' !== $this->connection->fetchOne('SHOW transaction_isolation')) {
-                throw new \LogicException('Удаление путевого листа требует изоляции READ COMMITTED.');
-            }
+        if (!$this->connection->isTransactionActive()) {
+            throw new \LogicException('Удаление путевого листа требует активной транзакции.');
+        }
+        if ('read committed' !== $this->connection->fetchOne('SHOW transaction_isolation')) {
+            throw new \LogicException('Удаление путевого листа требует изоляции READ COMMITTED.');
+        }
 
-            $this->assertNoPendingVehicleChanges($waybill->vehicle());
-            $vehicle = $this->em->find(Vehicle::class, $waybill->vehicleId(), LockMode::PESSIMISTIC_WRITE)
-                ?? throw new AppException('Автомобиль путевого листа не найден.');
-            $waybill->assertCanSave($vehicle);
-            $old = $this->connection->fetchAssociative('SELECT vehicle_id, locked, version FROM waybills_waybill WHERE id = ? FOR UPDATE', [$waybill->getId()]);
-            $expectedVersion = $this->versions[$waybill] ?? null;
-            if (false === $old || null === $expectedVersion || $expectedVersion !== (int) $old['version']
-                || $old['vehicle_id'] !== $waybill->vehicleId() || $this->toBool($old['locked'])) {
-                throw new AppException('Путевой лист изменился. Обновите данные и повторите операцию.');
-            }
+        $this->assertNoPendingVehicleChanges($waybill->vehicle());
+        $vehicle = $this->em->find(Vehicle::class, $waybill->vehicleId(), LockMode::PESSIMISTIC_WRITE)
+            ?? throw new AppException('Автомобиль путевого листа не найден.');
+        if (!$waybill->isForVehicle($vehicle)) {
+            throw new AppException('Путевой лист относится к другому автомобилю.');
+        }
+        $old = $this->connection->fetchAssociative('SELECT vehicle_id, locked, version FROM waybills_waybill WHERE id = ? FOR UPDATE', [$waybill->getId()]);
+        $expectedVersion = $this->versions[$waybill] ?? null;
+        if (false === $old || null === $expectedVersion || $expectedVersion !== (int) $old['version']
+            || $old['vehicle_id'] !== $waybill->vehicleId() || $this->toBool($old['locked'])) {
+            throw new AppException('Путевой лист изменился. Обновите данные и повторите операцию.');
+        }
 
-            $tripIds = $this->connection->fetchFirstColumn('SELECT id FROM waybills_route_log WHERE vehicle_id = ? AND draft_waybill_id = ?', [$waybill->vehicleId(), $waybill->getId()]);
-            $refuelingIds = $this->connection->fetchFirstColumn('SELECT id FROM waybills_fuel_operation WHERE vehicle_id = ? AND draft_waybill_id = ?', [$waybill->vehicleId(), $waybill->getId()]);
-            $this->assertNoPendingTripChanges($tripIds, ...$waybill->trips());
-            $this->assertNoPendingRefuelingChanges($refuelingIds, ...$waybill->refuelingOperations()->all());
-            $this->connection->executeStatement('DELETE FROM waybills_route_log WHERE vehicle_id = ? AND draft_waybill_id = ?', [$waybill->vehicleId(), $waybill->getId()]);
-            $this->connection->executeStatement('DELETE FROM waybills_fuel_operation WHERE vehicle_id = ? AND draft_waybill_id = ?', [$waybill->vehicleId(), $waybill->getId()]);
-            $deleted = $this->connection->executeStatement('DELETE FROM waybills_waybill WHERE id = ? AND vehicle_id = ? AND locked = FALSE', [$waybill->getId(), $waybill->vehicleId()]);
-            if (1 !== $deleted) {
-                throw new AppException('Путевой лист изменился. Обновите данные и повторите операцию.');
-            }
-            $this->detachTrips($tripIds, ...$waybill->trips());
-            $this->detachRefuelings($refuelingIds, ...$waybill->refuelingOperations()->all());
-            $this->em->detach($waybill);
-        });
+        $tripIds = $this->connection->fetchFirstColumn('SELECT id FROM waybills_route_log WHERE vehicle_id = ? AND draft_waybill_id = ?', [$waybill->vehicleId(), $waybill->getId()]);
+        $refuelingIds = $this->connection->fetchFirstColumn('SELECT id FROM waybills_fuel_operation WHERE vehicle_id = ? AND draft_waybill_id = ?', [$waybill->vehicleId(), $waybill->getId()]);
+        $this->assertNoPendingTripChanges($tripIds, ...$waybill->trips());
+        $this->assertNoPendingRefuelingChanges($refuelingIds, ...$waybill->refuelingOperations()->all());
+        $this->connection->executeStatement('DELETE FROM waybills_route_log WHERE vehicle_id = ? AND draft_waybill_id = ?', [$waybill->vehicleId(), $waybill->getId()]);
+        $this->connection->executeStatement('DELETE FROM waybills_fuel_operation WHERE vehicle_id = ? AND draft_waybill_id = ?', [$waybill->vehicleId(), $waybill->getId()]);
+        $deleted = $this->connection->executeStatement('DELETE FROM waybills_waybill WHERE id = ? AND vehicle_id = ? AND locked = FALSE', [$waybill->getId(), $waybill->vehicleId()]);
+        if (1 !== $deleted) {
+            throw new AppException('Путевой лист изменился. Обновите данные и повторите операцию.');
+        }
+        $this->detachTrips($tripIds, ...$waybill->trips());
+        $this->detachRefuelings($refuelingIds, ...$waybill->refuelingOperations()->all());
+        $this->em->detach($waybill);
         unset($this->versions[$waybill]);
         unset($this->originalNumbers[$waybill]);
     }

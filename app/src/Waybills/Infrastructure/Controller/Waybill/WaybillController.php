@@ -17,7 +17,6 @@ use App\Waybills\Application\Service\LocationCatalog;
 use App\Waybills\Application\Service\LocationSnapshotSigner;
 use App\Waybills\Application\UseCase\Command\ApproveWaybill\ApproveWaybillCommand;
 use App\Waybills\Application\UseCase\Command\CreateWaybill\CreateWaybillCommand;
-use App\Waybills\Application\UseCase\Command\DeleteWaybill\DeleteWaybillCommand;
 use App\Waybills\Application\UseCase\Command\FillWaybillRoute\FillWaybillRouteCommand;
 use App\Waybills\Application\UseCase\Command\LockWaybill\LockWaybillCommand;
 use App\Waybills\Application\UseCase\Command\UpdateWaybill\UpdateWaybillCommand;
@@ -211,28 +210,12 @@ final class WaybillController extends AbstractController
         return $this->edit($request, $id);
     }
 
-    #[Route('/{id}/delete', name: 'app_cabinet_waybill_sheet_delete', requirements: ['id' => '[0-9a-fA-F-]{36}'], methods: ['POST'])]
-    public function delete(Request $request, string $id): Response
-    {
-        try {
-            $this->checkToken($request, 'waybill_delete_'.$id);
-            $this->commands->execute(new DeleteWaybillCommand($id, $this->postedVersion($request)));
-            $this->addFlash('success', 'Черновик путевого листа удалён.');
-
-            return $this->redirectToRoute('app_cabinet_waybill_sheet_list');
-        } catch (AppException $exception) {
-            $this->addFlash('danger', $exception->getMessage());
-
-            return $this->redirectToRoute('app_cabinet_waybill_sheet_show', ['id' => $id]);
-        }
-    }
-
     #[Route('/{id}/approve', name: 'app_cabinet_waybill_sheet_approve', requirements: ['id' => '[0-9a-fA-F-]{36}'], methods: ['POST'])]
     public function approve(Request $request, string $id): Response
     {
         try {
             $this->checkToken($request, 'waybill_approve_'.$id);
-            $this->commands->execute(new LockWaybillCommand($id, $this->postedVersion($request)));
+            $this->commands->execute(new LockWaybillCommand($id, $this->mapper->version($request->request->getString('version'))));
             $this->addFlash('success', 'Путевой лист утверждён. Изменение и удаление больше недоступны.');
         } catch (AppException $exception) {
             $this->addFlash('danger', $exception->getMessage());
@@ -735,16 +718,6 @@ final class WaybillController extends AbstractController
                 throw new AppException('Форма передана не полностью. Обновите страницу и повторите операцию.');
             }
         }
-    }
-
-    private function postedVersion(Request $request): int
-    {
-        $version = filter_var($request->request->getString('version'), FILTER_VALIDATE_INT);
-        if (false === $version || $version < 1) {
-            throw new AppException('Версия путевого листа не указана. Обновите страницу.');
-        }
-
-        return $version;
     }
 
     private function unavailableInput(Request $request, string $tokenId, \Throwable $exception): Response

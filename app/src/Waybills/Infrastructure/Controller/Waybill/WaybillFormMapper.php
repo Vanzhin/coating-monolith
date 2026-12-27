@@ -32,6 +32,16 @@ final class WaybillFormMapper
     {
     }
 
+    public function version(string $value): int
+    {
+        $version = filter_var($value, FILTER_VALIDATE_INT);
+        if (false === $version || $version < 1) {
+            throw new AppException('Версия путевого листа не указана. Обновите страницу.');
+        }
+
+        return $version;
+    }
+
     /** @return array<string, mixed> */
     public function input(Waybill $waybill, int $version, ?RouteLog $previous = null): array
     {

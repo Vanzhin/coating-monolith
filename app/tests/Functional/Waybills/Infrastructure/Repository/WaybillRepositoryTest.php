@@ -922,6 +922,20 @@ final class WaybillRepositoryTest extends KernelTestCase
         $other->close();
     }
 
+    public function test_remove_requires_an_external_transaction(): void
+    {
+        $sheet = $this->sheet($this->vehicle('NO-TX'), '2026-10-01', '2026-10-02');
+        $this->repository->add($sheet);
+
+        try {
+            $this->repository->remove($sheet);
+            self::fail('Удаление без внешней транзакции должно быть запрещено.');
+        } catch (\LogicException $exception) {
+            self::assertSame('Удаление путевого листа требует активной транзакции.', $exception->getMessage());
+        }
+        self::assertNotNull($this->repository->findOneById($sheet->getId()));
+    }
+
     public function test_remove_deletes_only_draft_and_its_journal_rows(): void
     {
         $vehicle = $this->vehicle('RR123');
@@ -931,7 +945,7 @@ final class WaybillRepositoryTest extends KernelTestCase
         $sheet->reviseDraftWithRefuelingOperations($sheet->period(), $sheet->odometerEnd(), $sheet->fuel(), $sheet->route(), new RefuelingOperations($refueling));
         $this->repository->add($sheet);
 
-        $this->repository->remove($sheet);
+        $this->connection->transactional(fn () => $this->repository->remove($sheet));
 
         self::assertNull($this->repository->findOneById($sheet->getId()));
         self::assertSame(0, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM waybills_route_log'));
@@ -953,7 +967,7 @@ final class WaybillRepositoryTest extends KernelTestCase
         $this->repository->add($sheet);
 
         try {
-            $otherRepository->remove($stale);
+            $this->connection->transactional(fn () => $otherRepository->remove($stale));
             self::fail('Устаревшая копия не должна удалять изменённый черновик.');
         } catch (AppException $exception) {
             self::assertStringContainsString('изменился', $exception->getMessage());
@@ -969,10 +983,10 @@ final class WaybillRepositoryTest extends KernelTestCase
         $this->repository->finalize($sheet);
 
         try {
-            $this->repository->remove($sheet);
+            $this->connection->transactional(fn () => $this->repository->remove($sheet));
             self::fail('Утверждённый лист нельзя удалить.');
         } catch (AppException $exception) {
-            self::assertStringContainsString('нельзя изменять или удалять', $exception->getMessage());
+            self::assertStringContainsString('изменился', $exception->getMessage());
         }
         self::assertSame(1, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM waybills_waybill'));
         self::assertSame(2, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM waybills_route_log'));
