@@ -18,7 +18,7 @@ final readonly class DeleteWaybillCommandHandler implements CommandHandlerInterf
     {
     }
 
-    public function __invoke(DeleteWaybillCommand $command): DeleteWaybillResult
+    public function __invoke(DeleteWaybillCommand $command): WaybillOperationDTO
     {
         $waybill = $this->waybills->findOneById($command->waybillId)
             ?? throw new AppException('Путевой лист не найден.', Response::HTTP_NOT_FOUND);
@@ -31,6 +31,6 @@ final readonly class DeleteWaybillCommandHandler implements CommandHandlerInterf
         }
         $this->waybills->remove($waybill);
 
-        return new DeleteWaybillResult(new WaybillOperationDTO($command->waybillId));
+        return new WaybillOperationDTO($command->waybillId);
     }
 }

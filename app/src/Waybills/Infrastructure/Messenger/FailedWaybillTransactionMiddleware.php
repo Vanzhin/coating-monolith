@@ -11,7 +11,6 @@ use App\Waybills\Application\UseCase\Command\ApproveWaybill\ApproveWaybillResult
 use App\Waybills\Application\UseCase\Command\CreateWaybill\CreateWaybillCommand;
 use App\Waybills\Application\UseCase\Command\CreateWaybill\CreateWaybillResult;
 use App\Waybills\Application\UseCase\Command\DeleteWaybill\DeleteWaybillCommand;
-use App\Waybills\Application\UseCase\Command\DeleteWaybill\DeleteWaybillResult;
 use App\Waybills\Application\UseCase\Command\UpdateWaybill\UpdateWaybillCommand;
 use App\Waybills\Application\UseCase\Command\UpdateWaybill\UpdateWaybillResult;
 use App\Waybills\Infrastructure\Repository\PendingLocationChangesException;
@@ -55,6 +54,13 @@ final readonly class FailedWaybillTransactionMiddleware implements MiddlewareInt
                     $manager->clear();
                 }
             }
+            if ($message instanceof DeleteWaybillCommand) {
+                if ($cause instanceof DeadlockException) {
+                    throw new AppException('Не удалось сохранить путевой лист из-за одновременного изменения. Попробуйте ещё раз.', previous: $cause);
+                }
+
+                throw $exception;
+            }
             $error = match (true) {
                 $cause instanceof DeadlockException => new ServiceError('Не удалось сохранить путевой лист из-за одновременного изменения. Попробуйте ещё раз.', 422),
                 $exception instanceof HandlerFailedException && $cause instanceof AppException && !$cause instanceof HttpExceptionInterface => new ServiceError($cause->getMessage(), $cause->getCode()),
@@ -64,8 +70,7 @@ final readonly class FailedWaybillTransactionMiddleware implements MiddlewareInt
                 $result = match (true) {
                     $message instanceof CreateWaybillCommand => new CreateWaybillResult($error),
                     $message instanceof UpdateWaybillCommand => new UpdateWaybillResult($error),
-                    $message instanceof ApproveWaybillCommand => new ApproveWaybillResult($error),
-                    default => new DeleteWaybillResult($error),
+                    default => new ApproveWaybillResult($error),
                 };
 
                 return $envelope->with(new HandledStamp($result, $message::class));

@@ -26,12 +26,7 @@ final class DeleteAction extends AbstractController
                 throw new AppException('Сессия устарела, попробуйте ещё раз.', Response::HTTP_FORBIDDEN);
             }
             $version = $this->mapper->version($request->request->getString('version'));
-            $result = $this->commands->execute(new DeleteWaybillCommand($id, $version));
-            if (!$result->isSuccess()) {
-                $this->addFlash('danger', $result->getError()->message);
-
-                return $this->redirectToRoute('app_cabinet_waybill_sheet_show', ['id' => $id]);
-            }
+            $this->commands->execute(new DeleteWaybillCommand($id, $version));
             $this->addFlash('success', 'Черновик путевого листа удалён.');
 
             return $this->redirectToRoute('app_cabinet_waybill_sheet_list');
