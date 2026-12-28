@@ -75,7 +75,6 @@ use App\Waybills\Domain\Repository\DriverProfileRepositoryInterface;
 use App\Waybills\Domain\Repository\LocationFilter;
 use App\Waybills\Domain\Repository\ProfileFilter;
 use App\Waybills\Domain\Repository\VehicleRepositoryInterface;
-use App\Waybills\Domain\Repository\WaybillFilter;
 use App\Waybills\Domain\Repository\WaybillRepositoryInterface;
 use App\Waybills\Infrastructure\Controller\Waybill\WaybillInputMapper;
 use Brick\Math\BigDecimal;
@@ -216,12 +215,13 @@ final class WaybillUseCasesTest extends KernelTestCase
         $this->authenticateAs('admin-'.Uuid::v7(), ['ROLE_ADMIN']);
         $result = $this->commands->execute(self::updateWaybillCommand($first, 1, $firstPeriod, null, $this->fuel(), false));
         self::assertSame($first, $result->id);
-        $others = $this->queries->execute(new GetPagedWaybillsQuery(new WaybillFilter(driverOwnerId: $this->owner, vehicleId: $this->vehicle->getId())));
+        $others = $this->queries->execute(new GetPagedWaybillsQuery(vehicleId: $this->vehicle->getId()));
         self::assertSame(0, $others->total);
+        self::assertSame([], $others->items);
         $this->authenticateAs($this->owner, ['ROLE_ADMIN']);
-        $own = $this->queries->execute(new GetPagedWaybillsQuery(new WaybillFilter(driverOwnerId: $this->other, vehicleId: $this->vehicle->getId())));
+        $own = $this->queries->execute(new GetPagedWaybillsQuery(vehicleId: $this->vehicle->getId()));
         self::assertSame(1, $own->total);
-        self::assertSame($first, $own->items[0]->getId());
+        self::assertSame($first, $own->items[0]->id);
     }
 
     public function test_owner_can_delete_draft_without_reusing_its_number(): void

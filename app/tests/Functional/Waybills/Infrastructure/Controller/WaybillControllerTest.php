@@ -38,6 +38,7 @@ use App\Users\Domain\Entity\ValueObject\Email;
 use App\Waybills\Application\DTO\TripInput;
 use App\Waybills\Application\DTO\WaybillDestinationDTO;
 use App\Waybills\Application\Service\LocationCatalog;
+use App\Waybills\Application\UseCase\Query\GetPagedWaybills\GetPagedWaybillsQuery;
 use App\Waybills\Application\UseCase\Query\GetWaybillDriverRoutes\GetWaybillDriverRoutesQuery;
 use App\Waybills\Application\UseCase\Query\GetWaybillForEdit\GetWaybillForEditQuery;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
@@ -54,6 +55,7 @@ use App\Waybills\Domain\Aggregate\Vehicle\RegistrationNumber;
 use App\Waybills\Domain\Aggregate\Vehicle\Vehicle;
 use App\Waybills\Domain\Aggregate\Vehicle\VehicleType;
 use App\Waybills\Domain\Aggregate\Waybill\Waybill;
+use App\Waybills\Infrastructure\Controller\Waybill\ListAction;
 use App\Waybills\Infrastructure\Mapper\LocationFormMapper;
 use App\Waybills\Infrastructure\Repository\WaybillRepository;
 use Brick\Math\BigDecimal;
@@ -1962,9 +1964,32 @@ final class WaybillControllerTest extends WebTestCase
         ] as $filters) {
             $crawler = $this->client->request('GET', '/cabinet/waybill/sheets?'.http_build_query($filters));
             self::assertResponseIsSuccessful();
-            self::assertCount(0, $crawler->filter('.wb-sheet'));
+            self::assertCount(0, $crawler->filter('.wb-sheet-card'));
             self::assertSelectorTextContains('.wb-empty--lg', 'Путевые листы не найдены');
         }
+    }
+
+    public function test_list_action_passes_scalar_filters_and_throws_on_query_access_error(): void
+    {
+        $queries = $this->createMock(QueryBusInterface::class);
+        $queries->expects(self::once())->method('execute')->willReturnCallback(function (GetPagedWaybillsQuery $query): never {
+            self::assertSame($this->vehicleId, $query->vehicleId);
+            self::assertSame(2, $query->page);
+            self::assertSame(10, $query->limit);
+            self::assertTrue($query->locked);
+            self::assertSame('2026-01-01', $query->from);
+            self::assertSame('2026-01-31', $query->to);
+
+            throw new ForbiddenException();
+        });
+        $request = Request::create('/cabinet/waybill/sheets', 'GET', [
+            'vehicleId' => $this->vehicleId, 'page' => '2', 'status' => 'done', 'from' => '2026-01-01', 'to' => '2026-01-31',
+        ]);
+
+        $this->expectException(ForbiddenException::class);
+        $this->expectExceptionCode(403);
+        $this->expectExceptionMessage('Недостаточно прав для этого действия.');
+        (new ListAction($queries))($request);
     }
 
     /** @param array<string, mixed> $extra */

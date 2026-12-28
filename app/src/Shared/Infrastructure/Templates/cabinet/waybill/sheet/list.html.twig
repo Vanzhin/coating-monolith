@@ -91,13 +91,13 @@
             {# Строки списка — порт .sheet-card из прототипа: номер, период, короткая строка, статус. #}
             <div class="wb-sheets-groups">
                 {% for item in items %}
-                    <a href="{{ path('app_cabinet_waybill_sheet_show', {id: item.getId()}) }}" class="wb-sheet-card">
-                        <span class="wb-sheet-num">№ {{ item.getNumber() }}</span>
+                    <a href="{{ path('app_cabinet_waybill_sheet_show', {id: item.id}) }}" class="wb-sheet-card">
+                        <span class="wb-sheet-num">№ {{ item.number }}</span>
                         <span class="wb-sheet-main">
-                            <b>{{ item.period().from().format('d.m.Y') }} — {{ item.period().to().format('d.m.Y') }}</b>
-                            <small>{{ item.trips()|length }} поездок · {{ item.tripDistance()|number_format(0, '.', ' ') }} км · {{ item.vehicleModel() }} · {{ item.vehicleRegistrationNumber().value()|upper }}</small>
+                            <b>{{ item.periodFrom }} — {{ item.periodTo }}</b>
+                            <small>{{ item.tripCount }} поездок · {{ item.distance|number_format(0, '.', ' ') }} км · {{ item.vehicleModel }} · {{ item.vehicleRegistrationNumber|upper }}</small>
                         </span>
-                        <span class="wb-tag {{ item.isLocked() ? 'wb-tag--done' : 'wb-tag--draft' }}">{{ item.isLocked() ? 'Готов' : 'Черновик' }}</span>
+                        <span class="wb-tag {{ item.locked ? 'wb-tag--done' : 'wb-tag--draft' }}">{{ item.locked ? 'Готов' : 'Черновик' }}</span>
                         <i class="bi bi-chevron-right" aria-hidden="true"></i>
                     </a>
                 {% endfor %}
