@@ -5,19 +5,19 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Waybills\Application\Service;
 
 use App\Shared\Infrastructure\Exception\AppException;
-use App\Waybills\Application\DTO\CreateWaybillInput;
 use App\Waybills\Application\DTO\WaybillFuelInput;
+use App\Waybills\Application\DTO\WaybillInput;
 use App\Waybills\Application\DTO\WaybillLocationInput;
 use App\Waybills\Application\DTO\WaybillPeriodInput;
 use App\Waybills\Application\DTO\WaybillRefuelingInput;
 use App\Waybills\Application\DTO\WaybillTripInput;
-use App\Waybills\Application\Service\WaybillCreationValuesBuilder;
+use App\Waybills\Application\Service\WaybillValuesBuilder;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\RouteLogOrigin;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelType;
 use PHPUnit\Framework\TestCase;
 
-final class WaybillCreationValuesBuilderTest extends TestCase
+final class WaybillValuesBuilderTest extends TestCase
 {
     private const ID = '018f0741-20a1-7f11-a111-111111111111';
 
@@ -28,9 +28,9 @@ final class WaybillCreationValuesBuilderTest extends TestCase
         $period = new WaybillPeriodInput($date, $end);
         $location = $this->location();
         $trip = new WaybillTripInput(self::ID, $date, $location, 15, 'automatic', self::ID, $date, $location, 12);
-        $input = new CreateWaybillInput($period, 123, new WaybillFuelInput('9.5', 'ДТ'), true, [new WaybillRefuelingInput(null, $date, 'ДТ', '2.500')], [$period], null, [$trip]);
+        $input = new WaybillInput($period, 123, new WaybillFuelInput('9.5', 'ДТ'), true, [new WaybillRefuelingInput(null, $date, 'ДТ', '2.500')], [$period], null, [$trip]);
 
-        $result = (new WaybillCreationValuesBuilder())->build($input, '10.25');
+        $result = (new WaybillValuesBuilder())->build($input, '10.25');
         self::assertSame($end, $result->period->to());
         self::assertSame($end, $result->absences[0]->to());
         self::assertSame('ДТ', $result->fuel->type());
@@ -87,20 +87,20 @@ final class WaybillCreationValuesBuilderTest extends TestCase
     {
         $date = new \DateTimeImmutable('2026-01-02');
         $period = new WaybillPeriodInput($date, $date);
-        $input = new CreateWaybillInput($period, null, null, true, [new WaybillRefuelingInput(null, $date, 'bad', '1')], [], null, []);
+        $input = new WaybillInput($period, null, null, true, [new WaybillRefuelingInput(null, $date, 'bad', '1')], [], null, []);
         $this->expectException(AppException::class);
         $this->expectExceptionMessage('Укажите вид топлива заправки.');
-        (new WaybillCreationValuesBuilder())->build($input, '1');
+        (new WaybillValuesBuilder())->build($input, '1');
     }
 
     public function test_invalid_refueling_quantity_is_rejected(): void
     {
         $date = new \DateTimeImmutable('2026-01-02');
         $period = new WaybillPeriodInput($date, $date);
-        $input = new CreateWaybillInput($period, null, null, true, [new WaybillRefuelingInput(null, $date, 'ДТ', 'bad')], [], null, []);
+        $input = new WaybillInput($period, null, null, true, [new WaybillRefuelingInput(null, $date, 'ДТ', 'bad')], [], null, []);
         $this->expectException(AppException::class);
         $this->expectExceptionMessage('Укажите корректное количество топлива.');
-        (new WaybillCreationValuesBuilder())->build($input, '1');
+        (new WaybillValuesBuilder())->build($input, '1');
     }
 
     public function test_reference_without_seen_address_does_not_parse_unused_fields(): void
@@ -122,9 +122,9 @@ final class WaybillCreationValuesBuilderTest extends TestCase
         $date = new \DateTimeImmutable('2026-01-02');
         $period = new WaybillPeriodInput($date, $date);
         $trip = new WaybillTripInput(null, $date, $location, 1, $origin, null, null, null, null);
-        $input = new CreateWaybillInput($period, null, null, true, null, [], null, [$trip]);
+        $input = new WaybillInput($period, null, null, true, null, [], null, [$trip]);
 
-        return (new WaybillCreationValuesBuilder())->build($input, '1')->trips[0]->destination->location;
+        return (new WaybillValuesBuilder())->build($input, '1')->trips[0]->destination->location;
     }
 
     private function location(bool $linked = false, string $seen = '', bool $streetTypeProvided = false, ?string $streetType = null, ?string $coordinates = '0', ?string $id = self::ID): WaybillLocationInput

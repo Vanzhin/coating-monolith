@@ -11,6 +11,7 @@ final readonly class WaybillRefuelingInput
         public \DateTimeImmutable $date,
         public string $fuelType,
         public string $quantity,
+        public ?string $rawDate = null,
     ) {
     }
 }

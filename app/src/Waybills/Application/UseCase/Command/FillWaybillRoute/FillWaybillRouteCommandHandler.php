@@ -8,11 +8,11 @@ use App\Shared\Application\Command\CommandHandlerInterface;
 use App\Shared\Domain\ValueObject\DateTimeInterval;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Shared\Infrastructure\Exception\ForbiddenException;
-use App\Waybills\Application\DTO\CreateWaybillInput;
+use App\Waybills\Application\DTO\WaybillInput;
 use App\Waybills\Application\Service\AccessControl\WaybillAccessControl;
 use App\Waybills\Application\Service\LocationCatalog;
-use App\Waybills\Application\Service\WaybillCreationValuesBuilder;
 use App\Waybills\Application\Service\WaybillRouteBuilder;
+use App\Waybills\Application\Service\WaybillValuesBuilder;
 use App\Waybills\Application\UseCase\Command\UpdateWaybill\UpdateWaybillCommand;
 use App\Waybills\Domain\Aggregate\Waybill\OdometerRange;
 use App\Waybills\Domain\Aggregate\Waybill\Waybill;
@@ -33,14 +33,14 @@ final readonly class FillWaybillRouteCommandHandler implements CommandHandlerInt
         private WaybillRouteFiller $filler,
         private ProductionCalendar $calendar,
         private LocationCatalog $locations,
-        private WaybillCreationValuesBuilder $values,
+        private WaybillValuesBuilder $values,
     ) {
     }
 
     public function __invoke(FillWaybillRouteCommand $command): FillWaybillRouteCommandResult
     {
-        $source = $command->input;
-        [$waybill, $odometerStart, $creationValues] = $this->waybill($source, $command->vehicleId);
+        $source = $command->input instanceof UpdateWaybillCommand ? $command->input->input : $command->input;
+        [$waybill, $odometerStart, $values] = $this->waybill($command->input, $command->vehicleId);
         if (null !== $source->number) {
             Waybill::assertNumberIsValid($source->number);
         }
@@ -53,9 +53,9 @@ final readonly class FillWaybillRouteCommandHandler implements CommandHandlerInt
 
         $previous = $this->waybills->findPredecessor($waybill);
         $departure = null === $previous ? $this->locations->actualize($vehicle->initialLocation()) : null;
-        $trips = $this->locations->restoreTripCoordinates($waybill, $settings, $previous, ...($creationValues->trips ?? $source->trips));
-        $period = $creationValues->period ?? $source->period;
-        $absences = $creationValues->absences ?? $source->absences;
+        $trips = $this->locations->restoreTripCoordinates($waybill, $settings, $previous, ...$values->trips);
+        $period = $values->period;
+        $absences = $values->absences;
         $fixedRoute = $this->routes->buildFixedWithDeparture($waybill, $period, $previous, $source->routePresent, $departure, ...$trips);
         if (null === $fixedRoute) {
             throw new AppException('Для автоматического заполнения укажите маршрут.');
@@ -104,8 +104,8 @@ final readonly class FillWaybillRouteCommandHandler implements CommandHandlerInt
         return FillWaybillRouteCommandResult::success($route, $usedDestinations);
     }
 
-    /** @return array{Waybill, int, ?\App\Waybills\Application\Service\WaybillCreationValues} */
-    private function waybill(CreateWaybillInput|UpdateWaybillCommand $command, ?string $vehicleId): array
+    /** @return array{Waybill, int, \App\Waybills\Application\Service\WaybillValues} */
+    private function waybill(WaybillInput|UpdateWaybillCommand $command, ?string $vehicleId): array
     {
         if ($command instanceof UpdateWaybillCommand) {
             $waybill = $this->waybills->findOneById($command->waybillId)
@@ -121,7 +121,7 @@ final readonly class FillWaybillRouteCommandHandler implements CommandHandlerInt
                 throw new AppException('Путевой лист изменился. Обновите данные и повторите операцию.');
             }
 
-            return [$waybill, $waybill->odometerStart(), null];
+            return [$waybill, $waybill->odometerStart(), $this->values->buildForUpdate($command->input, $waybill)];
         }
 
         if (!$this->access->canCreate()) {

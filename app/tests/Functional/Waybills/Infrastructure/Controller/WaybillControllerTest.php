@@ -7,7 +7,6 @@ namespace App\Tests\Functional\Waybills\Infrastructure\Controller;
 use App\Shared\Application\Command\CommandBusInterface;
 use App\Shared\Application\DaData\DaDataServiceInterface;
 use App\Shared\Application\Query\QueryBusInterface;
-use App\Shared\Domain\Aggregate\Collection\StringCollection;
 use App\Shared\Domain\Aggregate\ValueObject\PositiveNumber;
 use App\Shared\Domain\Audit\TrackedClassRepositoryInterface;
 use App\Shared\Domain\Security\AuthUserFetcherInterface;
@@ -1779,17 +1778,38 @@ final class WaybillControllerTest extends WebTestCase
         (new \ReflectionProperty($user, 'roles'))->setValue($user, ['ROLE_USER']);
         static::getContainer()->get(TokenStorageInterface::class)->setToken(new UsernamePasswordToken($user, 'main', $user->getRoles()));
         $queries = static::getContainer()->get(QueryBusInterface::class);
-        $query = new GetWaybillForEditQuery($id, locationIds: new StringCollection((string) $ownId, (string) $foreignId, 'invalid'));
+        $query = new GetWaybillForEditQuery($id, locationIds: [(string) $ownId, (string) $foreignId, 'invalid']);
 
         $result = $queries->execute($query);
+        self::assertTrue($result->isSuccess());
+        self::assertNull($result->getError());
+        $result = $result->getBody();
 
+        $assertNoDomainObjects = static function (mixed $value) use (&$assertNoDomainObjects): void {
+            if (is_object($value)) {
+                self::assertStringNotContainsString('\\Domain\\', $value::class);
+                $value = get_object_vars($value);
+            }
+            if (is_array($value)) {
+                foreach ($value as $item) {
+                    $assertNoDomainObjects($item);
+                }
+            }
+        };
+        $assertNoDomainObjects($result);
         self::assertEqualsCanonicalizing([(string) $ownId, (string) $foreignId], array_keys($result->locations));
-        self::assertSame('Своя', $result->locations[(string) $ownId]->city?->name);
-        self::assertSame('Чужая', $result->locations[(string) $foreignId]->city?->name);
+        self::assertSame('Своя', $result->locations[(string) $ownId]->city);
+        self::assertSame('Чужая', $result->locations[(string) $foreignId]->city);
         $this->connection->executeStatement('UPDATE pg_temp.waybills_vehicle SET driver_id = NULL WHERE id = ?', [$this->vehicleId]);
         $em->clear();
-        $this->expectException(ForbiddenException::class);
-        $queries->execute($query);
+        $denied = $queries->execute($query);
+        self::assertFalse($denied->isSuccess());
+        self::assertNull($denied->getBody());
+        self::assertSame(403, $denied->getError()->code);
+        $missing = $queries->execute(new GetWaybillForEditQuery((string) Uuid::v7()));
+        self::assertFalse($missing->isSuccess());
+        self::assertNull($missing->getBody());
+        self::assertSame(404, $missing->getError()->code);
     }
 
     public function test_failed_post_preserves_previously_linked_foreign_location_and_manual_address(): void

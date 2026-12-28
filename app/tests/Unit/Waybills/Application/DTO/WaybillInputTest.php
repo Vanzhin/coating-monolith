@@ -4,15 +4,15 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Waybills\Application\DTO;
 
-use App\Waybills\Application\DTO\CreateWaybillInput;
 use App\Waybills\Application\DTO\WaybillFuelInput;
+use App\Waybills\Application\DTO\WaybillInput;
 use App\Waybills\Application\DTO\WaybillLocationInput;
 use App\Waybills\Application\DTO\WaybillPeriodInput;
 use App\Waybills\Application\DTO\WaybillRefuelingInput;
 use App\Waybills\Application\DTO\WaybillTripInput;
 use PHPUnit\Framework\TestCase;
 
-final class CreateWaybillInputTest extends TestCase
+final class WaybillInputTest extends TestCase
 {
     public function test_preserves_values_and_contains_only_application_dtos_and_scalars(): void
     {
@@ -23,7 +23,7 @@ final class CreateWaybillInputTest extends TestCase
         $trip = new WaybillTripInput(null, $from, $location, 0, 'manual', '', $to, $location, 0);
         $fuel = new WaybillFuelInput('', 'diesel');
         $refueling = new WaybillRefuelingInput('', $to, 'diesel', '0.000');
-        $input = new CreateWaybillInput($period, 0, $fuel, true, [$refueling], [$period], 0, [$trip]);
+        $input = new WaybillInput($period, 0, $fuel, true, [$refueling], [$period], 0, [$trip]);
 
         self::assertSame($from, $input->period->from);
         self::assertSame($to, $input->period->to);
@@ -63,8 +63,8 @@ final class CreateWaybillInputTest extends TestCase
     {
         $date = new \DateTimeImmutable('2026-01-01');
         $period = new WaybillPeriodInput($date, $date);
-        $missing = new CreateWaybillInput($period, null, null, false, null, [], null, []);
-        $empty = new CreateWaybillInput($period, null, null, false, [], [], null, []);
+        $missing = new WaybillInput($period, null, null, false, null, [], null, []);
+        $empty = new WaybillInput($period, null, null, false, [], [], null, []);
         $location = new WaybillLocationInput('id', true, '', '', null, null, '', null, null, '', '', null, ['country', 'streetType', 'enterprise', 'latitude']);
         $trip = new WaybillTripInput('id', $date, $location, 0, '', null, null, null, null);
 
@@ -105,7 +105,7 @@ final class CreateWaybillInputTest extends TestCase
         }
 
         self::assertContains($value::class, [
-            CreateWaybillInput::class,
+            WaybillInput::class,
             WaybillPeriodInput::class,
             WaybillFuelInput::class,
             WaybillRefuelingInput::class,

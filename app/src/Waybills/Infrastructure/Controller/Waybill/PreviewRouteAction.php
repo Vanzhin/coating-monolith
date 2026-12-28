@@ -26,7 +26,7 @@ final class PreviewRouteAction extends AbstractController
 {
     public function __construct(
         private readonly QueryBusInterface $queries,
-        private readonly WaybillCreationInputMapper $creationMapper,
+        private readonly WaybillInputMapper $inputMapper,
         private readonly WaybillFormMapper $mapper,
         private readonly WaybillFormRecovery $recovery,
         private readonly WaybillFillReceiptView $receipts,
@@ -50,7 +50,7 @@ final class PreviewRouteAction extends AbstractController
             $input = $request->request->all();
             $selection = $this->mapper->destinationSelection($input);
             $result = $this->queries->execute(new PreviewWaybillRouteQuery(
-                $vehicleId, $this->creationMapper->mapForRoutePreview($input), $selection['mode'] ?? null, $selection['ids'] ?? [],
+                $vehicleId, $this->inputMapper->mapForRoutePreview($input), $selection['mode'] ?? null, $selection['ids'] ?? [],
             ));
             if (!$result->isSuccess()) {
                 $error = $result->getError();

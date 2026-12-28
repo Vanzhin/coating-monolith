@@ -16,11 +16,17 @@ final readonly class WaybillFillReceiptView
     /** @param list<array{index: int, location: array<string, mixed>, distance: int, enterprise: ?string}> $destinations */
     public function forCreation(string $vehicleId, array $destinations): string
     {
+        return $this->forPreview($vehicleId, null, $destinations);
+    }
+
+    /** @param list<array{index: int, location: array<string, mixed>, distance: int, enterprise: ?string}> $destinations */
+    public function forPreview(string $vehicleId, ?string $waybillId, array $destinations): string
+    {
         return $this->signer->mint([
             'purpose' => 'waybill-fill-receipt-v1',
             'actor' => $this->access->currentUserId(),
             'vehicle' => $vehicleId,
-            'waybill' => null,
+            'waybill' => $waybillId,
             'destinations' => $destinations,
         ]);
     }

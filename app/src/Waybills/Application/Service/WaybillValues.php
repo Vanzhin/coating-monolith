@@ -8,7 +8,7 @@ use App\Waybills\Application\DTO\RefuelingInputs;
 use App\Waybills\Domain\Aggregate\Waybill\Fuel\Fuel;
 use App\Waybills\Domain\Aggregate\Waybill\WaybillPeriod;
 
-final readonly class WaybillCreationValues
+final readonly class WaybillValues
 {
     /**
      * @param list<\App\Waybills\Application\DTO\TripInput> $trips

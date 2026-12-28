@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Waybills\Application\DTO;
 
-final readonly class CreateWaybillInput
+final readonly class WaybillInput
 {
     /**
      * @param list<WaybillRefuelingInput>|null $refuelings
@@ -20,6 +20,7 @@ final readonly class CreateWaybillInput
         public array $absences,
         public ?int $number,
         public array $trips,
+        public string $fuelType = '',
     ) {
     }
 }

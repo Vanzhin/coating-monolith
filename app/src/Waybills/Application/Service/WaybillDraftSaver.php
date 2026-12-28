@@ -25,6 +25,7 @@ final readonly class WaybillDraftSaver
         private WaybillRouteBuilder $routes,
         private RefuelingOperationBuilder $refuelings,
         private LocationCatalog $locations,
+        private WaybillValuesBuilder $values,
     ) {
     }
 
@@ -42,17 +43,19 @@ final readonly class WaybillDraftSaver
         if ($this->waybills->versionOf($waybill) !== $command->expectedVersion) {
             throw new AppException('Путевой лист изменился. Обновите данные и повторите операцию.');
         }
+        $input = $command->input;
+        $values = $this->values->buildForUpdate($input, $waybill);
         // Управляемый лист мог получить несохранённый номер до прямого вызова хендлера.
         $ownerId = $vehicle->driver()?->getOwnerId() ?? throw new \LogicException('У автомобиля путевого листа нет водителя.');
         $this->waybills->lockNumberCounter($ownerId);
         $previous = $this->waybills->findPredecessor($waybill);
         $departure = null === $previous ? $this->locations->actualize($vehicle->initialLocation()) : null;
-        $trips = $this->locations->resolveTrips($waybill, $previous, ...$command->trips);
-        $route = $this->routes->buildWithDeparture($waybill, $command->period, $previous, $command->routePresent, $departure, ...$trips);
-        $operations = $this->refuelings->build($waybill, $command->refuelings);
-        $waybill->reviseDraftWithRefuelingOperations($command->period, $command->odometerEnd, $command->fuel, $route, $operations, ...$command->absences);
-        if (null !== $command->number) {
-            $waybill->changeNumber($command->number);
+        $trips = $this->locations->resolveTrips($waybill, $previous, ...$values->trips);
+        $route = $this->routes->buildWithDeparture($waybill, $values->period, $previous, $input->routePresent, $departure, ...$trips);
+        $operations = $this->refuelings->build($waybill, $values->refuelings);
+        $waybill->reviseDraftWithRefuelingOperations($values->period, $input->odometerEnd, $values->fuel, $route, $operations, ...$values->absences);
+        if (null !== $input->number) {
+            $waybill->changeNumber($input->number);
         }
         $this->waybills->add($waybill);
     }

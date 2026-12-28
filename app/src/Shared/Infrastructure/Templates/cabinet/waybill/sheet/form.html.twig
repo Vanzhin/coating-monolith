@@ -17,7 +17,7 @@
     <div class="wb-sheet-screen" data-controller="route-destination-modal sheet-tabs location-edit{% if not locked %} destination-selection{% endif %}" data-action="shown.bs.tab->sheet-tabs#remember waybill:destinations-updated->destination-selection#refresh" data-location-update-url-template="{{ path('app_cabinet_waybill_location_update', {id: '00000000-0000-0000-0000-000000000000'}) }}"{% if canEditRoutes and not locked %} data-destinations-url="{{ path('app_cabinet_waybills_profile_destination_list') }}"{% endif %} data-route-location-ids="{{ routeIndexByLocationId|keys|join(',')|e('html_attr') }}" data-location-permissions="{{ locationPermissions|default({})|json_encode|e('html_attr') }}">
         {# Вся шапка и раскладка — внутри формы: номер и период редактируются инлайн,
            как в прототипе, но остаются полями этой же формы. #}
-        <form id="waybill-form" method="post" {% if not creating %}action="{{ path('app_cabinet_waybill_sheet_edit', {id: waybill.getId()}) }}"{% endif %} class="wb-sheet-form" novalidate data-controller="waybill-form" data-action="input->waybill-form#refreshDateBounds change->waybill-form#refreshDateBounds waybill:absences-changed->waybill-form#renderTimeline location-edit:saved@window->waybill-form#locationSaved" data-waybill-form-start-value="{{ input.initialOdometer }}" data-waybill-form-norm-start-value="{{ creating ? input.currentVehicleOdometer : input.initialOdometer }}" data-waybill-form-initial-fuel-value="{{ creating ? input.currentVehicleFuel : input.initialFuel }}" data-waybill-form-consumption-rate-value="{{ input.consumptionRate ?? '' }}" data-waybill-form-legacy-refueling-total-value="{{ input.legacyRefuelingTotal ?? '' }}" data-waybill-form-initial-location-value="{{ input.initialLocation|merge({locationProof: locationProofs[input.initialLocation.id|default('')]|default('')})|json_encode|e('html_attr') }}" data-waybill-form-predecessor-date-value="{{ input.predecessorDate }}">
+        <form id="waybill-form" method="post" {% if not creating %}action="{{ path('app_cabinet_waybill_sheet_edit', {id: waybillId}) }}"{% endif %} class="wb-sheet-form" novalidate data-controller="waybill-form" data-action="input->waybill-form#refreshDateBounds change->waybill-form#refreshDateBounds waybill:absences-changed->waybill-form#renderTimeline location-edit:saved@window->waybill-form#locationSaved" data-waybill-form-start-value="{{ input.initialOdometer }}" data-waybill-form-norm-start-value="{{ creating ? input.currentVehicleOdometer : input.initialOdometer }}" data-waybill-form-initial-fuel-value="{{ creating ? input.currentVehicleFuel : input.initialFuel }}" data-waybill-form-consumption-rate-value="{{ input.consumptionRate ?? '' }}" data-waybill-form-legacy-refueling-total-value="{{ input.legacyRefuelingTotal ?? '' }}" data-waybill-form-initial-location-value="{{ input.initialLocation|merge({locationProof: locationProofs[input.initialLocation.id|default('')]|default('')})|json_encode|e('html_attr') }}" data-waybill-form-predecessor-date-value="{{ input.predecessorDate }}">
         <fieldset class="wb-form-fields" {% if locked %}disabled{% endif %}>
             <input type="hidden" name="_token" value="{{ csrf_token(tokenId) }}">
             {% if not creating %}
@@ -66,7 +66,7 @@
                 </div>
                 <div class="wb-heading-actions">
                     {% if not creating %}
-                        <a href="{{ path('app_cabinet_waybill_sheet_download', {id: waybill.getId()}) }}" class="wb-btn wb-btn--icon wb-btn--accent" title="Скачать XLSX" aria-label="Скачать XLSX">
+                        <a href="{{ path('app_cabinet_waybill_sheet_download', {id: waybillId}) }}" class="wb-btn wb-btn--icon wb-btn--accent" title="Скачать XLSX" aria-label="Скачать XLSX">
                             <i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i>
                         </a>
                     {% endif %}
@@ -250,8 +250,8 @@
                     <div class="modal-body text-center pt-4 pb-2"><h5 class="modal-title mb-2" id="deleteWaybillModalLabel">Удалить черновик путевого листа?</h5><p class="text-body-secondary small mb-0">Вместе с ним удалятся его поездки и заправки. Действие необратимо.</p></div>
                     <div class="modal-footer border-0 pt-0 d-flex gap-2">
                         <button type="button" class="btn btn-secondary flex-fill" data-bs-dismiss="modal">Отмена</button>
-                        <form method="post" action="{{ path('app_cabinet_waybill_sheet_delete', {id: waybill.getId()}) }}" class="flex-fill m-0">
-                            <input type="hidden" name="_token" value="{{ csrf_token('waybill_delete_' ~ waybill.getId()) }}"><input type="hidden" name="version" value="{{ input.version }}">
+                        <form method="post" action="{{ path('app_cabinet_waybill_sheet_delete', {id: waybillId}) }}" class="flex-fill m-0">
+                            <input type="hidden" name="_token" value="{{ csrf_token('waybill_delete_' ~ waybillId) }}"><input type="hidden" name="version" value="{{ input.version }}">
                             <button type="submit" class="btn btn-danger w-100"><i class="bi bi-trash3 me-1"></i>Удалить</button>
                         </form>
                     </div>

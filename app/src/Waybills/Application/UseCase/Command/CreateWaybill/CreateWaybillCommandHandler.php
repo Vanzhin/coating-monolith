@@ -12,8 +12,8 @@ use App\Waybills\Application\DTO\WaybillOperationDTO;
 use App\Waybills\Application\Service\AccessControl\WaybillAccessControl;
 use App\Waybills\Application\Service\LocationCatalog;
 use App\Waybills\Application\Service\RefuelingOperationBuilder;
-use App\Waybills\Application\Service\WaybillCreationValuesBuilder;
 use App\Waybills\Application\Service\WaybillRouteBuilder;
+use App\Waybills\Application\Service\WaybillValuesBuilder;
 use App\Waybills\Domain\Aggregate\Waybill\Waybill;
 use App\Waybills\Domain\Repository\VehicleRepositoryInterface;
 use App\Waybills\Domain\Repository\WaybillRepositoryInterface;
@@ -29,7 +29,7 @@ final readonly class CreateWaybillCommandHandler implements CommandHandlerInterf
         private WaybillRouteBuilder $routes,
         private RefuelingOperationBuilder $refuelings,
         private LocationCatalog $locations,
-        private WaybillCreationValuesBuilder $values,
+        private WaybillValuesBuilder $values,
     ) {
     }
 

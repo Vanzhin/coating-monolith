@@ -5,45 +5,65 @@ declare(strict_types=1);
 namespace App\Waybills\Infrastructure\Controller\Waybill;
 
 use App\Shared\Infrastructure\Exception\AppException;
-use App\Waybills\Application\DTO\CreateWaybillInput;
 use App\Waybills\Application\DTO\WaybillFuelInput;
+use App\Waybills\Application\DTO\WaybillInput;
 use App\Waybills\Application\DTO\WaybillLocationInput;
 use App\Waybills\Application\DTO\WaybillPeriodInput;
 use App\Waybills\Application\DTO\WaybillRefuelingInput;
 use App\Waybills\Application\DTO\WaybillTripInput;
 
-final class WaybillCreationInputMapper
+final class WaybillInputMapper
 {
     /** @param array<string, mixed> $input */
-    public function mapForRoutePreview(array $input): CreateWaybillInput
+    public function mapForRoutePreview(array $input): WaybillInput
     {
         // Номер и заправки не участвуют в подборе маршрута и могут быть ещё не заполнены.
         return $this->map(array_replace($input, ['number' => '', 'fuelRemaining' => '', 'refuelings' => []]));
     }
 
     /** @param array<string, mixed> $input */
-    public function map(array $input): CreateWaybillInput
+    public function map(array $input): WaybillInput
     {
-        $period = new WaybillPeriodInput($this->periodDate($this->text($input, 'from')), $this->periodDate($this->text($input, 'to'), true));
+        return $this->mapInput($input, false);
+    }
+
+    /** @param array<string, mixed> $input */
+    public function mapForUpdate(array $input): WaybillInput
+    {
+        return $this->mapInput($input, true);
+    }
+
+    /** @param array<string, mixed> $input */
+    private function mapInput(array $input, bool $updating): WaybillInput
+    {
+        $from = $this->text($input, 'from');
+        $to = $this->text($input, 'to');
+        $period = new WaybillPeriodInput($this->periodDate($from), $this->periodDate($to, true), $updating ? $from : null, $updating ? $to : null);
         $trips = [];
         foreach ($this->rows($input, 'trips', 'Некорректный список поездок.') as $row) {
             $distance = $this->integer($this->text($row, 'distance'), 'Укажите целое расстояние поездки в километрах.');
             $originalDate = $this->text($row, 'originalDate');
             $trips[] = new WaybillTripInput(
-                $this->text($row, 'id'), $this->date($this->text($row, 'date'))->setTime(0, 0), $this->location($row), $distance,
+                $this->text($row, 'id'), $this->date($this->text($row, 'date'), $updating)->setTime(0, 0), $this->location($row), $distance,
                 $this->text($row, 'origin'), $this->text($row, 'pairId'),
                 '' === $originalDate ? null : $this->date($originalDate)->setTime(0, 0),
                 '' === $originalDate ? null : $this->location($row, 'original'),
-                '' === $originalDate ? null : $this->integer($this->text($row, 'originalDistance'), 'Укажите исходное расстояние автоматической поездки.'),
+                '' === $originalDate ? null : $this->integer($this->text($row, 'originalDistance'), 'Укажите исходное расстояние автоматической поездки.'), $this->text($row, 'date'),
             );
         }
         $refuelings = [];
         foreach ($this->rows($input, 'refuelings', 'Некорректный список заправок.') as $row) {
-            $refuelings[] = new WaybillRefuelingInput($this->text($row, 'id'), $this->date($this->text($row, 'date')), $this->text($row, 'fuelType'), $this->text($row, 'quantity'));
+            $refuelings[] = new WaybillRefuelingInput($this->text($row, 'id'), $this->date($this->text($row, 'date'), $updating), $this->text($row, 'fuelType'), $this->text($row, 'quantity'), $this->text($row, 'date'));
         }
         $absences = [];
         foreach ($this->rows($input, 'absences', 'Некорректный список периодов без поездок.') as $row) {
-            $absences[] = new WaybillPeriodInput($this->periodDate($this->text($row, 'from')), $this->periodDate($this->text($row, 'to'), true));
+            $from = $this->text($row, 'from');
+            $to = $this->text($row, 'to');
+            $absences[] = new WaybillPeriodInput(
+                $updating ? $this->date($from, true) : $this->periodDate($from),
+                $updating ? $this->date($to, true)->setTime(23, 59, 59, 999999) : $this->periodDate($to, true),
+                $from, $to,
+            );
         }
         $remaining = trim($this->text($input, 'fuelRemaining'));
         $odometer = trim($this->text($input, 'odometerEnd'));
@@ -56,11 +76,11 @@ final class WaybillCreationInputMapper
             $number = (str_starts_with($number, '-') ? '-' : '').('' === $digits ? '0' : $digits);
         }
 
-        return new CreateWaybillInput(
+        return new WaybillInput(
             $period, '' === $odometer ? null : $this->integer($odometer, 'Укажите целое конечное показание одометра.'),
-            '' === $remaining ? null : new WaybillFuelInput($remaining, $this->text($input, 'fuelType')),
+            '' === $remaining ? null : new WaybillFuelInput($remaining, $this->text($input, 'fuelType'), legacyRefuelingsPresent: !$updating),
             true, $refuelings, $absences,
-            '' === $number ? null : $this->integer($number, 'Номер путевого листа выходит за пределы представления целого числа.'), $trips,
+            '' === $number ? null : $this->integer($number, 'Номер путевого листа выходит за пределы представления целого числа.'), $trips, $this->text($input, 'fuelType'),
         );
     }
 
@@ -131,12 +151,22 @@ final class WaybillCreationInputMapper
         return $end ? $date->setTime(23, 59, 59, 999999) : $date;
     }
 
-    private function date(string $value): \DateTimeImmutable
+    private function date(string $value, bool $updating = false): \DateTimeImmutable
     {
         foreach (['Y-m-d', 'Y-m-d\TH:i:s', 'Y-m-d\TH:i'] as $format) {
             $date = \DateTimeImmutable::createFromFormat('!'.$format, $value);
             if (false !== $date && $date->format($format) === $value) {
                 return $date;
+            }
+        }
+
+        // Историческое время может не существовать в текущей зоне: сравним его с оригиналом в builder.
+        if ($updating) {
+            foreach (['Y-m-d', 'Y-m-d\TH:i:s', 'Y-m-d\TH:i'] as $format) {
+                $date = \DateTimeImmutable::createFromFormat('!'.$format, $value, new \DateTimeZone('UTC'));
+                if (false !== $date && $date->format($format) === $value) {
+                    return $date;
+                }
             }
         }
 

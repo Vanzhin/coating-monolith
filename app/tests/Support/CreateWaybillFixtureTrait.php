@@ -4,15 +4,15 @@ declare(strict_types=1);
 
 namespace App\Tests\Support;
 
-use App\Waybills\Application\DTO\CreateWaybillInput;
 use App\Waybills\Application\DTO\RefuelingInputs;
 use App\Waybills\Application\DTO\TripInput;
 use App\Waybills\Application\DTO\WaybillFuelInput;
+use App\Waybills\Application\DTO\WaybillInput;
 use App\Waybills\Application\DTO\WaybillLocationInput;
 use App\Waybills\Application\DTO\WaybillPeriodInput;
 use App\Waybills\Application\DTO\WaybillRefuelingInput;
 use App\Waybills\Application\DTO\WaybillTripInput;
-use App\Waybills\Application\UseCase\Command\CreateWaybill\CreateWaybillCommand;
+use App\Waybills\Application\UseCase\Command\UpdateWaybill\UpdateWaybillCommand;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Waybill\Fuel\Fuel;
 use App\Waybills\Domain\Aggregate\Waybill\WaybillPeriod;
@@ -20,7 +20,7 @@ use App\Waybills\Domain\Aggregate\Waybill\WaybillPeriod;
 trait CreateWaybillFixtureTrait
 {
     /** @param list<WaybillPeriod> $absences */
-    private function createWaybillInput(
+    private static function createWaybillInput(
         WaybillPeriod $period,
         ?int $odometerEnd = null,
         ?Fuel $fuel = null,
@@ -31,7 +31,7 @@ trait CreateWaybillFixtureTrait
         array $absences = [],
         ?int $number = null,
         TripInput ...$trips,
-    ): CreateWaybillInput {
+    ): WaybillInput {
         $legacy = $fuel?->refuelingsOrNull();
         $fuelInput = null === $fuel ? null : new WaybillFuelInput(
             $fuel->remainingOrNull(), $fuel->type(),
@@ -43,7 +43,7 @@ trait CreateWaybillFixtureTrait
             $refuelings->items,
         );
 
-        return new CreateWaybillInput(
+        return new WaybillInput(
             new WaybillPeriodInput($period->from(), $period->to()),
             $odometerEnd,
             $fuelInput,
@@ -51,25 +51,25 @@ trait CreateWaybillFixtureTrait
             $refuelingInputs,
             array_map(static fn (WaybillPeriod $absence): WaybillPeriodInput => new WaybillPeriodInput($absence->from(), $absence->to()), $absences),
             $number,
-            array_map(fn (TripInput $trip): WaybillTripInput => new WaybillTripInput(
+            array_map(static fn (TripInput $trip): WaybillTripInput => new WaybillTripInput(
                 null === $trip->id ? null : (string) $trip->id,
                 $trip->date,
-                $this->waybillLocationInput($trip->destination->location),
+                self::waybillLocationInput($trip->destination->location),
                 $trip->destination->distance,
                 $trip->origin->value,
                 null === $trip->pairId ? null : (string) $trip->pairId,
                 $trip->originalDate,
-                null === $trip->originalDestination ? null : $this->waybillLocationInput($trip->originalDestination->location),
+                null === $trip->originalDestination ? null : self::waybillLocationInput($trip->originalDestination->location),
                 $trip->originalDestination?->distance,
             ), $trips),
         );
     }
 
-    private function waybillLocationInput(Location $location): WaybillLocationInput
+    private static function waybillLocationInput(Location $location): WaybillLocationInput
     {
         return new WaybillLocationInput(
             null === $location->id ? null : (string) $location->id,
-            null !== $location->id,
+            $location->isReference(),
             '',
             $location->country,
             $location->city?->name,
@@ -85,14 +85,8 @@ trait CreateWaybillFixtureTrait
     }
 
     /** @param list<WaybillPeriod> $absences */
-    private function createWaybill(string $vehicleId, WaybillPeriod $period, ?int $odometerEnd = null, ?Fuel $fuel = null, bool $routePresent = false, ?int $expectedOdometerStart = null, ?string $expectedFuelStart = null, ?RefuelingInputs $refuelings = null, array $absences = [], ?int $number = null, TripInput ...$trips): string
+    private static function updateWaybillCommand(string $waybillId, int $expectedVersion, WaybillPeriod $period, ?int $odometerEnd, ?Fuel $fuel, bool $routePresent, array $absences = [], ?RefuelingInputs $refuelings = null, ?int $number = null, TripInput ...$trips): UpdateWaybillCommand
     {
-        $input = $this->createWaybillInput($period, $odometerEnd, $fuel, $routePresent, $expectedOdometerStart, $expectedFuelStart, $refuelings, $absences, $number, ...$trips);
-        $result = $this->commands->execute(new CreateWaybillCommand($vehicleId, $input));
-        self::assertTrue($result->isSuccess(), $result->getError()->message ?? '');
-        self::assertNull($result->getError());
-        self::assertNotNull($result->getBody());
-
-        return $result->getBody()->id;
+        return new UpdateWaybillCommand($waybillId, $expectedVersion, self::createWaybillInput($period, $odometerEnd, $fuel, $routePresent, null, null, $refuelings, $absences, $number, ...$trips));
     }
 }

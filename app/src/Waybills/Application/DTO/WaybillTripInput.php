@@ -16,6 +16,7 @@ final readonly class WaybillTripInput
         public ?\DateTimeImmutable $originalDate,
         public ?WaybillLocationInput $originalLocation,
         public ?int $originalDistance,
+        public ?string $rawDate = null,
     ) {
     }
 }
