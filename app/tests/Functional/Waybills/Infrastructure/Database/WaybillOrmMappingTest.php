@@ -663,9 +663,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
             [],
         );
         $result = $this->connection->transactional(fn () => $create(new CreateWaybillCommand($vehicle->getId(), $input)));
-        self::assertTrue($result->isSuccess());
-        self::assertNotNull($result->getBody());
-        $id = $result->getBody()->id;
+        $id = $result->id;
         self::assertNotSame('', $id);
         $draft = $repository->findOneById($id);
         self::assertInstanceOf(Waybill::class, $draft);

@@ -66,12 +66,8 @@ final class AddAction extends AbstractController
                     throw new AppException('Некорректное действие формы путевого листа.');
                 }
                 $result = $this->commands->execute($this->mapper->createCommand($vehicleId, $input));
-                if (!$result->isSuccess()) {
-                    $failure = $result->getError();
-                    throw new AppException($failure->message, $failure->code ?? Response::HTTP_UNPROCESSABLE_ENTITY);
-                }
 
-                return $this->redirectToRoute('app_cabinet_waybill_sheet_show', ['id' => $result->getBody()->id]);
+                return $this->redirectToRoute('app_cabinet_waybill_sheet_show', ['id' => $result->id]);
             } catch (AppException $exception) {
                 $error = $exception->getMessage();
                 $status = $exception->getCode();

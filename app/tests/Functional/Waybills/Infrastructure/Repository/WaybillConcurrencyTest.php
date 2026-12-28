@@ -34,6 +34,7 @@ use App\Waybills\Application\DTO\TripInput;
 use App\Waybills\Application\DTO\WaybillFuelInput;
 use App\Waybills\Application\DTO\WaybillInput;
 use App\Waybills\Application\DTO\WaybillLocationInput;
+use App\Waybills\Application\DTO\WaybillOperationDTO;
 use App\Waybills\Application\DTO\WaybillPeriodInput;
 use App\Waybills\Application\DTO\WaybillTripInput;
 use App\Waybills\Application\Service\AccessControl\DriverProfileAccessControl;
@@ -50,7 +51,6 @@ use App\Waybills\Application\UseCase\Command\ApproveWaybill\ApproveWaybillComman
 use App\Waybills\Application\UseCase\Command\ApproveWaybill\ApproveWaybillCommandHandler;
 use App\Waybills\Application\UseCase\Command\CreateWaybill\CreateWaybillCommand;
 use App\Waybills\Application\UseCase\Command\CreateWaybill\CreateWaybillCommandHandler;
-use App\Waybills\Application\UseCase\Command\CreateWaybill\CreateWaybillResult;
 use App\Waybills\Application\UseCase\Command\DeleteWaybill\DeleteWaybillCommand;
 use App\Waybills\Application\UseCase\Command\DeleteWaybill\DeleteWaybillCommandHandler;
 use App\Waybills\Application\UseCase\Command\UpdateDriverDestination\UpdateDriverDestinationCommand;
@@ -1110,7 +1110,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
         }
         $changes = self::updateWaybillCommand($id, 1, $period, 100 + 5 * count($inputs), $fuel, true, [], null, null, ...$inputs);
 
-        self::assertTrue($this->transaction($this->first, $this->firstManager, $repository, fn () => $approve(new ApproveWaybillCommand($id, changes: $changes)))->getBody()->approved);
+        self::assertTrue($this->transaction($this->first, $this->firstManager, $repository, fn () => $approve(new ApproveWaybillCommand($id, changes: $changes)))->approved);
         self::assertTrue((bool) $this->second->fetchOne('SELECT locked FROM waybills_waybill WHERE id = ?', [$id]));
         self::assertSame(3, (int) $this->second->fetchOne('SELECT version FROM waybills_waybill WHERE id = ?', [$id]));
         self::assertSame(count($inputs), (int) $this->second->fetchOne('SELECT COUNT(*) FROM waybills_route_log WHERE draft_waybill_id IS NULL'));
@@ -1152,7 +1152,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
         $events = $this->firstManager->getEventManager();
         $events->addEventListener(Events::onFlush, $listener);
         try {
-            self::assertTrue($this->transaction($this->first, $this->firstManager, $repository, fn () => $approve(new ApproveWaybillCommand($id)))->getBody()->approved);
+            self::assertTrue($this->transaction($this->first, $this->firstManager, $repository, fn () => $approve(new ApproveWaybillCommand($id)))->approved);
         } finally {
             $events->removeEventListener(Events::onFlush, $listener);
         }
@@ -1413,14 +1413,11 @@ final class WaybillConcurrencyTest extends KernelTestCase
         return new WaybillTripInput(null, new \DateTimeImmutable('2026-01-10'), $address, 5, RouteLogOrigin::Manual->value, null, null, null, null);
     }
 
-    private static function createdId(CreateWaybillResult $result): string
+    private static function createdId(WaybillOperationDTO $result): string
     {
-        self::assertTrue($result->isSuccess());
-        $body = $result->getBody();
-        self::assertNotNull($body);
-        self::assertNotSame('', $body->id);
+        self::assertNotSame('', $result->id);
 
-        return $body->id;
+        return $result->id;
     }
 
     /** @return array{string, Uuid, Uuid} */

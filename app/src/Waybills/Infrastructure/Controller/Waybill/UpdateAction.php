@@ -74,25 +74,15 @@ final class UpdateAction extends AbstractController
                     $input = $this->withFilledRoute($this->mapper->updateCommand($id, $input), $input, $editData->vehicleId, $editData->id);
                 } elseif ('approve' === $request->request->getString('action')) {
                     $result = $this->commands->execute(new ApproveWaybillCommand($id, null, $this->mapper->updateCommand($id, $input)));
-                    if (!$result->isSuccess()) {
-                        $error = $result->getError()->message;
-                        $status = $result->getError()->code;
+                    if ($result->approved) {
+                        $this->addFlash('success', 'Путевой лист утверждён. Изменение и удаление больше недоступны.');
                     } else {
-                        if ($result->getBody()->approved) {
-                            $this->addFlash('success', 'Путевой лист утверждён. Изменение и удаление больше недоступны.');
-                        } else {
-                            $this->addFlash('warning', 'Путевой лист сохранён, но не утверждён.');
-                        }
-                        $saved = true;
+                        $this->addFlash('warning', 'Путевой лист сохранён, но не утверждён.');
                     }
+                    $saved = true;
                 } else {
-                    $result = $this->commands->execute($this->mapper->updateCommand($id, $input));
-                    if ($result->isSuccess()) {
-                        $saved = true;
-                    } else {
-                        $error = $result->getError()->message;
-                        $status = $result->getError()->code;
-                    }
+                    $this->commands->execute($this->mapper->updateCommand($id, $input));
+                    $saved = true;
                 }
             } catch (AppException $exception) {
                 $error = $exception->getMessage();

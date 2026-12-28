@@ -24,7 +24,7 @@ final readonly class ApproveWaybillCommandHandler implements CommandHandlerInter
     ) {
     }
 
-    public function __invoke(ApproveWaybillCommand $command): ApproveWaybillResult
+    public function __invoke(ApproveWaybillCommand $command): WaybillOperationDTO
     {
         if (null !== $command->changes && $command->changes->waybillId !== $command->waybillId) {
             throw new AppException('Нельзя утвердить один путевой лист, сохранив изменения другого.');
@@ -46,6 +46,6 @@ final readonly class ApproveWaybillCommandHandler implements CommandHandlerInter
         }
         $approved = $this->waybills->finalize($waybill);
 
-        return new ApproveWaybillResult(new WaybillOperationDTO($command->waybillId, $approved));
+        return new WaybillOperationDTO($command->waybillId, $approved);
     }
 }

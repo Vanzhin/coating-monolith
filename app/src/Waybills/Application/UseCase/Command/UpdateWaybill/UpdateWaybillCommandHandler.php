@@ -14,10 +14,10 @@ final readonly class UpdateWaybillCommandHandler implements CommandHandlerInterf
     {
     }
 
-    public function __invoke(UpdateWaybillCommand $command): UpdateWaybillResult
+    public function __invoke(UpdateWaybillCommand $command): WaybillOperationDTO
     {
         $this->saver->save($command);
 
-        return new UpdateWaybillResult(new WaybillOperationDTO($command->waybillId));
+        return new WaybillOperationDTO($command->waybillId);
     }
 }

@@ -33,9 +33,9 @@ final readonly class CreateWaybillCommandHandler implements CommandHandlerInterf
     ) {
     }
 
-    public function __invoke(CreateWaybillCommand $command): CreateWaybillResult
+    public function __invoke(CreateWaybillCommand $command): WaybillOperationDTO
     {
-        return new CreateWaybillResult(new WaybillOperationDTO($this->create($command)));
+        return new WaybillOperationDTO($this->create($command));
     }
 
     private function create(CreateWaybillCommand $command): string

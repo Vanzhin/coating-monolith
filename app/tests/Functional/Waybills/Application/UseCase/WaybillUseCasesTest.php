@@ -158,16 +158,36 @@ final class WaybillUseCasesTest extends KernelTestCase
         self::fail('Удаление должно завершиться ошибкой.');
     }
 
+    private function createFailure(CreateWaybillCommand $command): AppException
+    {
+        try {
+            $this->commands->execute($command);
+        } catch (AppException $exception) {
+            return $exception;
+        }
+
+        self::fail('Создание должно завершиться ошибкой.');
+    }
+
+    private function waybillWriteFailure(UpdateWaybillCommand|ApproveWaybillCommand $command): AppException
+    {
+        try {
+            $this->commands->execute($command);
+        } catch (AppException $exception) {
+            return $exception;
+        }
+
+        self::fail('Операция должна завершиться ошибкой.');
+    }
+
     /** @param list<WaybillPeriod> $absences */
     private function createWaybill(string $vehicleId, WaybillPeriod $period, ?int $odometerEnd = null, ?Fuel $fuel = null, bool $routePresent = false, ?int $expectedOdometerStart = null, ?string $expectedFuelStart = null, ?RefuelingInputs $refuelings = null, array $absences = [], ?int $number = null, TripInput ...$trips): string
     {
         $input = $this->createWaybillInput($period, $odometerEnd, $fuel, $routePresent, $expectedOdometerStart, $expectedFuelStart, $refuelings, $absences, $number, ...$trips);
         $result = $this->commands->execute(new CreateWaybillCommand($vehicleId, $input));
-        self::assertTrue($result->isSuccess(), $result->getError()->message ?? '');
-        self::assertNull($result->getError());
-        self::assertNotNull($result->getBody());
+        self::assertNotSame('', $result->id);
 
-        return $result->getBody()->id;
+        return $result->id;
     }
 
     public function test_shared_vehicle_scope_and_admin_owner_profile(): void
@@ -177,10 +197,7 @@ final class WaybillUseCasesTest extends KernelTestCase
         $this->authenticateAs($this->other);
         $overlappingPeriod = $this->period('2026-10-10', '2026-10-20');
         $command = new CreateWaybillCommand($this->vehicle->getId(), $this->createWaybillInput($overlappingPeriod));
-        $result = $this->commands->execute($command);
-        self::assertFalse($result->isSuccess(), 'Посторонний водитель не может создать лист занятого автомобиля.');
-        self::assertNull($result->getBody());
-        self::assertSame(403, $result->getError()->code);
+        self::assertSame(403, $this->createFailure($command)->getCode());
         try {
             $this->em->getConnection()->transactional(fn () => (static::getContainer()->get(CreateWaybillCommandHandler::class))($command));
             self::fail('Посторонний водитель не может создать лист занятого автомобиля.');
@@ -191,17 +208,14 @@ final class WaybillUseCasesTest extends KernelTestCase
             self::fail('Чужой лист недоступен.');
         } catch (ForbiddenException) {
         }
-        $result = $this->commands->execute(self::updateWaybillCommand($first, 1, $firstPeriod, null, $this->fuel(), false));
-        self::assertFalse($result->isSuccess());
-        self::assertNull($result->getBody());
-        self::assertSame(403, $result->getError()->code);
+        $error = $this->waybillWriteFailure(self::updateWaybillCommand($first, 1, $firstPeriod, null, $this->fuel(), false));
+        self::assertSame(403, $error->getCode());
+        self::assertSame('Недостаточно прав для этого действия.', $error->getMessage());
         self::assertSame(403, $this->deleteFailure(new DeleteWaybillCommand($first, 1))->getCode());
         self::assertNotNull($this->waybills->findOneById($first));
         $this->authenticateAs('admin-'.Uuid::v7(), ['ROLE_ADMIN']);
         $result = $this->commands->execute(self::updateWaybillCommand($first, 1, $firstPeriod, null, $this->fuel(), false));
-        self::assertTrue($result->isSuccess());
-        self::assertSame($first, $result->getBody()->id);
-        self::assertNull($result->getError());
+        self::assertSame($first, $result->id);
         $others = $this->queries->execute(new GetPagedWaybillsQuery(new WaybillFilter(driverOwnerId: $this->owner, vehicleId: $this->vehicle->getId())));
         self::assertSame(0, $others->total);
         $this->authenticateAs($this->owner, ['ROLE_ADMIN']);
@@ -405,9 +419,9 @@ final class WaybillUseCasesTest extends KernelTestCase
         $period = $this->period('2026-10-01', '2026-10-10');
         $id = $this->createWaybill($this->vehicle->getId(), $period, fuel: $this->fuel(), number: 41);
         $this->authenticateAs($this->other);
-        $result = $this->commands->execute(self::updateWaybillCommand($id, 1, $period, null, $this->fuel(), false, number: 7));
-        self::assertFalse($result->isSuccess());
-        self::assertSame(403, $result->getError()->code);
+        $error = $this->waybillWriteFailure(self::updateWaybillCommand($id, 1, $period, null, $this->fuel(), false, number: 7));
+        self::assertSame(403, $error->getCode());
+        self::assertSame('Недостаточно прав для этого действия.', $error->getMessage());
         self::assertTrue($this->em->isOpen());
         $this->em->flush();
         self::assertSame(41, (int) $this->em->getConnection()->fetchOne('SELECT number FROM waybills_waybill WHERE id = ?', [$id]));
@@ -447,11 +461,11 @@ final class WaybillUseCasesTest extends KernelTestCase
         $period = $this->period('2026-10-01', '2026-10-10');
         $id = $this->createWaybill($this->vehicle->getId(), $period, fuel: $this->fuel(), number: 41);
         $sheet = $this->sheet($id);
-        $result = $this->commands->execute(self::updateWaybillCommand($id, 1, $period, 109, $this->fuel(), true, [], null, 7,
+        $error = $this->waybillWriteFailure(self::updateWaybillCommand($id, 1, $period, 109, $this->fuel(), true, [], null, 7,
             new TripInput(null, new \DateTimeImmutable('2026-10-03'), new Destination(self::address('Отклонённая точка'), 10)),
         ));
-        self::assertFalse($result->isSuccess());
-        self::assertStringContainsString('не может превышать', $result->getError()->message);
+        self::assertStringContainsString('не может превышать', $error->getMessage());
+        self::assertSame(422, $error->getCode());
 
         self::assertTrue($this->em->isOpen());
         self::assertFalse($this->em->contains($sheet));
@@ -464,7 +478,7 @@ final class WaybillUseCasesTest extends KernelTestCase
         self::assertSame(41, $restored->getNumber());
         self::assertSame(1, $this->waybills->versionOf($restored));
         $retry = $this->commands->execute(self::updateWaybillCommand($id, 1, $period, null, $this->fuel(), false, number: 7));
-        self::assertTrue($retry->isSuccess());
+        self::assertSame($id, $retry->id);
         self::assertSame(7, $this->sheet($id)->getNumber());
     }
 
@@ -474,11 +488,11 @@ final class WaybillUseCasesTest extends KernelTestCase
         $id = $this->createWaybill($this->vehicle->getId(), $period, fuel: $this->fuel(), number: 41);
         $sheet = $this->sheet($id);
         $this->em->getConnection()->executeStatement('UPDATE waybills_waybill SET version = 2 WHERE id = ?', [$id]);
-        $result = $this->commands->execute(self::updateWaybillCommand($id, 1, $period, 110, $this->fuel(), true, [], null, 7,
+        $error = $this->waybillWriteFailure(self::updateWaybillCommand($id, 1, $period, 110, $this->fuel(), true, [], null, 7,
             new TripInput(null, new \DateTimeImmutable('2026-10-03'), new Destination(self::address('Точка конфликта'), 10)),
         ));
-        self::assertFalse($result->isSuccess());
-        self::assertStringContainsString('изменился', $result->getError()->message);
+        self::assertStringContainsString('изменился', $error->getMessage());
+        self::assertSame(422, $error->getCode());
 
         self::assertFalse($this->em->contains($sheet));
         $this->em->flush();
@@ -679,7 +693,7 @@ final class WaybillUseCasesTest extends KernelTestCase
         }
         $connection->executeStatement('DROP TRIGGER reject_waybill_update_at_commit ON pg_temp.waybills_waybill');
         $result = $this->commands->execute(self::updateWaybillCommand($id, 1, $period, null, $this->fuel(), false, number: 50));
-        self::assertTrue($result->isSuccess());
+        self::assertSame($id, $result->id);
         $restored = $this->sheet($id);
         self::assertSame(50, $restored->getNumber());
         self::assertSame(2, $this->waybills->versionOf($restored));
@@ -727,12 +741,12 @@ final class WaybillUseCasesTest extends KernelTestCase
         }
         $connection->executeStatement('DROP TRIGGER reject_waybill_write_at_commit ON pg_temp.waybills_waybill');
         $retry = $this->commands->execute($command);
-        self::assertTrue($retry->isSuccess());
         if ($approving) {
-            self::assertTrue($retry->getBody()->approved);
+            self::assertSame($id, $retry->id);
+            self::assertTrue($retry->approved);
             self::assertTrue($this->sheet($id)->isLocked());
         } else {
-            self::assertNotNull($this->waybills->findOneById($retry->getBody()->id));
+            self::assertNotNull($this->waybills->findOneById($retry->id));
             self::assertSame(42, $this->waybills->suggestedNumber($this->owner));
         }
     }
@@ -796,10 +810,8 @@ final class WaybillUseCasesTest extends KernelTestCase
         self::assertSame(2147483647, $this->sheet($id)->getNumber());
         self::assertSame(2147483648, (int) $this->em->getConnection()->fetchOne('SELECT next_waybill_number FROM waybills_driver_profile WHERE owner_id = ?', [$this->owner]));
         $command = new CreateWaybillCommand($this->vehicle->getId(), $this->createWaybillInput($period, fuel: $this->fuel()));
-        $result = $this->commands->execute($command);
-        self::assertFalse($result->isSuccess());
-        self::assertNull($result->getBody());
-        self::assertSame('Автоматическая нумерация путевых листов исчерпана. Укажите номер вручную.', $result->getError()->message);
+        $error = $this->createFailure($command);
+        self::assertSame('Автоматическая нумерация путевых листов исчерпана. Укажите номер вручную.', $error->getMessage());
         try {
             $this->em->getConnection()->transactional(fn () => (static::getContainer()->get(CreateWaybillCommandHandler::class))($command));
             self::fail('Автоматическая нумерация путевых листов исчерпана. Укажите номер вручную.');
@@ -816,10 +828,8 @@ final class WaybillUseCasesTest extends KernelTestCase
         self::assertSame(Waybill::MAX_NUMBER, $this->sheet($id)->getNumber());
         self::assertSame(Waybill::MAX_NUMBER + 1, $this->waybills->suggestedNumber($this->owner));
         self::assertSame($id, $this->commands->execute(new DeleteWaybillCommand($id, 1))->id);
-        $result = $this->commands->execute(new CreateWaybillCommand($this->vehicle->getId(), $this->createWaybillInput($period, fuel: $this->fuel())));
-        self::assertFalse($result->isSuccess(), 'После максимального номера автоматическая нумерация исчерпана.');
-        self::assertNull($result->getBody());
-        self::assertStringContainsString('исчерпана', $result->getError()->message);
+        $error = $this->createFailure(new CreateWaybillCommand($this->vehicle->getId(), $this->createWaybillInput($period, fuel: $this->fuel())));
+        self::assertStringContainsString('исчерпана', $error->getMessage());
         self::assertSame(Waybill::MAX_NUMBER + 1, $this->waybills->suggestedNumber($this->owner));
         $manual = $this->createWaybill($this->vehicle->getId(), $period, fuel: $this->fuel(), number: 7);
         self::assertSame(7, $this->sheet($manual)->getNumber());
@@ -847,10 +857,19 @@ final class WaybillUseCasesTest extends KernelTestCase
                 new PreviewWaybillRouteQuery($this->vehicle->getId(), $this->createWaybillInput($period, odometerEnd: 160, routePresent: true, number: $number), null, []),
                 new PreviewWaybillRouteQuery($this->vehicle->getId(), self::updateWaybillCommand($id, 1, $period, 160, $this->fuel(), true, number: $number), null, []),
             ] as $command) {
-                $result = $command instanceof PreviewWaybillRouteQuery ? $this->queries->execute($command) : $this->commands->execute($command);
-                self::assertFalse($result->isSuccess(), 'Недопустимый номер должен быть отклонён доменом.');
-                self::assertNull($result->getBody());
-                self::assertStringContainsString('Номер путевого листа', $result->getError()->message);
+                if ($command instanceof CreateWaybillCommand) {
+                    $message = $this->createFailure($command)->getMessage();
+                } elseif ($command instanceof UpdateWaybillCommand) {
+                    $error = $this->waybillWriteFailure($command);
+                    self::assertSame(422, $error->getCode());
+                    $message = $error->getMessage();
+                } else {
+                    $result = $this->queries->execute($command);
+                    self::assertFalse($result->isSuccess(), 'Недопустимый номер должен быть отклонён доменом.');
+                    self::assertNull($result->getBody());
+                    $message = $result->getError()->message;
+                }
+                self::assertStringContainsString('Номер путевого листа', $message);
                 $this->em->flush();
                 self::assertSame(41, (int) $this->em->getConnection()->fetchOne('SELECT number FROM waybills_waybill WHERE id = ?', [$id]));
                 self::assertSame(1, (int) $this->em->getConnection()->fetchOne('SELECT version FROM waybills_waybill WHERE id = ?', [$id]));
@@ -863,9 +882,9 @@ final class WaybillUseCasesTest extends KernelTestCase
     {
         $period = $this->period('2026-10-01', '2026-10-10');
         $id = $this->createWaybill($this->vehicle->getId(), $period, fuel: $this->fuel());
-        $result = $this->commands->execute(self::updateWaybillCommand($id, 1, $period, null, new Fuel(10, 5, new Refuelings(), 'АИ-92'), false));
-        self::assertFalse($result->isSuccess());
-        self::assertSame('Марка топлива «АИ-92» не указана в карточке автомобиля. Добавьте её обратно в карточку автомобиля.', $result->getError()->message);
+        $error = $this->waybillWriteFailure(self::updateWaybillCommand($id, 1, $period, null, new Fuel(10, 5, new Refuelings(), 'АИ-92'), false));
+        self::assertSame(422, $error->getCode());
+        self::assertSame('Марка топлива «АИ-92» не указана в карточке автомобиля. Добавьте её обратно в карточку автомобиля.', $error->getMessage());
     }
 
     public function test_manual_routes_survive_creation_and_failed_update(): void
@@ -882,15 +901,15 @@ final class WaybillUseCasesTest extends KernelTestCase
         self::assertCount(2, $manual);
         self::assertSame([RouteLogOrigin::Manual, RouteLogOrigin::Manual], array_map(static fn (RouteLog $log): RouteLogOrigin => $log->origin, $manual));
         $inputs = array_map(static fn (RouteLog $log): TripInput => new TripInput($log->id, $log->date, $log->destination), $manual);
-        $result = $this->commands->execute(self::updateWaybillCommand($id, $this->waybills->versionOf($sheet), $period, 119, $this->fuel(), true, [], null, null, ...$inputs));
-        self::assertFalse($result->isSuccess());
-        self::assertStringContainsString('не может превышать', $result->getError()->message);
+        $error = $this->waybillWriteFailure(self::updateWaybillCommand($id, $this->waybills->versionOf($sheet), $period, 119, $this->fuel(), true, [], null, null, ...$inputs));
+        self::assertStringContainsString('не может превышать', $error->getMessage());
+        self::assertSame(422, $error->getCode());
         $unchanged = $this->sheet($id);
         self::assertSame(120, $unchanged->odometerEnd());
         self::assertSame(array_map(static fn (RouteLog $log): string => (string) $log->id, $manual), array_map(static fn (RouteLog $log): string => (string) $log->id, $unchanged->trips()));
-        $result = $this->commands->execute(self::updateWaybillCommand($id, $this->waybills->versionOf($unchanged), $period, 121, $this->fuel(), true, [], null, null, ...$inputs));
-        self::assertFalse($result->isSuccess());
-        self::assertStringContainsString('должен совпадать', $result->getError()->message);
+        $error = $this->waybillWriteFailure(self::updateWaybillCommand($id, $this->waybills->versionOf($unchanged), $period, 121, $this->fuel(), true, [], null, null, ...$inputs));
+        self::assertStringContainsString('должен совпадать', $error->getMessage());
+        self::assertSame(422, $error->getCode());
         $unchanged = $this->sheet($id);
         self::assertSame(120, $unchanged->odometerEnd());
         self::assertSame(array_map(static fn (RouteLog $log): string => (string) $log->id, $manual), array_map(static fn (RouteLog $log): string => (string) $log->id, $unchanged->trips()));
@@ -922,10 +941,7 @@ final class WaybillUseCasesTest extends KernelTestCase
             $command = new CreateWaybillCommand($this->vehicle->getId(), $this->createWaybillInput($period, $invalidOdometer, null, true, 100, '10', null, [], 41,
                 new TripInput(null, new \DateTimeImmutable('2026-10-03'), new Destination(self::address('Точка'), 15)),
             ));
-            $result = $this->commands->execute($command);
-            self::assertFalse($result->isSuccess(), 'Показание не совпадает с поездками.');
-            self::assertNull($result->getBody());
-            self::assertNotNull($result->getError());
+            self::assertNotSame('', $this->createFailure($command)->getMessage());
             self::assertTrue($this->em->isOpen());
             $this->em->flush();
             self::assertSame(0, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM waybills_waybill'));
@@ -955,8 +971,7 @@ final class WaybillUseCasesTest extends KernelTestCase
         $input = $this->createWaybillInput($period, fuel: $fuel, expectedOdometerStart: 999, expectedFuelStart: '999');
         $result = $this->commands->execute(new CreateWaybillCommand($this->vehicle->getId(), $input));
 
-        self::assertTrue($result->isSuccess(), $result->getError()->message ?? '');
-        $sheet = $this->sheet($result->getBody()->id);
+        $sheet = $this->sheet($result->id);
         self::assertSame(100, $sheet->odometerStart());
         self::assertSame('10', (string) $sheet->fuelStart());
         self::assertSame('10', (string) $sheet->fuel()->initial());
@@ -1075,7 +1090,7 @@ final class WaybillUseCasesTest extends KernelTestCase
 
         $result = $this->commands->execute(new CreateWaybillCommand($this->vehicle->getId(), $input));
 
-        self::assertTrue($result->isSuccess(), $result->getError()->message ?? '');
+        self::assertNotSame('', $result->id);
         $connection = $this->em->getConnection();
         self::assertSame(1, (int) $connection->fetchOne("SELECT COUNT(*) FROM waybills_route_log WHERE location->>'id' = ?", [$foreign->getId()]));
         self::assertSame('Транспортная', $connection->fetchOne('SELECT street FROM waybills_location WHERE id = ?', [$foreign->getId()]));
@@ -1319,14 +1334,12 @@ final class WaybillUseCasesTest extends KernelTestCase
 
         $result = $connection->transactional(fn () => $handler(new ApproveWaybillCommand($id)));
 
-        self::assertTrue($result->isSuccess());
-        self::assertNull($result->getError());
-        self::assertSame($id, $result->getBody()->id);
-        self::assertFalse($result->getBody()->approved);
+        self::assertSame($id, $result->id);
+        self::assertFalse($result->approved);
         self::assertFalse($sheet->isLocked());
     }
 
-    public function test_approval_result_rolls_back_saved_changes_when_finalization_fails(): void
+    public function test_approval_failure_rolls_back_saved_changes_when_finalization_fails(): void
     {
         $period = $this->period('2026-10-01', '2026-10-10');
         $id = $this->createWaybill($this->vehicle->getId(), $period, 110, $this->fuel(), true, 100, '10', null, [], 41,
@@ -1353,15 +1366,13 @@ final class WaybillUseCasesTest extends KernelTestCase
         $events = $this->em->getEventManager();
         $events->addEventListener(Events::postFlush, $listener);
         try {
-            $result = $this->commands->execute($command);
+            $error = $this->waybillWriteFailure($command);
         } finally {
             $events->removeEventListener(Events::postFlush, $listener);
         }
 
-        self::assertFalse($result->isSuccess());
-        self::assertNull($result->getBody());
-        self::assertSame('Тестовый отказ утверждения.', $result->getError()->message);
-        self::assertSame(422, $result->getError()->code);
+        self::assertSame('Тестовый отказ утверждения.', $error->getMessage());
+        self::assertSame(422, $error->getCode());
         self::assertFalse($connection->isTransactionActive());
         self::assertSame($before, $connection->fetchAssociative('SELECT * FROM waybills_waybill WHERE id = ?', [$id]));
         self::assertSame($counter, (int) $connection->fetchOne('SELECT next_waybill_number FROM waybills_driver_profile WHERE owner_id = ?', [$this->owner]));
@@ -1391,12 +1402,12 @@ final class WaybillUseCasesTest extends KernelTestCase
                 self::fail('Устаревшая версия листа должна блокировать утверждение.');
             } catch (AppException $exception) {
                 self::assertStringContainsString('Путевой лист изменился', $exception->getMessage());
+                self::assertSame(422, $exception->getCode());
             }
         } else {
-            $result = $this->commands->execute($command);
-            self::assertFalse($result->isSuccess());
-            self::assertNull($result->getBody());
-            self::assertStringContainsString('Путевой лист изменился', $result->getError()->message);
+            $error = $this->waybillWriteFailure($command);
+            self::assertStringContainsString('Путевой лист изменился', $error->getMessage());
+            self::assertSame(422, $error->getCode());
         }
         self::assertFalse((bool) $connection->fetchOne('SELECT locked FROM waybills_waybill WHERE id = ?', [$id]));
         self::assertSame(2, (int) $connection->fetchOne('SELECT version FROM waybills_waybill WHERE id = ?', [$id]));
@@ -1499,9 +1510,9 @@ final class WaybillUseCasesTest extends KernelTestCase
         );
         $sheetB = $this->sheet($idB);
 
-        $result = $this->commands->execute(new ApproveWaybillCommand($idA, changes: $this->changeNumber($sheetB, $periodB, 99)));
-        self::assertFalse($result->isSuccess());
-        self::assertStringContainsString('другого', $result->getError()->message);
+        $error = $this->waybillWriteFailure(new ApproveWaybillCommand($idA, changes: $this->changeNumber($sheetB, $periodB, 99)));
+        self::assertStringContainsString('другого', $error->getMessage());
+        self::assertSame(422, $error->getCode());
 
         self::assertFalse($this->sheet($idA)->isLocked());
         self::assertFalse($this->sheet($idB)->isLocked());
@@ -1511,9 +1522,8 @@ final class WaybillUseCasesTest extends KernelTestCase
 
         $changesA = $this->changeNumber($this->sheet($idA), $periodA, 50);
         $result = $this->commands->execute(new ApproveWaybillCommand($idA, changes: $changesA));
-        self::assertTrue($result->isSuccess());
-        self::assertTrue($result->getBody()->approved);
-        self::assertSame($idA, $result->getBody()->id);
+        self::assertTrue($result->approved);
+        self::assertSame($idA, $result->id);
 
         $approved = $this->sheet($idA);
         self::assertTrue($approved->isLocked());

@@ -78,9 +78,7 @@ final class WaybillController extends AbstractController
         try {
             $this->recovery->checkToken($request, 'waybill_approve_'.$id);
             $result = $this->commands->execute(new ApproveWaybillCommand($id, $this->mapper->version($request->request->getString('version'))));
-            if (!$result->isSuccess()) {
-                $this->addFlash('danger', $result->getError()->message);
-            } elseif ($result->getBody()->approved) {
+            if ($result->approved) {
                 $this->addFlash('success', 'Путевой лист утверждён. Изменение и удаление больше недоступны.');
             } else {
                 $this->addFlash('warning', 'Путевой лист не утверждён.');
