@@ -73,9 +73,18 @@ final class UpdateAction extends AbstractController
                 } elseif ('fill_route' === $request->request->getString('action')) {
                     $input = $this->withFilledRoute($this->mapper->updateCommand($id, $input), $input, $editData->vehicleId, $editData->id);
                 } elseif ('approve' === $request->request->getString('action')) {
-                    $this->commands->execute(new ApproveWaybillCommand($id, null, $this->mapper->updateCommand($id, $input)));
-                    $this->addFlash('success', 'Путевой лист утверждён. Изменение и удаление больше недоступны.');
-                    $saved = true;
+                    $result = $this->commands->execute(new ApproveWaybillCommand($id, null, $this->mapper->updateCommand($id, $input)));
+                    if (!$result->isSuccess()) {
+                        $error = $result->getError()->message;
+                        $status = $result->getError()->code;
+                    } else {
+                        if ($result->getBody()->approved) {
+                            $this->addFlash('success', 'Путевой лист утверждён. Изменение и удаление больше недоступны.');
+                        } else {
+                            $this->addFlash('warning', 'Путевой лист сохранён, но не утверждён.');
+                        }
+                        $saved = true;
+                    }
                 } else {
                     $result = $this->commands->execute($this->mapper->updateCommand($id, $input));
                     if ($result->isSuccess()) {

@@ -1823,7 +1823,7 @@ final class WaybillControllerTest extends WebTestCase
         $draft = Waybill::createDraft(Uuid::v7(), 41, $vehicle, new DateTimeInterval(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31')));
         $trip = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination($oldAddress, 15), RouteLogOrigin::Manual);
         $draft->setTrips($trip);
-        (new WaybillRepository($em, $this->connection))->add($draft);
+        $this->connection->transactional(fn () => (new WaybillRepository($em, $this->connection))->add($draft));
         $em->clear();
         $url = '/cabinet/waybill/sheets/'.$draft->getId().'/edit';
         $crawler = $this->client->request('GET', $url);
@@ -2148,7 +2148,7 @@ final class WaybillControllerTest extends WebTestCase
         $foreignDraft = Waybill::createDraft(Uuid::v7(), 2, $otherVehicle, new DateTimeInterval(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31 23:59:59')));
         $foreignTrip = new RouteLog(Uuid::v7(), $otherVehicle, null, new \DateTimeImmutable('2026-01-09'), new Destination($this->address('Секретный склад'), 37), RouteLogOrigin::Manual);
         $foreignDraft->setTrips($foreignTrip);
-        (new WaybillRepository($em, $this->connection))->add($foreignDraft);
+        $this->connection->transactional(fn () => (new WaybillRepository($em, $this->connection))->add($foreignDraft));
         $foreignId = (string) $foreignTrip->id;
         self::assertSame($foreignDraft->getId(), $this->connection->fetchOne('SELECT draft_waybill_id FROM pg_temp.waybills_route_log WHERE id = ?', [$foreignId]));
         $em->clear();
@@ -4298,7 +4298,7 @@ final class WaybillControllerTest extends WebTestCase
         $address = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Лесная', '1');
         $trip = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination($address, 15), RouteLogOrigin::Manual);
         $waybill->setTrips($trip);
-        (new WaybillRepository($em, $this->connection))->add($waybill);
+        $this->connection->transactional(fn () => (new WaybillRepository($em, $this->connection))->add($waybill));
         $historicalAddress = Location::fromArray(['country' => 'Россия', 'city' => null, 'street' => '', 'house' => '']);
         $this->connection->update('pg_temp.waybills_route_log', ['location' => json_encode($historicalAddress, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)], ['id' => (string) $trip->id]);
         $em->clear();

@@ -6,7 +6,7 @@ namespace App\Waybills\Application\DTO;
 
 final readonly class WaybillOperationDTO
 {
-    public function __construct(public string $id)
+    public function __construct(public string $id, public ?bool $approved = null)
     {
     }
 }

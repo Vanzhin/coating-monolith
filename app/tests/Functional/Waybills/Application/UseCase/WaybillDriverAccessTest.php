@@ -193,7 +193,12 @@ final class WaybillDriverAccessTest extends KernelTestCase
         $this->commands->execute(new LeaveVehicleCommand($this->vehicleId));
         $this->em->clear();
         try {
-            static::getContainer()->get(WaybillRepositoryInterface::class)->add($draft);
+            $repository = static::getContainer()->get(WaybillRepositoryInterface::class);
+            $this->em->getConnection()->transactional(function () use ($repository, $draft): bool {
+                $repository->add($draft);
+
+                return true;
+            });
             self::fail('Черновик без водителя не должен сохраняться.');
         } catch (AppException $exception) {
             self::assertStringContainsString('без водителя автомобиля', $exception->getMessage());

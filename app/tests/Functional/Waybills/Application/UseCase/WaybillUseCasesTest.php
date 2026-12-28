@@ -46,7 +46,6 @@ use App\Waybills\Application\UseCase\Command\CreateWaybill\CreateWaybillCommand;
 use App\Waybills\Application\UseCase\Command\CreateWaybill\CreateWaybillCommandHandler;
 use App\Waybills\Application\UseCase\Command\DeleteWaybill\DeleteWaybillCommand;
 use App\Waybills\Application\UseCase\Command\FillWaybillRoute\FillWaybillRouteCommand;
-use App\Waybills\Application\UseCase\Command\LockWaybill\LockWaybillCommand;
 use App\Waybills\Application\UseCase\Command\UpdateLocation\UpdateLocationCommand;
 use App\Waybills\Application\UseCase\Command\UpdateWaybill\UpdateWaybillCommand;
 use App\Waybills\Application\UseCase\Query\GetOwnDriverProfile\GetOwnDriverProfileQuery;
@@ -173,7 +172,7 @@ final class WaybillUseCasesTest extends KernelTestCase
         self::assertNull($result->getBody());
         self::assertSame(403, $result->getError()->code);
         try {
-            (static::getContainer()->get(CreateWaybillCommandHandler::class))($command);
+            $this->em->getConnection()->transactional(fn () => (static::getContainer()->get(CreateWaybillCommandHandler::class))($command));
             self::fail('Посторонний водитель не может создать лист занятого автомобиля.');
         } catch (ForbiddenException) {
         }
@@ -653,6 +652,108 @@ final class WaybillUseCasesTest extends KernelTestCase
         self::assertSame(0, (int) $connection->fetchOne('SELECT COUNT(*) FROM waybills_waybill WHERE id = ?', [$id]));
     }
 
+    public function test_update_commit_failure_discards_tracked_version_and_allows_retry(): void
+    {
+        if (\DAMA\DoctrineTestBundle\Doctrine\DBAL\StaticDriver::isKeepStaticConnections()) {
+            self::markTestSkipped('Для проверки реального commit запустите этот тест с --no-extensions.');
+        }
+        $period = $this->period('2026-10-01', '2026-10-10');
+        $id = $this->createWaybill($this->vehicle->getId(), $period, fuel: $this->fuel(), number: 41);
+        $sheet = $this->sheet($id);
+        $connection = $this->em->getConnection();
+        $connection->executeStatement(<<<'SQL'
+            CREATE FUNCTION pg_temp.reject_waybill_update_at_commit() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                RAISE EXCEPTION 'TEST_UPDATE_COMMIT_FAILURE';
+            END;
+            $$
+            SQL);
+        $connection->executeStatement('CREATE CONSTRAINT TRIGGER reject_waybill_update_at_commit AFTER UPDATE ON pg_temp.waybills_waybill DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION pg_temp.reject_waybill_update_at_commit()');
+        try {
+            $this->commands->execute(self::updateWaybillCommand($id, 1, $period, null, $this->fuel(), false, number: 50));
+            self::fail('Ошибка commit должна отклонить обновление.');
+        } catch (\Doctrine\DBAL\Exception $exception) {
+            self::assertStringContainsString('TEST_UPDATE_COMMIT_FAILURE', $exception->getMessage());
+        }
+
+        self::assertFalse($connection->isTransactionActive());
+        self::assertFalse($this->em->contains($sheet));
+        self::assertSame(41, (int) $connection->fetchOne('SELECT number FROM waybills_waybill WHERE id = ?', [$id]));
+        self::assertSame(1, (int) $connection->fetchOne('SELECT version FROM waybills_waybill WHERE id = ?', [$id]));
+        self::assertSame(42, $this->waybills->suggestedNumber($this->owner));
+        try {
+            $this->waybills->versionOf($sheet);
+            self::fail('Версия отсоединённого листа должна быть сброшена.');
+        } catch (\LogicException $exception) {
+            self::assertStringContainsString('не загружена', $exception->getMessage());
+        }
+        $connection->executeStatement('DROP TRIGGER reject_waybill_update_at_commit ON pg_temp.waybills_waybill');
+        $result = $this->commands->execute(self::updateWaybillCommand($id, 1, $period, null, $this->fuel(), false, number: 50));
+        self::assertTrue($result->isSuccess());
+        $restored = $this->sheet($id);
+        self::assertSame(50, $restored->getNumber());
+        self::assertSame(2, $this->waybills->versionOf($restored));
+    }
+
+    #[DataProvider('commitFailureOperations')]
+    public function test_creation_and_approval_commit_failure_roll_back_and_allow_retry(bool $approving): void
+    {
+        if (\DAMA\DoctrineTestBundle\Doctrine\DBAL\StaticDriver::isKeepStaticConnections()) {
+            self::markTestSkipped('Для проверки реального commit запустите этот тест с --no-extensions.');
+        }
+        $period = $this->period('2026-10-01', '2026-10-10');
+        $trip = new TripInput(null, new \DateTimeImmutable('2026-10-03'), new Destination(self::address('Клиент'), 10));
+        $id = $approving ? $this->createWaybill($this->vehicle->getId(), $period, 110, $this->fuel(), true, number: 41, trips: $trip) : null;
+        $sheet = null === $id ? null : $this->sheet($id);
+        $command = null === $sheet
+            ? new CreateWaybillCommand($this->vehicle->getId(), $this->createWaybillInput($period, 110, $this->fuel(), true, null, null, null, [], 41, $trip))
+            : new ApproveWaybillCommand($id, changes: $this->changeNumber($sheet, $period, 50));
+        $connection = $this->em->getConnection();
+        $before = $connection->fetchAllAssociative('SELECT * FROM waybills_waybill ORDER BY id');
+        $counter = $this->waybills->suggestedNumber($this->owner);
+        $locations = (int) $connection->fetchOne('SELECT COUNT(*) FROM waybills_location');
+        $connection->executeStatement(<<<'SQL'
+            CREATE FUNCTION pg_temp.reject_waybill_write_at_commit() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                RAISE EXCEPTION 'TEST_WAYBILL_COMMIT_FAILURE';
+            END;
+            $$
+            SQL);
+        $event = $approving ? 'UPDATE' : 'INSERT';
+        $connection->executeStatement('CREATE CONSTRAINT TRIGGER reject_waybill_write_at_commit AFTER '.$event.' ON pg_temp.waybills_waybill DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION pg_temp.reject_waybill_write_at_commit()');
+        try {
+            $this->commands->execute($command);
+            self::fail('Ошибка commit должна отклонить операцию.');
+        } catch (\Doctrine\DBAL\Exception $exception) {
+            self::assertStringContainsString('TEST_WAYBILL_COMMIT_FAILURE', $exception->getMessage());
+        }
+        self::assertFalse($connection->isTransactionActive());
+        self::assertSame($before, $connection->fetchAllAssociative('SELECT * FROM waybills_waybill ORDER BY id'));
+        self::assertSame($counter, $this->waybills->suggestedNumber($this->owner));
+        self::assertSame($locations, (int) $connection->fetchOne('SELECT COUNT(*) FROM waybills_location'));
+        self::assertSame(0, (int) $connection->fetchOne("SELECT COUNT(*) FROM waybills_fuel_operation WHERE type = 'reconciliation'"));
+        if (null !== $sheet) {
+            self::assertFalse($this->em->contains($sheet));
+        }
+        $connection->executeStatement('DROP TRIGGER reject_waybill_write_at_commit ON pg_temp.waybills_waybill');
+        $retry = $this->commands->execute($command);
+        self::assertTrue($retry->isSuccess());
+        if ($approving) {
+            self::assertTrue($retry->getBody()->approved);
+            self::assertTrue($this->sheet($id)->isLocked());
+        } else {
+            self::assertNotNull($this->waybills->findOneById($retry->getBody()->id));
+            self::assertSame(42, $this->waybills->suggestedNumber($this->owner));
+        }
+    }
+
+    /** @return iterable<string, array{bool}> */
+    public static function commitFailureOperations(): iterable
+    {
+        yield 'создание' => [false];
+        yield 'сохранение и утверждение' => [true];
+    }
+
     public function test_delete_flush_failure_rolls_back_and_closed_manager_can_be_replaced(): void
     {
         $id = $this->createWaybill($this->vehicle->getId(), $this->period('2026-10-01', '2026-10-10'), fuel: $this->fuel());
@@ -710,7 +811,7 @@ final class WaybillUseCasesTest extends KernelTestCase
         self::assertNull($result->getBody());
         self::assertSame('Автоматическая нумерация путевых листов исчерпана. Укажите номер вручную.', $result->getError()->message);
         try {
-            (static::getContainer()->get(CreateWaybillCommandHandler::class))($command);
+            $this->em->getConnection()->transactional(fn () => (static::getContainer()->get(CreateWaybillCommandHandler::class))($command));
             self::fail('Автоматическая нумерация путевых листов исчерпана. Укажите номер вручную.');
         } catch (AppException $exception) {
             self::assertSame('Автоматическая нумерация путевых листов исчерпана. Укажите номер вручную.', $exception->getMessage());
@@ -848,7 +949,7 @@ final class WaybillUseCasesTest extends KernelTestCase
             self::assertSame(0, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM waybills_location'));
             self::assertSame(1, (int) $this->em->getConnection()->fetchOne('SELECT next_waybill_number FROM waybills_driver_profile WHERE owner_id = ?', [$this->owner]));
             try {
-                (static::getContainer()->get(CreateWaybillCommandHandler::class))($command);
+                $this->em->getConnection()->transactional(fn () => (static::getContainer()->get(CreateWaybillCommandHandler::class))($command));
                 self::fail('Показание не совпадает с поездками.');
             } catch (AppException) {
                 self::assertTrue($this->em->isOpen());
@@ -1187,6 +1288,81 @@ final class WaybillUseCasesTest extends KernelTestCase
         self::assertTrue($trip->destination->location->id->equals($locationId));
     }
 
+    public function test_approval_reports_false_from_finalization_without_claiming_it_was_approved(): void
+    {
+        $period = $this->period('2026-10-01', '2026-10-10');
+        $id = $this->createWaybill($this->vehicle->getId(), $period, 110, $this->fuel(), true, 100, '10', null, [], null,
+            new TripInput(null, new \DateTimeImmutable('2026-10-03'), new Destination(self::address('Клиент'), 10)),
+        );
+        $sheet = $this->sheet($id);
+        $repository = $this->createMock(WaybillRepositoryInterface::class);
+        $connection = $this->em->getConnection();
+        $repository->method('findOneById')->willReturn($sheet);
+        $repository->expects(self::once())->method('finalize')->with($sheet)->willReturn(false);
+        $handler = new ApproveWaybillCommandHandler(
+            $repository,
+            $this->vehicles,
+            static::getContainer()->get(\App\Waybills\Application\Service\AccessControl\WaybillAccessControl::class),
+            static::getContainer()->get(\App\Waybills\Application\Service\WaybillDraftSaver::class),
+        );
+
+        $result = $connection->transactional(fn () => $handler(new ApproveWaybillCommand($id)));
+
+        self::assertTrue($result->isSuccess());
+        self::assertNull($result->getError());
+        self::assertSame($id, $result->getBody()->id);
+        self::assertFalse($result->getBody()->approved);
+        self::assertFalse($sheet->isLocked());
+    }
+
+    public function test_approval_result_rolls_back_saved_changes_when_finalization_fails(): void
+    {
+        $period = $this->period('2026-10-01', '2026-10-10');
+        $id = $this->createWaybill($this->vehicle->getId(), $period, 110, $this->fuel(), true, 100, '10', null, [], 41,
+            new TripInput(null, new \DateTimeImmutable('2026-10-03'), new Destination(self::address('Клиент'), 10)),
+        );
+        $sheet = $this->sheet($id);
+        $command = new ApproveWaybillCommand($id, changes: $this->changeNumber($sheet, $period, 50));
+        $connection = $this->em->getConnection();
+        $before = $connection->fetchAssociative('SELECT * FROM waybills_waybill WHERE id = ?', [$id]);
+        $counter = $this->waybills->suggestedNumber($this->owner);
+        $listener = new class($id) {
+            public function __construct(private string $id)
+            {
+            }
+
+            public function postFlush(PostFlushEventArgs $event): void
+            {
+                $locked = $event->getObjectManager()->getConnection()->fetchOne('SELECT locked FROM waybills_waybill WHERE id = ?', [$this->id]);
+                if (true === $locked || 1 === $locked || '1' === $locked) {
+                    throw new AppException('Тестовый отказ утверждения.');
+                }
+            }
+        };
+        $events = $this->em->getEventManager();
+        $events->addEventListener(Events::postFlush, $listener);
+        try {
+            $result = $this->commands->execute($command);
+        } finally {
+            $events->removeEventListener(Events::postFlush, $listener);
+        }
+
+        self::assertFalse($result->isSuccess());
+        self::assertNull($result->getBody());
+        self::assertSame('Тестовый отказ утверждения.', $result->getError()->message);
+        self::assertSame(422, $result->getError()->code);
+        self::assertFalse($connection->isTransactionActive());
+        self::assertSame($before, $connection->fetchAssociative('SELECT * FROM waybills_waybill WHERE id = ?', [$id]));
+        self::assertSame($counter, (int) $connection->fetchOne('SELECT next_waybill_number FROM waybills_driver_profile WHERE owner_id = ?', [$this->owner]));
+        self::assertSame(0, (int) $connection->fetchOne("SELECT COUNT(*) FROM waybills_fuel_operation WHERE type = 'reconciliation'"));
+        self::assertFalse($this->em->contains($sheet));
+        $manager = static::getContainer()->get(ManagerRegistry::class)->resetManager();
+        $restored = $manager->find(Waybill::class, $id);
+        self::assertInstanceOf(Waybill::class, $restored);
+        self::assertFalse($restored->isLocked());
+        self::assertSame(41, $restored->getNumber());
+    }
+
     #[DataProvider('approvalInvocationModes')]
     public function test_approval_rejects_stale_sheet_version(string $mode): void
     {
@@ -1198,15 +1374,18 @@ final class WaybillUseCasesTest extends KernelTestCase
         $command = new ApproveWaybillCommand($id, changes: $this->changeNumber($sheet, $period, 50));
         $connection = $this->em->getConnection();
         $connection->executeStatement('UPDATE waybills_waybill SET version = version + 1 WHERE id = ?', [$id]);
-        try {
-            if ('direct' === $mode) {
-                (static::getContainer()->get(ApproveWaybillCommandHandler::class))($command);
-            } else {
-                $this->commands->execute($command);
+        if ('direct' === $mode) {
+            try {
+                $this->em->getConnection()->transactional(fn () => (static::getContainer()->get(ApproveWaybillCommandHandler::class))($command));
+                self::fail('Устаревшая версия листа должна блокировать утверждение.');
+            } catch (AppException $exception) {
+                self::assertStringContainsString('Путевой лист изменился', $exception->getMessage());
             }
-            self::fail('Устаревшая версия листа должна блокировать утверждение.');
-        } catch (AppException $exception) {
-            self::assertStringContainsString('Путевой лист изменился', $exception->getMessage());
+        } else {
+            $result = $this->commands->execute($command);
+            self::assertFalse($result->isSuccess());
+            self::assertNull($result->getBody());
+            self::assertStringContainsString('Путевой лист изменился', $result->getError()->message);
         }
         self::assertFalse((bool) $connection->fetchOne('SELECT locked FROM waybills_waybill WHERE id = ?', [$id]));
         self::assertSame(2, (int) $connection->fetchOne('SELECT version FROM waybills_waybill WHERE id = ?', [$id]));
@@ -1256,7 +1435,7 @@ final class WaybillUseCasesTest extends KernelTestCase
 
         try {
             if ('direct' === $mode) {
-                (static::getContainer()->get(ApproveWaybillCommandHandler::class))($command);
+                $this->em->getConnection()->transactional(fn () => (static::getContainer()->get(ApproveWaybillCommandHandler::class))($command));
             } else {
                 $this->commands->execute($command);
             }
@@ -1309,12 +1488,9 @@ final class WaybillUseCasesTest extends KernelTestCase
         );
         $sheetB = $this->sheet($idB);
 
-        try {
-            $this->commands->execute(new ApproveWaybillCommand($idA, changes: $this->changeNumber($sheetB, $periodB, 99)));
-            self::fail('Нельзя сохранить изменения другого листа в операции утверждения.');
-        } catch (AppException $exception) {
-            self::assertStringContainsString('другого', $exception->getMessage());
-        }
+        $result = $this->commands->execute(new ApproveWaybillCommand($idA, changes: $this->changeNumber($sheetB, $periodB, 99)));
+        self::assertFalse($result->isSuccess());
+        self::assertStringContainsString('другого', $result->getError()->message);
 
         self::assertFalse($this->sheet($idA)->isLocked());
         self::assertFalse($this->sheet($idB)->isLocked());
@@ -1323,7 +1499,10 @@ final class WaybillUseCasesTest extends KernelTestCase
         self::assertCount(1, $this->sheet($idB)->trips());
 
         $changesA = $this->changeNumber($this->sheet($idA), $periodA, 50);
-        $this->commands->execute(new ApproveWaybillCommand($idA, changes: $changesA));
+        $result = $this->commands->execute(new ApproveWaybillCommand($idA, changes: $changesA));
+        self::assertTrue($result->isSuccess());
+        self::assertTrue($result->getBody()->approved);
+        self::assertSame($idA, $result->getBody()->id);
 
         $approved = $this->sheet($idA);
         self::assertTrue($approved->isLocked());
@@ -1405,7 +1584,7 @@ final class WaybillUseCasesTest extends KernelTestCase
         if ($withChanges) {
             $this->commands->execute(new ApproveWaybillCommand($id, changes: $changes));
         } else {
-            $this->commands->execute(new LockWaybillCommand($id, $this->waybills->versionOf($draft)));
+            $this->commands->execute(new ApproveWaybillCommand($id, $this->waybills->versionOf($draft)));
         }
         $approved = $this->sheet($id);
         self::assertTrue($approved->isLocked());
@@ -1429,6 +1608,35 @@ final class WaybillUseCasesTest extends KernelTestCase
         yield 'lock, нулевые координаты' => [false, 0.0, 0.0];
         yield 'форма, ненулевые координаты' => [true, 55.12345, 37.54321];
         yield 'форма, нулевые координаты' => [true, 0.0, 0.0];
+    }
+
+    #[DataProvider('pendingLocationWriteCommands')]
+    public function test_waybill_write_preserves_pending_location_before_starting(bool $updating): void
+    {
+        $period = $this->period('2026-10-01', '2026-10-10');
+        $id = $this->createWaybill($this->vehicle->getId(), $period, fuel: $this->fuel());
+        $pending = new CatalogLocation(Uuid::v7(), $this->owner, self::address('Несохранённая'), new \DateTimeImmutable());
+        $this->em->persist($pending);
+        $command = $updating
+            ? self::updateWaybillCommand($id, 1, $period, null, $this->fuel(), false)
+            : new CreateWaybillCommand($this->vehicle->getId(), $this->createWaybillInput($period));
+
+        try {
+            $this->commands->execute($command);
+            self::fail('Несохранённая точка должна блокировать запись путевого листа.');
+        } catch (\LogicException $exception) {
+            self::assertStringContainsString('несохранёнными изменениями точек', $exception->getMessage());
+        }
+        self::assertTrue($this->em->getUnitOfWork()->isScheduledForInsert($pending));
+        self::assertFalse($this->em->getConnection()->isTransactionActive());
+        self::assertSame(1, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM waybills_waybill'));
+    }
+
+    /** @return iterable<string, array{bool}> */
+    public static function pendingLocationWriteCommands(): iterable
+    {
+        yield 'создание' => [false];
+        yield 'обновление' => [true];
     }
 
     #[DataProvider('pendingLocationCases')]
@@ -1461,7 +1669,7 @@ final class WaybillUseCasesTest extends KernelTestCase
             if ($withChanges) {
                 $this->commands->execute(new ApproveWaybillCommand($id, changes: $changes));
             } else {
-                $this->commands->execute(new LockWaybillCommand($id, 1));
+                $this->commands->execute(new ApproveWaybillCommand($id, 1));
             }
             self::fail('Несохранённая точка должна блокировать утверждение.');
         } catch (\LogicException $exception) {
@@ -1487,7 +1695,7 @@ final class WaybillUseCasesTest extends KernelTestCase
             if ($withChanges) {
                 $this->commands->execute(new ApproveWaybillCommand($id, changes: $changes));
             } else {
-                $this->commands->execute(new LockWaybillCommand($id, 1));
+                $this->commands->execute(new ApproveWaybillCommand($id, 1));
             }
             self::assertSame('Изменённая', $this->sheet($id)->trips()[0]->destination->location->city->name);
         }
@@ -1514,7 +1722,7 @@ final class WaybillUseCasesTest extends KernelTestCase
         $managedTrip = $this->em->find(RouteLog::class, $trip->id);
         self::assertSame('Старая', $managedTrip->destination->location->street);
         $this->em->getConnection()->executeStatement('UPDATE waybills_location SET street = ? WHERE id = ?', ['Актуальная', (string) $trip->destination->location->id]);
-        $this->commands->execute(new LockWaybillCommand($id, 1));
+        $this->commands->execute(new ApproveWaybillCommand($id, 1));
         self::assertFalse($this->em->contains($managedTrip));
         $this->em->detach($draft);
         $reloaded = $this->waybills->findOneById($id);
@@ -1531,7 +1739,7 @@ final class WaybillUseCasesTest extends KernelTestCase
         $draft = $this->sheet($id);
         $pending = $this->em->find(CatalogLocation::class, $draft->trips()[0]->destination->location->id);
         try {
-            $this->waybills->transactional(function () use ($pending, $draft): void {
+            $this->em->getConnection()->transactional(function () use ($pending, $draft): void {
                 $pending->change(self::address('Несохранённая'), new \DateTimeImmutable());
                 $this->waybills->finalize($draft);
             });

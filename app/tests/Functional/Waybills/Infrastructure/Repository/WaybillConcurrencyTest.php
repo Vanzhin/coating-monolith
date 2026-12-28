@@ -185,7 +185,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
         $draftId = null;
         if ('update-with-point' === $operation) {
             $draft = $this->draft($this->vehicle, 1);
-            (new WaybillRepository($this->firstManager, $this->first))->add($draft);
+            $this->first->transactional(fn () => (new WaybillRepository($this->firstManager, $this->first))->add($draft));
             $draftId = $draft->getId();
         }
         $this->first->beginTransaction();
@@ -225,7 +225,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
         $worker = null;
         try {
             try {
-                $repository->transactional(function () use ($create, $command, $commitFirst, &$firstId, &$worker): void {
+                $this->transaction($this->first, $this->firstManager, $repository, function () use ($create, $command, $commitFirst, &$firstId, &$worker): void {
                     $firstId = self::createdId($create($command));
                     $worker = $this->startWorker(['operation' => 'create', 'vehicle' => $this->vehicle->getId()]);
                     $this->assertWorkerIsBlocked($worker['pid']);
@@ -285,16 +285,16 @@ final class WaybillConcurrencyTest extends KernelTestCase
         $secondDraft = $this->draft($secondVehicle, 2);
 
         $this->first->beginTransaction();
-        $firstRepo->add($firstDraft);
+        $this->transaction($this->first, $this->firstManager, $firstRepo, fn () => $firstRepo->add($firstDraft));
         try {
-            $secondRepo->add($secondDraft);
+            $this->transaction($this->second, $this->secondManager, $secondRepo, fn () => $secondRepo->add($secondDraft));
             self::fail('Второе соединение должно ждать блокировку автомобиля.');
         } catch (DriverException $exception) {
             self::assertSame('55P03', $exception->getSQLState());
         }
         $this->first->commit();
         try {
-            $secondRepo->add($secondDraft);
+            $this->transaction($this->second, $this->secondManager, $secondRepo, fn () => $secondRepo->add($secondDraft));
             self::fail('Второй черновик автомобиля должен быть отклонён.');
         } catch (AppException $exception) {
             self::assertStringContainsString('черновик', $exception->getMessage());
@@ -308,19 +308,19 @@ final class WaybillConcurrencyTest extends KernelTestCase
     {
         $firstRepo = new WaybillRepository($this->firstManager, $this->first);
         $draft = $this->draft($this->vehicle, 1);
-        [, , $create] = $this->handlers();
+        [, $repository, $create] = $this->handlers();
         $command = self::createCommand($this->vehicle->getId(), $draft->period());
         $this->first->beginTransaction();
-        $firstRepo->add($draft);
+        $this->transaction($this->first, $this->firstManager, $firstRepo, fn () => $firstRepo->add($draft));
         try {
-            $create($command);
+            $this->transaction($this->second, $this->secondManager, $repository, fn () => $create($command));
             self::fail('Создание должно ждать блокировку автомобиля.');
         } catch (DriverException $exception) {
             self::assertSame('55P03', $exception->getSQLState());
         }
         $this->first->commit();
         try {
-            $create($command);
+            $this->transaction($this->second, $this->secondManager, $repository, fn () => $create($command));
             self::fail('Второй черновик должен быть отклонён.');
         } catch (AppException $exception) {
             self::assertStringContainsString('черновик', $exception->getMessage());
@@ -334,7 +334,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
     {
         $firstRepo = new WaybillRepository($this->firstManager, $this->first);
         $draft = $this->draft($this->vehicle, 1);
-        $firstRepo->add($draft);
+        $this->transaction($this->first, $this->firstManager, $firstRepo, fn () => $firstRepo->add($draft));
         $secondRepo = new WaybillRepository($this->secondManager, $this->second);
         $stale = $secondRepo->findOneById($draft->getId());
         self::assertInstanceOf(Waybill::class, $stale);
@@ -344,14 +344,14 @@ final class WaybillConcurrencyTest extends KernelTestCase
         $this->first->beginTransaction();
         $this->first->executeStatement('UPDATE waybills_vehicle SET driver_id = NULL WHERE id = ?', [$this->vehicle->getId()]);
         try {
-            $secondRepo->add($stale);
+            $this->transaction($this->second, $this->secondManager, $secondRepo, fn () => $secondRepo->add($stale));
             self::fail('Сохранение должно ждать смену водителя.');
         } catch (DriverException $exception) {
             self::assertSame('55P03', $exception->getSQLState());
         }
         $this->first->commit();
         try {
-            $secondRepo->add($stale);
+            $this->transaction($this->second, $this->secondManager, $secondRepo, fn () => $secondRepo->add($stale));
             self::fail('Без водителя сохранить лист нельзя.');
         } catch (AppException $exception) {
             self::assertStringContainsString('без водителя', $exception->getMessage());
@@ -385,16 +385,16 @@ final class WaybillConcurrencyTest extends KernelTestCase
     {
         $firstRepo = new WaybillRepository($this->firstManager, $this->first);
         $draft = $this->draft($this->vehicle, 10);
-        $firstRepo->add($draft);
+        $this->transaction($this->first, $this->firstManager, $firstRepo, fn () => $firstRepo->add($draft));
         $secondRepo = new WaybillRepository($this->secondManager, $this->second);
         $stale = $secondRepo->findOneById($draft->getId());
         self::assertInstanceOf(Waybill::class, $stale);
         $draft->changeNumber(20);
-        $firstRepo->add($draft);
+        $this->transaction($this->first, $this->firstManager, $firstRepo, fn () => $firstRepo->add($draft));
         $stale->changeNumber(30);
 
         try {
-            $secondRepo->add($stale);
+            $this->transaction($this->second, $this->secondManager, $secondRepo, fn () => $secondRepo->add($stale));
             self::fail('Устаревшее изменение номера должно быть отклонено.');
         } catch (AppException $exception) {
             self::assertStringContainsString('изменился', $exception->getMessage());
@@ -418,10 +418,10 @@ final class WaybillConcurrencyTest extends KernelTestCase
         $this->firstManager->flush();
         $repository = new WaybillRepository($this->firstManager, $this->first);
         $draft = $this->draft($this->vehicle, 41);
-        $repository->add($draft);
+        $this->transaction($this->first, $this->firstManager, $repository, fn () => $repository->add($draft));
         $worker = null;
         try {
-            $repository->transactional(function () use ($repository, $draft, $admin, &$worker): void {
+            $this->transaction($this->first, $this->firstManager, $repository, function () use ($repository, $draft, $admin, &$worker): void {
                 $draft->changeNumber(20);
                 $repository->add($draft);
                 $worker = $this->startWorker([
@@ -457,12 +457,12 @@ final class WaybillConcurrencyTest extends KernelTestCase
     {
         $repository = new WaybillRepository($this->firstManager, $this->first);
         $draft = $this->draft($this->vehicle, 41);
-        $repository->add($draft);
+        $this->transaction($this->first, $this->firstManager, $repository, fn () => $repository->add($draft));
         $this->first->executeStatement('UPDATE waybills_waybill SET number = 22 WHERE id = ?', [$draft->getId()]);
         $draft->changeNumber(7);
 
         try {
-            $repository->add($draft);
+            $this->transaction($this->first, $this->firstManager, $repository, fn () => $repository->add($draft));
             self::fail('Изменение исходного номера нельзя скрыть неизменной версией.');
         } catch (AppException $exception) {
             self::assertStringContainsString('изменился', $exception->getMessage());
@@ -479,12 +479,12 @@ final class WaybillConcurrencyTest extends KernelTestCase
         $draft = $this->draft($this->vehicle, 41);
         $trip = new RouteLog(Uuid::v7(), $this->vehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination(self::address('Назначение'), 5), RouteLogOrigin::Manual);
         $draft->revise($draft->period(), 105, new Fuel(30, 25, new Refuelings(), 'АИ-95'), new Route($this->vehicle, $trip, $trip));
-        $repository->add($draft);
+        $this->transaction($this->first, $this->firstManager, $repository, fn () => $repository->add($draft));
         $draft->changeNumber(7);
         $draft->lock();
 
         try {
-            $repository->add($draft);
+            $this->transaction($this->first, $this->firstManager, $repository, fn () => $repository->add($draft));
             self::fail('Утверждённый в памяти лист нельзя сохранить как черновик.');
         } catch (AppException $exception) {
             self::assertStringContainsString('Зафиксированный', $exception->getMessage());
@@ -501,7 +501,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
     {
         $repository = new WaybillRepository($this->firstManager, $this->first);
         $draft = $this->draft($this->vehicle, 41);
-        $repository->add($draft);
+        $this->transaction($this->first, $this->firstManager, $repository, fn () => $repository->add($draft));
         $draft->changeNumber(7);
         $listener = new class {
             public function onFlush(OnFlushEventArgs $event): void
@@ -513,7 +513,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
         $events = $this->firstManager->getEventManager();
         $events->addEventListener(Events::onFlush, $listener);
         try {
-            $repository->add($draft);
+            $this->transaction($this->first, $this->firstManager, $repository, fn () => $repository->add($draft));
             self::fail('Сохранение должно отклониться при ошибке flush.');
         } catch (\RuntimeException $exception) {
             self::assertSame('EntityManager закрыт при ошибке flush.', $exception->getMessage());
@@ -537,7 +537,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
         $firstRepo = new WaybillRepository($this->firstManager, $this->first);
         $secondRepo = new WaybillRepository($this->secondManager, $this->second);
         $this->first->beginTransaction();
-        $firstRepo->add($this->draft($this->vehicle, 41));
+        $this->transaction($this->first, $this->firstManager, $firstRepo, fn () => $firstRepo->add($this->draft($this->vehicle, 41)));
         $this->second->beginTransaction();
         try {
             $secondRepo->nextNumber('owner');
@@ -558,7 +558,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
     {
         $repository = new WaybillRepository($this->firstManager, $this->first);
         $draft = $this->draft($this->vehicle, 41);
-        $repository->add($draft);
+        $this->transaction($this->first, $this->firstManager, $repository, fn () => $repository->add($draft));
         self::assertSame(42, $repository->suggestedNumber('owner'));
         $worker = null;
         $allocated = null;
@@ -583,7 +583,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
                 $advisoryLockHeld = true;
             }
             try {
-                $repository->transactional(function () use ($repository, $draft, $manualFirst, $commitFirst, &$allocated, &$worker): void {
+                $this->transaction($this->first, $this->firstManager, $repository, function () use ($repository, $draft, $manualFirst, $commitFirst, &$allocated, &$worker): void {
                     if ($manualFirst) {
                         $draft->changeNumber(7);
                         $repository->add($draft);
@@ -661,7 +661,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
         $this->first->beginTransaction();
         self::assertSame(1, $firstRepo->nextNumber('owner'));
         try {
-            $secondRepo->add($this->draft($vehicle, 7));
+            $this->transaction($this->second, $this->secondManager, $secondRepo, fn () => $secondRepo->add($this->draft($vehicle, 7)));
             self::fail('Ручное назначение должно ждать автоматическое выделение.');
         } catch (DriverException $exception) {
             self::assertSame('55P03', $exception->getSQLState());
@@ -669,7 +669,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
         $this->first->commit();
         $vehicle = $this->secondManager->find(Vehicle::class, $this->vehicle->getId());
         self::assertInstanceOf(Vehicle::class, $vehicle);
-        $secondRepo->add($this->draft($vehicle, 7));
+        $this->transaction($this->second, $this->secondManager, $secondRepo, fn () => $secondRepo->add($this->draft($vehicle, 7)));
         self::assertSame(8, $firstRepo->suggestedNumber('owner'));
     }
 
@@ -725,18 +725,18 @@ final class WaybillConcurrencyTest extends KernelTestCase
     {
         $firstRepo = new WaybillRepository($this->firstManager, $this->first);
         $draft = $this->draft($this->vehicle, 1);
-        $firstRepo->add($draft);
+        $this->transaction($this->first, $this->firstManager, $firstRepo, fn () => $firstRepo->add($draft));
         $secondRepo = new WaybillRepository($this->secondManager, $this->second);
         $stale = $secondRepo->findOneById($draft->getId());
         self::assertInstanceOf(Waybill::class, $stale);
         $firstTrip = new RouteLog(Uuid::v7(), $this->vehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination(self::address('Первая точка'), 1), RouteLogOrigin::Manual);
         $draft->setTrips($firstTrip);
-        $firstRepo->add($draft);
+        $this->transaction($this->first, $this->firstManager, $firstRepo, fn () => $firstRepo->add($draft));
         $staleTrip = new RouteLog(Uuid::v7(), $stale->vehicle(), null, new \DateTimeImmutable('2026-01-10'), new Destination(self::address('Другая точка'), 1), RouteLogOrigin::Manual);
         $stale->setTrips($staleTrip);
 
         try {
-            $secondRepo->add($stale);
+            $this->transaction($this->second, $this->secondManager, $secondRepo, fn () => $secondRepo->add($stale));
             self::fail('Устаревший лист не должен менять журнал.');
         } catch (AppException $exception) {
             self::assertStringContainsString('изменился', $exception->getMessage());
@@ -769,7 +769,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
         $draft->setTrips($trip);
 
         try {
-            $repository->add($draft);
+            $this->transaction($this->second, $this->secondManager, $repository, fn () => $repository->add($draft));
             self::fail('Занятый после проверки UUID должен отклонить сохранение.');
         } catch (AppException $exception) {
             self::assertSame('Поездка не принадлежит этому черновику.', $exception->getMessage());
@@ -811,7 +811,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
         $command = self::createCommand($vehicle->getId(), $period, 105, true, 100, '30', trip: self::createTrip(self::address('Новая точка')));
 
         try {
-            $create($command);
+            $this->transaction($this->second, $this->secondManager, $repository, fn () => $create($command));
             self::fail('Ошибка после назначения номера должна откатить создание.');
         } catch (DriverException $exception) {
             self::assertStringContainsString('TEST_AUTOMATIC_CREATION_FAILURE', $exception->getMessage());
@@ -825,7 +825,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
         self::assertSame(1, $repository->suggestedNumber('owner'));
 
         $this->first->executeStatement('DROP TRIGGER reject_automatic_creation ON waybills_route_log');
-        $id = self::createdId($create($command));
+        $id = self::createdId($this->transaction($this->second, $this->secondManager, $repository, fn () => $create($command)));
         self::assertSame(1, (int) $this->first->fetchOne('SELECT number FROM waybills_waybill WHERE id = ?', [$id]));
         self::assertSame(2, $repository->suggestedNumber('owner'));
         self::assertSame(1, (int) $this->first->fetchOne('SELECT COUNT(*) FROM waybills_location'));
@@ -839,7 +839,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
         $date = new \DateTimeImmutable('2026-01-10 12:00:00');
         $initial = new FuelOperation($id, $this->vehicle, $date, FuelType::Ai95, BigDecimal::of('1'), FuelOperationType::Refueling);
         $draft->reviseDraftWithRefuelingOperations($draft->period(), null, new Fuel((string) $draft->fuelStart(), 25, new Refuelings(), 'АИ-95'), null, new RefuelingOperations($initial));
-        $firstRepo->add($draft);
+        $this->transaction($this->first, $this->firstManager, $firstRepo, fn () => $firstRepo->add($draft));
         $secondRepo = new WaybillRepository($this->secondManager, $this->second);
         $stale = $secondRepo->findOneById($draft->getId());
         self::assertInstanceOf(Waybill::class, $stale);
@@ -847,10 +847,10 @@ final class WaybillConcurrencyTest extends KernelTestCase
         $updated = new FuelOperation($id, $this->vehicle, $date, FuelType::Ai95, BigDecimal::of('2.00000000000000000001'), FuelOperationType::Refueling);
         $added = new FuelOperation(Uuid::v7(), $this->vehicle, $date, FuelType::Ai95, BigDecimal::of('3'), FuelOperationType::Refueling);
         $draft->reviseDraftWithRefuelingOperations($draft->period(), null, $draft->fuel(), null, new RefuelingOperations($updated, $added));
-        $firstRepo->add($draft);
+        $this->transaction($this->first, $this->firstManager, $firstRepo, fn () => $firstRepo->add($draft));
         $stale->reviseDraftWithRefuelingOperations($stale->period(), null, $stale->fuel(), null, new RefuelingOperations());
         try {
-            $secondRepo->add($stale);
+            $this->transaction($this->second, $this->secondManager, $secondRepo, fn () => $secondRepo->add($stale));
             self::fail('Устаревший лист не должен удалять заправки.');
         } catch (AppException $exception) {
             self::assertStringContainsString('изменился', $exception->getMessage());
@@ -866,7 +866,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
         $this->firstManager->persist($newDriver);
         $this->firstManager->flush();
         $draft = $this->draft($this->vehicle, 1);
-        (new WaybillRepository($this->firstManager, $this->first))->add($draft);
+        $this->first->transactional(fn () => (new WaybillRepository($this->firstManager, $this->first))->add($draft));
         [$handler] = $this->handlers();
         $period = WaybillPeriod::fromDates(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31'));
         $command = self::updateWaybillCommand($draft->getId(), 1, $period, null, null, true, [], null, null, new TripInput(null, new \DateTimeImmutable('2026-01-10'), new Destination(self::address('Назначение'), 1)));
@@ -895,7 +895,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
         $this->firstManager->persist($newDriver);
         $this->firstManager->flush();
         $draft = $this->draft($this->vehicle, 1);
-        (new WaybillRepository($this->firstManager, $this->first))->add($draft);
+        $this->first->transactional(fn () => (new WaybillRepository($this->firstManager, $this->first))->add($draft));
         [, $repository, , , , $handler] = $this->handlers();
         $loaded = $repository->findOneById($draft->getId());
         self::assertInstanceOf(Waybill::class, $loaded);
@@ -926,7 +926,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
     public function test_direct_handler_rolls_back_a_new_location_and_can_be_used_again(): void
     {
         $draft = $this->draft($this->vehicle, 41);
-        (new WaybillRepository($this->firstManager, $this->first))->add($draft);
+        $this->first->transactional(fn () => (new WaybillRepository($this->firstManager, $this->first))->add($draft));
         [$handler, $repository] = $this->handlers();
         $period = $draft->period();
         $date = new \DateTimeImmutable('2026-01-10');
@@ -955,9 +955,9 @@ final class WaybillConcurrencyTest extends KernelTestCase
             $events = $this->secondManager->getEventManager();
             $events->addEventListener(Events::postFlush, $observer);
             try {
-                $handler(self::updateWaybillCommand($draft->getId(), 1, $period, 104, $fuel, true, [], null, 7,
+                $this->transaction($this->second, $this->secondManager, $repository, fn () => $handler(self::updateWaybillCommand($draft->getId(), 1, $period, 104, $fuel, true, [], null, 7,
                     new TripInput(null, $date, new Destination(self::address('Новая точка'), 5)),
-                ));
+                )));
                 self::fail('Некорректный пробег должен отклонить прямой вызов.');
             } catch (AppException $exception) {
                 self::assertStringContainsString('не может превышать', $exception->getMessage());
@@ -980,9 +980,9 @@ final class WaybillConcurrencyTest extends KernelTestCase
             self::assertSame(42, $repository->suggestedNumber('owner'));
         }
 
-        $handler(self::updateWaybillCommand($draft->getId(), 1, $period, 105, $fuel, true, [], null, 7,
+        $this->transaction($this->second, $this->secondManager, $repository, fn () => $handler(self::updateWaybillCommand($draft->getId(), 1, $period, 105, $fuel, true, [], null, 7,
             new TripInput(null, $date, new Destination(self::address('Новая точка'), 5)),
-        ));
+        )));
         self::assertSame(7, (int) $this->first->fetchOne('SELECT number FROM waybills_waybill WHERE id = ?', [$draft->getId()]));
         self::assertSame(2, (int) $this->first->fetchOne('SELECT version FROM waybills_waybill WHERE id = ?', [$draft->getId()]));
         self::assertSame(8, $repository->suggestedNumber('owner'));
@@ -995,14 +995,14 @@ final class WaybillConcurrencyTest extends KernelTestCase
         $trip = new RouteLog(Uuid::v7(), $this->vehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination(self::address('Назначение'), 5), RouteLogOrigin::Manual);
         $draft = $this->draft($this->vehicle, 1);
         $draft->revise($draft->period(), 105, new Fuel(30, 25, new Refuelings(), 'АИ-95'), new Route($this->vehicle, $trip, $trip));
-        $firstRepo->add($draft);
+        $this->transaction($this->first, $this->firstManager, $firstRepo, fn () => $firstRepo->add($draft));
         $secondRepo = new WaybillRepository($this->secondManager, $this->second);
         $stale = $secondRepo->findOneById($draft->getId());
         self::assertInstanceOf(Waybill::class, $stale);
 
-        $firstRepo->finalize($draft);
+        $this->transaction($this->first, $this->firstManager, $firstRepo, fn () => $firstRepo->finalize($draft));
         try {
-            $secondRepo->finalize($stale);
+            $this->transaction($this->second, $this->secondManager, $secondRepo, fn () => $secondRepo->finalize($stale));
             self::fail('Повторное утверждение устаревшей копии должно быть отклонено.');
         } catch (AppException $exception) {
             self::assertStringContainsString('изменился', $exception->getMessage());
@@ -1018,7 +1018,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
     {
         $firstRepo = new WaybillRepository($this->firstManager, $this->first);
         $draft = $this->draft($this->vehicle, 1);
-        $firstRepo->add($draft);
+        $this->transaction($this->first, $this->firstManager, $firstRepo, fn () => $firstRepo->add($draft));
         $secondRepo = new WaybillRepository($this->secondManager, $this->second);
         $loaded = $secondRepo->findOneById($draft->getId());
         self::assertInstanceOf(Waybill::class, $loaded);
@@ -1098,7 +1098,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
         [, $repository, $create, $approve] = self::handlersFor($this->firstManager, $this->first, 'owner');
         $period = WaybillPeriod::fromDates(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31'));
         $fuel = new Fuel(30, 25, new Refuelings(), 'АИ-95');
-        $id = self::createdId($create(self::createCommand($this->vehicle->getId(), $period)));
+        $id = self::createdId($this->transaction($this->first, $this->firstManager, $repository, fn () => $create(self::createCommand($this->vehicle->getId(), $period))));
         $date = new \DateTimeImmutable('2026-01-10');
         $address = 'unseen' === $case ? self::address('Клиент') : $catalogAddress;
         $inputs = [new TripInput(null, $date, new Destination($address, 5))];
@@ -1110,7 +1110,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
         }
         $changes = self::updateWaybillCommand($id, 1, $period, 100 + 5 * count($inputs), $fuel, true, [], null, null, ...$inputs);
 
-        self::assertTrue($approve(new ApproveWaybillCommand($id, changes: $changes)));
+        self::assertTrue($this->transaction($this->first, $this->firstManager, $repository, fn () => $approve(new ApproveWaybillCommand($id, changes: $changes)))->getBody()->approved);
         self::assertTrue((bool) $this->second->fetchOne('SELECT locked FROM waybills_waybill WHERE id = ?', [$id]));
         self::assertSame(3, (int) $this->second->fetchOne('SELECT version FROM waybills_waybill WHERE id = ?', [$id]));
         self::assertSame(count($inputs), (int) $this->second->fetchOne('SELECT COUNT(*) FROM waybills_route_log WHERE draft_waybill_id IS NULL'));
@@ -1128,7 +1128,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
     {
         [, $repository, $create, $approve] = self::handlersFor($this->firstManager, $this->first, 'owner');
         $period = WaybillPeriod::fromDates(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31'));
-        $id = self::createdId($create(self::createCommand($this->vehicle->getId(), $period, 105, true, 100, '30', trip: self::createTrip(self::address('Клиент', enterprise: 'Исходное название')))));
+        $id = self::createdId($this->transaction($this->first, $this->firstManager, $repository, fn () => $create(self::createCommand($this->vehicle->getId(), $period, 105, true, 100, '30', trip: self::createTrip(self::address('Клиент', enterprise: 'Исходное название'))))));
         $draft = $repository->findOneById($id);
         self::assertInstanceOf(Waybill::class, $draft);
         $point = $draft->trips()[0]->destination->location;
@@ -1152,7 +1152,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
         $events = $this->firstManager->getEventManager();
         $events->addEventListener(Events::onFlush, $listener);
         try {
-            self::assertTrue($approve(new ApproveWaybillCommand($id)));
+            self::assertTrue($this->transaction($this->first, $this->firstManager, $repository, fn () => $approve(new ApproveWaybillCommand($id)))->getBody()->approved);
         } finally {
             $events->removeEventListener(Events::onFlush, $listener);
         }
@@ -1486,7 +1486,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
         $saver = new WaybillDraftSaver($repository, $vehicles, $access, $routes, $refuelings, $locations, new WaybillValuesBuilder());
 
         return [
-            new UpdateWaybillCommandHandler($repository, $saver),
+            new UpdateWaybillCommandHandler($saver),
             $repository,
             new CreateWaybillCommandHandler($vehicles, $repository, $access, $routes, $refuelings, $locations, new WaybillValuesBuilder()),
             new ApproveWaybillCommandHandler($repository, $vehicles, $access, $saver),
@@ -1512,6 +1512,28 @@ final class WaybillConcurrencyTest extends KernelTestCase
             {
             }
         };
+    }
+
+    /**
+     * @template T
+     *
+     * @param callable(): T $operation
+     *
+     * @return T
+     */
+    private function transaction(Connection $connection, EntityManager $manager, WaybillRepository $repository, callable $operation): mixed
+    {
+        try {
+            return $connection->transactional(static fn () => $operation());
+        } catch (\Throwable $exception) {
+            if (!$exception instanceof \App\Waybills\Infrastructure\Repository\PendingLocationChangesException) {
+                $repository->clearTracking();
+                if ($manager->isOpen()) {
+                    $manager->clear();
+                }
+            }
+            throw $exception;
+        }
     }
 
     /** Исполнитель отдельного процесса для операций, которые должны дождаться разблокировки без повторного вызова. */
@@ -1543,17 +1565,21 @@ final class WaybillConcurrencyTest extends KernelTestCase
             null, new \DateTimeImmutable('2026-01-10'), new Destination(Location::reference(Uuid::fromString($input['location'])), 5),
         ) : null;
         try {
-            $value = match ($input['operation']) {
+            $value = $connection->transactional(fn () => match ($input['operation']) {
                 'create' => self::createdId($create(self::createCommand($input['vehicle'], $period))),
                 'update' => $update(self::updateWaybillCommand($input['waybill'], 1, $period, null, $fuel, false, number: 7)),
                 'create-with-point' => self::createdId($create(self::createCommand($input['vehicle'], $period, 105, true, number: 7, trip: self::createTrip(Location::reference(Uuid::fromString($input['location'])))))),
                 'update-with-point' => $update(self::updateWaybillCommand($input['waybill'], 1, $period, 105, $fuel, true, [], null, 7, $trip)),
-                'automatic' => $repository->transactional(fn (): int => $repository->nextNumber($input['actor'])),
+                'automatic' => $repository->nextNumber($input['actor']),
                 'manual' => self::assignWorkerNumber($repository, $input['waybill']),
                 default => throw new \LogicException('Неизвестная операция конкурентного теста.'),
-            };
+            });
             $result = ['outcome' => 'success', 'value' => $value];
         } catch (\Throwable $exception) {
+            $repository->clearTracking();
+            if ($manager->isOpen()) {
+                $manager->clear();
+            }
             $result = ['outcome' => 'error', 'exception' => $exception::class, 'message' => $exception->getMessage()];
         }
         $result['managerOpen'] = $manager->isOpen();

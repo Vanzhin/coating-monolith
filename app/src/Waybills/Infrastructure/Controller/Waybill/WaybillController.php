@@ -11,7 +11,7 @@ use App\Shared\Domain\Templating\TemplateFile;
 use App\Shared\Domain\Templating\TextValue;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Shared\Infrastructure\Service\TemplateRendering;
-use App\Waybills\Application\UseCase\Command\LockWaybill\LockWaybillCommand;
+use App\Waybills\Application\UseCase\Command\ApproveWaybill\ApproveWaybillCommand;
 use App\Waybills\Application\UseCase\Query\GetPagedWaybills\GetPagedWaybillsQuery;
 use App\Waybills\Application\UseCase\Query\GetVehicle\GetVehicleQuery;
 use App\Waybills\Application\UseCase\Query\GetWaybillRenderData\GetWaybillRenderDataQuery;
@@ -77,8 +77,14 @@ final class WaybillController extends AbstractController
     {
         try {
             $this->recovery->checkToken($request, 'waybill_approve_'.$id);
-            $this->commands->execute(new LockWaybillCommand($id, $this->mapper->version($request->request->getString('version'))));
-            $this->addFlash('success', 'Путевой лист утверждён. Изменение и удаление больше недоступны.');
+            $result = $this->commands->execute(new ApproveWaybillCommand($id, $this->mapper->version($request->request->getString('version'))));
+            if (!$result->isSuccess()) {
+                $this->addFlash('danger', $result->getError()->message);
+            } elseif ($result->getBody()->approved) {
+                $this->addFlash('success', 'Путевой лист утверждён. Изменение и удаление больше недоступны.');
+            } else {
+                $this->addFlash('warning', 'Путевой лист не утверждён.');
+            }
         } catch (AppException $exception) {
             $this->addFlash('danger', $exception->getMessage());
         }

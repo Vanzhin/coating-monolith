@@ -173,7 +173,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $last = new RouteLog(Uuid::v7(), $vehicle, $first, new \DateTimeImmutable('2026-01-10 12:00:00+00:00'), new Destination(self::address('Последняя'), 3), RouteLogOrigin::Manual);
         $draft->setTrips($first, $last);
         $repository = new WaybillRepository($this->em, $this->connection);
-        $repository->add($draft);
+        $this->connection->transactional(fn () => $repository->add($draft));
         self::assertSame(2, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM waybills_route_log WHERE draft_waybill_id = ?', [$draft->getId()]));
         $id = $draft->getId();
         $lastId = (string) $last->id;
@@ -192,7 +192,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $back = new RouteLog(Uuid::v7(), $loaded->vehicle(), $out, new \DateTimeImmutable('2026-01-10'), new Destination(self::address('Первая'), 1), RouteLogOrigin::Manual);
         $route = $loaded->route()->insertAfter($loadedFirst, $out, $back);
         $loaded->setTrips(...iterator_to_array($route->logs(), false));
-        $repository->add($loaded);
+        $this->connection->transactional(fn () => $repository->add($loaded));
         self::assertSame(2, (int) $this->connection->fetchOne('SELECT version FROM waybills_waybill WHERE id = ?', [$id]));
         self::assertSame((string) $back->id, $this->connection->fetchOne('SELECT previous_id FROM waybills_route_log WHERE id = ?', [$lastId]));
         self::assertTrue($this->em->contains($loadedDriver));
@@ -248,7 +248,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $trips = iterator_to_array($route->logs(), false);
         $expectedIds = array_map(static fn (RouteLog $trip): string => (string) $trip->id, $trips);
         $draft->setTrips(...$trips);
-        $repository->add($draft);
+        $this->connection->transactional(fn () => $repository->add($draft));
         $id = $draft->getId();
         $this->em->clear();
 
@@ -268,12 +268,12 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $this->em->flush();
         $draft = Waybill::createDraft(Uuid::v7(), 1, $vehicle, new DateTimeInterval(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31')));
         $repository = new WaybillRepository($this->em, $this->connection);
-        $repository->add($draft);
+        $this->connection->transactional(fn () => $repository->add($draft));
         $vehicle->leave($driver);
         $this->em->flush();
 
         try {
-            $repository->add($draft);
+            $this->connection->transactional(fn () => $repository->add($draft));
             self::fail('Нельзя сохранить лист без водителя.');
         } catch (AppException $exception) {
             self::assertStringContainsString('без водителя', $exception->getMessage());
@@ -289,7 +289,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $this->em->persist($vehicle);
         $this->em->flush();
         $draft = Waybill::createDraft(Uuid::v7(), 1, $vehicle, new DateTimeInterval(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31')));
-        (new WaybillRepository($this->em, $this->connection))->add($draft);
+        $this->connection->transactional(fn () => (new WaybillRepository($this->em, $this->connection))->add($draft));
         $id = $draft->getId();
         $this->connection->executeStatement('UPDATE waybills_waybill SET odometer_end = 105 WHERE id = ?', [$id]);
         $this->em->clear();
@@ -303,11 +303,13 @@ final class WaybillOrmMappingTest extends KernelTestCase
         self::assertSame(2, $repository->suggestedNumber('owner'));
         $loaded->changeNumber(77);
         try {
-            $repository->add($loaded);
+            $this->connection->transactional(fn () => $repository->add($loaded));
             self::fail('Нельзя сохранить несогласованное показание без поездок.');
         } catch (AppException $exception) {
             self::assertStringContainsString('должен совпадать', $exception->getMessage());
         }
+        $repository->clearTracking();
+        $this->em->clear();
         self::assertTrue($this->em->isOpen());
         self::assertFalse($this->em->contains($loaded));
         self::assertFalse($this->em->contains($loadedVehicle));
@@ -325,7 +327,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
         self::assertTrue($this->em->contains($restored->vehicle()));
         $restored->reviseDraft($restored->period(), null, new Fuel((string) $restored->fuelStart(), 25, new Refuelings(), 'АИ-95'), null);
         $restored->changeNumber(77);
-        $repository->add($restored);
+        $this->connection->transactional(fn () => $repository->add($restored));
         self::assertSame(100, (int) $this->connection->fetchOne('SELECT odometer_end FROM waybills_waybill WHERE id = ?', [$id]));
         self::assertSame(2, (int) $this->connection->fetchOne('SELECT version FROM waybills_waybill WHERE id = ?', [$id]));
         self::assertSame(77, (int) $this->connection->fetchOne('SELECT number FROM waybills_waybill WHERE id = ?', [$id]));
@@ -344,12 +346,12 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $this->em->flush();
         $draft = Waybill::createDraft(Uuid::v7(), 1, $vehicle, new DateTimeInterval(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31')));
         $repository = new WaybillRepository($this->em, $this->connection);
-        $repository->add($draft);
+        $this->connection->transactional(fn () => $repository->add($draft));
         $duplicate = new RouteLog($existingTrip->id, $vehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination(self::address('Назначение'), 1), RouteLogOrigin::Manual);
         $draft->setTrips($duplicate);
 
         try {
-            $repository->add($draft);
+            $this->connection->transactional(fn () => $repository->add($draft));
             self::fail('Повторный ID поездки должен вызвать отказ.');
         } catch (AppException $exception) {
             self::assertSame('Поездка не принадлежит этому черновику.', $exception->getMessage());
@@ -368,13 +370,13 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $this->em->flush();
         $draft = Waybill::createDraft(Uuid::v7(), 1, $vehicle, new DateTimeInterval(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31')));
         $repository = new WaybillRepository($this->em, $this->connection);
-        $repository->add($draft);
+        $this->connection->transactional(fn () => $repository->add($draft));
         $this->connection->executeStatement('UPDATE waybills_waybill SET version = version + 1 WHERE id = ?', [$draft->getId()]);
         $trip = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination(self::address('Назначение'), 1), RouteLogOrigin::Manual);
         $draft->setTrips($trip);
 
         try {
-            $repository->add($draft);
+            $this->connection->transactional(fn () => $repository->add($draft));
             self::fail('Устаревшую версию нельзя сохранить.');
         } catch (AppException $exception) {
             self::assertStringContainsString('изменился', $exception->getMessage());
@@ -390,7 +392,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $this->em->persist($vehicle);
         $this->em->flush();
         $draft = Waybill::createDraft(Uuid::v7(), 1, $vehicle, new DateTimeInterval(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31')));
-        (new WaybillRepository($this->em, $this->connection))->add($draft);
+        $this->connection->transactional(fn () => (new WaybillRepository($this->em, $this->connection))->add($draft));
         $id = $draft->getId();
         $this->em->clear();
         self::assertInstanceOf(Waybill::class, $this->em->find(Waybill::class, $id));
@@ -408,19 +410,19 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $this->em->flush();
         $draft = Waybill::createDraft(Uuid::v7(), 1, $vehicle, new DateTimeInterval(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31')));
         $firstRepository = new WaybillRepository($this->em, $this->connection);
-        $firstRepository->add($draft);
+        $this->connection->transactional(fn () => $firstRepository->add($draft));
         $secondManager = new EntityManager($this->connection, $this->em->getConfiguration());
         $secondRepository = new WaybillRepository($secondManager, $this->connection);
         $stale = $secondRepository->findOneById($draft->getId());
         self::assertInstanceOf(Waybill::class, $stale);
         $first = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination(self::address('Первая'), 1), RouteLogOrigin::Manual);
         $draft->setTrips($first);
-        $firstRepository->add($draft);
+        $this->connection->transactional(fn () => $firstRepository->add($draft));
         $other = new RouteLog(Uuid::v7(), $stale->vehicle(), null, new \DateTimeImmutable('2026-01-10'), new Destination(self::address('Вторая'), 1), RouteLogOrigin::Manual);
         $stale->setTrips($other);
 
         try {
-            $secondRepository->add($stale);
+            $this->connection->transactional(fn () => $secondRepository->add($stale));
             self::fail('Устаревший черновик не должен перезаписывать поездку.');
         } catch (AppException $exception) {
             self::assertStringContainsString('изменился', $exception->getMessage());
@@ -442,7 +444,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $trip = new RouteLog(Uuid::v7(), $vehicle, $previous, new \DateTimeImmutable('2026-01-10 12:00:00+00:00'), new Destination(self::address('Назначение'), 3), RouteLogOrigin::Manual);
         $draft->setTrips($trip);
         $repository = new WaybillRepository($this->em, $this->connection);
-        $repository->add($draft);
+        $this->connection->transactional(fn () => $repository->add($draft));
         self::assertNull($this->connection->fetchOne('SELECT draft_waybill_id FROM waybills_route_log WHERE id = ?', [(string) $previous->id]));
         self::assertSame('История', $this->connection->fetchOne('SELECT enterprise FROM waybills_route_log WHERE id = ?', [(string) $previous->id]));
         $id = $draft->getId();
@@ -467,7 +469,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $this->em->flush();
         $draft = Waybill::createDraft(Uuid::v7(), 1, $vehicle, new DateTimeInterval(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31')));
         $repository = new WaybillRepository($this->em, $this->connection);
-        $repository->add($draft);
+        $this->connection->transactional(fn () => $repository->add($draft));
         self::assertSame(1, $repository->findByFilter(new WaybillFilter(driverOwnerId: 'owner'))->total);
         self::assertSame(0, $repository->findByFilter(new WaybillFilter(driverOwnerId: 'other-owner'))->total);
 
@@ -497,7 +499,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $this->em->persist($january);
         $this->em->flush();
         $february = Waybill::createDraft(Uuid::v7(), 2, $vehicle, new DateTimeInterval(new \DateTimeImmutable('2026-02-01'), new \DateTimeImmutable('2026-02-28')));
-        $repository->add($february);
+        $this->connection->transactional(fn () => $repository->add($february));
         $this->em->clear();
         $find = static fn (?bool $locked = null, ?string $from = null, ?string $to = null) => $repository->findByFilter(new WaybillFilter(locked: $locked, from: $from, to: $to));
 
@@ -522,10 +524,10 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $repository = new WaybillRepository($this->em, $this->connection);
         $first = Waybill::createDraft(Uuid::v7(), 1, $vehicle, new DateTimeInterval(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31')));
         $second = Waybill::createDraft(Uuid::v7(), 2, $vehicle, new DateTimeInterval(new \DateTimeImmutable('2026-02-01'), new \DateTimeImmutable('2026-02-28')));
-        $repository->add($first);
+        $this->connection->transactional(fn () => $repository->add($first));
 
         try {
-            $repository->add($second);
+            $this->connection->transactional(fn () => $repository->add($second));
             self::fail('У автомобиля не должно быть двух черновиков.');
         } catch (AppException $exception) {
             self::assertStringContainsString('черновик', $exception->getMessage());
@@ -553,7 +555,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
         ] as [$from, $to, $message]) {
             $draft = Waybill::createDraft(Uuid::v7(), 2, $vehicle, new DateTimeInterval(new \DateTimeImmutable($from), new \DateTimeImmutable($to)));
             try {
-                $repository->add($draft);
+                $this->connection->transactional(fn () => $repository->add($draft));
                 self::fail('Период не должен быть принят.');
             } catch (AppException $exception) {
                 self::assertStringContainsString($message, $exception->getMessage());
@@ -576,7 +578,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $draft->setTrips($trip);
 
         try {
-            (new WaybillRepository($this->em, $this->connection))->add($draft);
+            $this->connection->transactional(fn () => (new WaybillRepository($this->em, $this->connection))->add($draft));
             self::fail('Нельзя подменить данные предшествующей поездки.');
         } catch (AppException $exception) {
             self::assertStringContainsString('Предыдущая поездка изменилась', $exception->getMessage());
@@ -671,7 +673,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
         self::assertSame(100, $draft->odometerStart());
         self::assertFalse($draft->hasRoute());
 
-        $update = new UpdateWaybillCommandHandler($repository, new WaybillDraftSaver($repository, $vehicles, $access, new WaybillRouteBuilder($repository), new RefuelingOperationBuilder(), $locations, new WaybillValuesBuilder()));
+        $update = new UpdateWaybillCommandHandler(new WaybillDraftSaver($repository, $vehicles, $access, new WaybillRouteBuilder($repository), new RefuelingOperationBuilder(), $locations, new WaybillValuesBuilder()));
         $command = self::updateWaybillCommand($id, 1, $period, null, new Fuel((string) $vehicle->fuelRemaining(), 25, new Refuelings(), 'АИ-95'), true, [], null, null,
             new TripInput(null, new \DateTimeImmutable('2026-01-10 10:00:00+00:00'), new Destination(self::address('Первая'), 2)),
             new TripInput(null, new \DateTimeImmutable('2026-01-10 12:00:00+00:00'), new Destination(self::address('Вторая'), 3)),
@@ -898,7 +900,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $second = new FuelOperation(Uuid::v7(), $vehicle, $date, FuelType::Ai92, BigDecimal::of('0.20000000000000000001'), FuelOperationType::Refueling);
         $draft->reviseDraftWithRefuelingOperations($draft->period(), null, new Fuel((string) $draft->fuelStart(), 25, new Refuelings(), 'АИ-95'), new Route($vehicle, $trip, $trip), new RefuelingOperations($first, $second));
         $repository = new WaybillRepository($this->em, $this->connection);
-        $repository->add($draft);
+        $this->connection->transactional(fn () => $repository->add($draft));
         $id = $draft->getId();
         self::assertSame(1, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM waybills_route_log WHERE draft_waybill_id = ?', [$id]));
         self::assertSame(2, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM waybills_fuel_operation WHERE draft_waybill_id = ?', [$id]));
@@ -917,7 +919,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $updated = new FuelOperation($refuelings[1]->id, $loaded->vehicle(), $date, FuelType::Ai92, BigDecimal::of('0.3'), FuelOperationType::Refueling);
         $added = new FuelOperation(Uuid::v7(), $loaded->vehicle(), $date, FuelType::Ai95, BigDecimal::of('0.4'), FuelOperationType::Refueling);
         $loaded->reviseDraftWithRefuelingOperations($loaded->period(), null, $loaded->fuel(), $loaded->route(), new RefuelingOperations($updated, $added));
-        $repository->add($loaded);
+        $this->connection->transactional(fn () => $repository->add($loaded));
         self::assertFalse($this->em->contains($refuelings[1]));
         $this->em->clear();
         $reloaded = (new WaybillRepository($this->em, $this->connection))->findOneById($id);
@@ -940,13 +942,13 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $this->em->flush();
         $draft = Waybill::createDraft(Uuid::v7(), 1, $vehicle, new DateTimeInterval(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31')));
         $repository = new WaybillRepository($this->em, $this->connection);
-        $repository->add($draft);
+        $this->connection->transactional(fn () => $repository->add($draft));
         $trip = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination(self::address('Клиент'), 5), RouteLogOrigin::Manual);
         $duplicate = new FuelOperation($existing->id, $vehicle, new \DateTimeImmutable('2026-01-10'), FuelType::Ai95, BigDecimal::of('2'), FuelOperationType::Refueling);
         $draft->reviseDraftWithRefuelingOperations($draft->period(), null, new Fuel((string) $draft->fuelStart(), 25, new Refuelings(), 'АИ-95'), new Route($vehicle, $trip, $trip), new RefuelingOperations($duplicate));
 
         try {
-            $repository->add($draft);
+            $this->connection->transactional(fn () => $repository->add($draft));
             self::fail('Повторный идентификатор заправки должен отклонить всё сохранение.');
         } catch (\Doctrine\DBAL\Exception\UniqueConstraintViolationException) {
             self::assertSame(1, (int) $this->connection->fetchOne('SELECT version FROM waybills_waybill WHERE id = ?', [$draft->getId()]));

@@ -12,15 +12,6 @@ use App\Waybills\Domain\Aggregate\Waybill\Waybill;
 
 interface WaybillRepositoryInterface
 {
-    /**
-     * @template T
-     *
-     * @param callable(): T $operation
-     *
-     * @return T
-     */
-    public function transactional(callable $operation): mixed;
-
     public function add(Waybill $waybill): void;
 
     /** Блокирует строку счётчика до блокировки точек внутри транзакции листа. */
