@@ -8,6 +8,7 @@ use App\Shared\Domain\Aggregate\ValueObject\PositiveNumber;
 use App\Shared\Domain\ValueObject\DateTimeInterval;
 use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Exception\AppException;
+use App\Waybills\Application\DTO\LocationViewDTOTransformer;
 use App\Waybills\Application\DTO\VehicleDTO;
 use App\Waybills\Application\Service\WaybillRouteBuilder;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
@@ -41,7 +42,7 @@ final class WaybillFormMapperTest extends TestCase
 {
     public function test_create_input_leaves_final_odometer_empty_for_server_calculation(): void
     {
-        $vehicle = new VehicleDTO((string) Uuid::v7(), 'Модель', 'A123BC77', ['АИ-95'], null, 42150, '30', $this->location('База'), 'АИ-95', type: 'Легковой', suggestedWaybillNumber: 42);
+        $vehicle = new VehicleDTO((string) Uuid::v7(), 'Модель', 'A123BC77', ['АИ-95'], null, 42150, '30', (new LocationViewDTOTransformer())->fromLocation($this->location('База')), 'АИ-95', type: 'Легковой', suggestedWaybillNumber: 42);
         $mapper = new WaybillFormMapper(new LocationFormMapper());
 
         $input = $mapper->createInput($vehicle);
@@ -64,7 +65,7 @@ final class WaybillFormMapperTest extends TestCase
 
     public function test_create_input_passes_the_vehicle_consumption_rate_without_inventing_zero(): void
     {
-        $location = $this->location('База');
+        $location = (new LocationViewDTOTransformer())->fromLocation($this->location('База'));
         $withRate = new VehicleDTO(
             id: (string) Uuid::v7(), model: 'Модель', registrationNumber: 'A123BC77', fuelTypes: ['АИ-95'],
             consumptionRate: 9.5, odometer: 42150, fuelRemaining: '30', initialLocation: $location,
@@ -98,8 +99,8 @@ final class WaybillFormMapperTest extends TestCase
     {
         $vehicle = new VehicleDTO(
             (string) Uuid::v7(), 'Модель', 'A123BC77', ['АИ-95'], null, 42150, '30',
-            $this->location('База'), 'АИ-95',
-            currentLocation: new Location('Россия', new Settlement('Курган', SettlementType::City), 'Пичугина', '6', latitude: 55.44, longitude: 65.34),
+            (new LocationViewDTOTransformer())->fromLocation($this->location('База')), 'АИ-95',
+            currentLocation: (new LocationViewDTOTransformer())->fromLocation(new Location('Россия', new Settlement('Курган', SettlementType::City), 'Пичугина', '6', latitude: 55.44, longitude: 65.34)),
         );
 
         $input = (new WaybillFormMapper(new LocationFormMapper()))->createInput($vehicle);
@@ -112,7 +113,7 @@ final class WaybillFormMapperTest extends TestCase
     public function test_predecessor_calendar_day_is_passed_without_time_or_utc_conversion(): void
     {
         $date = new \DateTimeImmutable('2026-01-30 18:00:00.123456+03:00');
-        $vehicle = new VehicleDTO((string) Uuid::v7(), 'Модель', 'A123BC77', ['АИ-95'], null, 100, '30', $this->location('База'), 'АИ-95', routeStartDate: $date);
+        $vehicle = new VehicleDTO((string) Uuid::v7(), 'Модель', 'A123BC77', ['АИ-95'], null, 100, '30', (new LocationViewDTOTransformer())->fromLocation($this->location('База')), 'АИ-95', routeStartDate: $date);
         $mapper = new WaybillFormMapper(new LocationFormMapper());
         self::assertSame('2026-01-30', $mapper->createInput($vehicle)['predecessorDate']);
 
@@ -124,7 +125,7 @@ final class WaybillFormMapperTest extends TestCase
 
     public function test_blank_trip_has_no_destination_on_create_and_edit(): void
     {
-        $vehicle = new VehicleDTO((string) Uuid::v7(), 'Модель', 'A123BC77', ['АИ-95'], null, 100, '30', $this->location('База'), 'АИ-95');
+        $vehicle = new VehicleDTO((string) Uuid::v7(), 'Модель', 'A123BC77', ['АИ-95'], null, 100, '30', (new LocationViewDTOTransformer())->fromLocation($this->location('База')), 'АИ-95');
         $mapper = new WaybillFormMapper(new LocationFormMapper());
         $blank = $mapper->blankTrip();
 
@@ -594,7 +595,7 @@ final class WaybillFormMapperTest extends TestCase
 
     public function test_number_is_mapped_and_blank_create_number_uses_automatic_allocation(): void
     {
-        $vehicle = new VehicleDTO((string) Uuid::v7(), 'Модель', 'A123BC77', ['АИ-95'], null, 100, '30', $this->location('База'), 'АИ-95', suggestedWaybillNumber: 42);
+        $vehicle = new VehicleDTO((string) Uuid::v7(), 'Модель', 'A123BC77', ['АИ-95'], null, 100, '30', (new LocationViewDTOTransformer())->fromLocation($this->location('База')), 'АИ-95', suggestedWaybillNumber: 42);
         $mapper = new WaybillFormMapper(new LocationFormMapper());
         $exhausted = new VehicleDTO($vehicle->id, $vehicle->model, $vehicle->registrationNumber, $vehicle->fuelTypes, null, 100, '30', $vehicle->initialLocation, 'АИ-95', suggestedWaybillNumber: Waybill::MAX_NUMBER + 1);
         $exhaustedInput = $mapper->createInput($exhausted);
@@ -605,11 +606,11 @@ final class WaybillFormMapperTest extends TestCase
         $input['from'] = '2026-01-01';
         $input['to'] = '2026-01-31';
         $input['fuelRemaining'] = '30';
-        self::assertNull($mapper->createCommand($vehicle->id, $input)->number);
+        self::assertNull($mapper->createCommand($vehicle->id, $input)->input->number);
         unset($input['number']);
-        self::assertNull($mapper->createCommand($vehicle->id, $input)->number);
+        self::assertNull($mapper->createCommand($vehicle->id, $input)->input->number);
         $input['number'] = '42';
-        self::assertSame(42, $mapper->createCommand($vehicle->id, $input)->number);
+        self::assertSame(42, $mapper->createCommand($vehicle->id, $input)->input->number);
 
         $waybill = $this->draft();
         $edit = $mapper->input($waybill, 1);
@@ -624,7 +625,7 @@ final class WaybillFormMapperTest extends TestCase
 
     public function test_number_integer_format_and_php_overflow_are_structural_but_range_is_left_to_domain(): void
     {
-        $vehicle = new VehicleDTO((string) Uuid::v7(), 'Модель', 'A123BC77', ['АИ-95'], null, 100, '30', $this->location('База'), 'АИ-95');
+        $vehicle = new VehicleDTO((string) Uuid::v7(), 'Модель', 'A123BC77', ['АИ-95'], null, 100, '30', (new LocationViewDTOTransformer())->fromLocation($this->location('База')), 'АИ-95');
         $mapper = new WaybillFormMapper(new LocationFormMapper());
         $input = $mapper->createInput($vehicle);
         $input['from'] = '2026-01-01';
@@ -635,7 +636,7 @@ final class WaybillFormMapperTest extends TestCase
         foreach (['0' => 0, '-1' => -1, '2147483647' => Waybill::MAX_NUMBER, '2147483648' => Waybill::MAX_NUMBER + 1, '00042' => 42, '+7' => 7, (string) PHP_INT_MAX => PHP_INT_MAX, (string) PHP_INT_MIN => PHP_INT_MIN] as $raw => $expected) {
             $input['number'] = (string) $raw;
             $edit['number'] = (string) $raw;
-            self::assertSame($expected, $mapper->createCommand($vehicle->id, $input)->number);
+            self::assertSame($expected, $mapper->createCommand($vehicle->id, $input)->input->number);
             self::assertSame($expected, $mapper->updateCommand($waybill, $edit)->number);
         }
 
@@ -655,7 +656,7 @@ final class WaybillFormMapperTest extends TestCase
 
     public function test_route_preview_preserves_the_literal_number_and_suggestion(): void
     {
-        $vehicle = new VehicleDTO((string) Uuid::v7(), 'Модель', 'A123BC77', ['АИ-95'], null, 100, '30', $this->location('База'), 'АИ-95', suggestedWaybillNumber: 42);
+        $vehicle = new VehicleDTO((string) Uuid::v7(), 'Модель', 'A123BC77', ['АИ-95'], null, 100, '30', (new LocationViewDTOTransformer())->fromLocation($this->location('База')), 'АИ-95', suggestedWaybillNumber: 42);
         $mapper = new WaybillFormMapper(new LocationFormMapper());
         $route = new Route($this->draft()->vehicle());
 
@@ -779,6 +780,26 @@ final class WaybillFormMapperTest extends TestCase
         self::assertSame(['mode' => 'exclude', 'ids' => [$id]], $mapper->destinationSelection($fallback));
         self::assertSame(['mode' => 'include', 'ids' => []], $mapper->destinationSelection(array_replace($fallback, ['destinationFallbackMode' => 'none'])));
         self::assertSame(['mode' => 'all', 'ids' => []], $mapper->destinationSelection(array_replace($fallback, ['destinationFallbackMode' => 'all', 'destinationFallback' => ['']])));
+    }
+
+    public function test_destination_selection_for_render_preserves_modes_and_reports_errors(): void
+    {
+        $mapper = new WaybillFormMapper(new LocationFormMapper());
+        $first = '018f0000-0000-7000-8000-000000000001';
+        $second = '018f0000-0000-7000-8000-000000000002';
+        self::assertSame([null, 'all', '[]', null], $mapper->destinationSelectionForRender([], [$first, $second]));
+
+        $input = ['destinationSelectionSubmitted' => '1', 'destinationSelectionFormat' => 'compact', 'destinationSelectionMode' => 'include', 'destinationSelection' => json_encode([$second])];
+        self::assertSame([[$second], 'include', json_encode([$second]), null], $mapper->destinationSelectionForRender($input, [$first, $second]));
+        $input['destinationSelectionMode'] = 'exclude';
+        self::assertSame([[$first], 'exclude', json_encode([$second]), null], $mapper->destinationSelectionForRender($input, [$first, $second]));
+        $input['destinationSelection'] = 'invalid';
+        [$selected, $mode, $json, $error] = $mapper->destinationSelectionForRender($input, [$first]);
+        self::assertSame([], $selected);
+        self::assertSame('', $mode);
+        self::assertSame('[]', $json);
+        self::assertSame('Некорректный выбор направлений.', $error);
+        self::assertSame('Некорректный выбор направлений. Ошибка формы.', $mapper->mergeFormErrors('Ошибка формы.', $error));
     }
 
     public function test_destination_selection_rejects_indexes_missing_ids_and_duplicates(): void

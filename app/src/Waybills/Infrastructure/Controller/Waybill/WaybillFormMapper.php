@@ -5,12 +5,17 @@ declare(strict_types=1);
 namespace App\Waybills\Infrastructure\Controller\Waybill;
 
 use App\Shared\Infrastructure\Exception\AppException;
+use App\Waybills\Application\DTO\LocationViewDTO;
 use App\Waybills\Application\DTO\RefuelingInput;
 use App\Waybills\Application\DTO\RefuelingInputs;
 use App\Waybills\Application\DTO\TripInput;
 use App\Waybills\Application\DTO\VehicleDTO;
+use App\Waybills\Application\DTO\WaybillDestinationDTO;
+use App\Waybills\Application\DTO\WaybillPreviewTripDTO;
+use App\Waybills\Application\DTO\WaybillRoutePreviewDTO;
 use App\Waybills\Application\UseCase\Command\CreateWaybill\CreateWaybillCommand;
 use App\Waybills\Application\UseCase\Command\UpdateWaybill\UpdateWaybillCommand;
+use App\Waybills\Application\UseCase\Query\GetWaybillDriverRoutes\GetWaybillDriverRoutesResult;
 use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
@@ -24,12 +29,15 @@ use App\Waybills\Domain\Aggregate\Waybill\WaybillPeriod;
 use App\Waybills\Infrastructure\Mapper\LocationFormMapper;
 use Brick\Math\BigDecimal;
 use Brick\Math\Exception\MathException;
+use Symfony\Component\HttpFoundation\InputBag;
 use Symfony\Component\Uid\Uuid;
 
 final class WaybillFormMapper
 {
-    public function __construct(private readonly LocationFormMapper $locationMapper)
-    {
+    public function __construct(
+        private readonly LocationFormMapper $locationMapper,
+        private readonly WaybillCreationInputMapper $creationInputMapper = new WaybillCreationInputMapper(),
+    ) {
     }
 
     public function version(string $value): int
@@ -40,6 +48,101 @@ final class WaybillFormMapper
         }
 
         return $version;
+    }
+
+    /**
+     * @param array<string, mixed> $posted
+     * @param array<string, mixed> $input
+     */
+    public function postedInput(array $posted, array &$input, bool $creating = false): void
+    {
+        $request = new InputBag($posted);
+        $keys = ['from', 'to', 'odometerEnd', 'fuelRemaining'];
+        if ($request->has('number')) {
+            $input['number'] = $request->getString('number');
+        }
+        if (!$creating) {
+            $keys[] = 'version';
+        }
+        $missing = false;
+        foreach ($keys as $key) {
+            if (!$request->has($key)) {
+                $missing = true;
+                continue;
+            }
+            $input[$key] = $request->getString($key);
+        }
+        $input['trips'] = [];
+        foreach ($request->all('trips') as $row) {
+            if (!is_array($row)) {
+                throw new AppException('Некорректные данные поездки.');
+            }
+            $trip = [];
+            foreach ($this->blankTrip() as $key => $unused) {
+                if (in_array($key, ['country', 'city', 'cityType', 'streetType', 'street', 'house', 'enterprise', 'latitude', 'longitude'], true) && !array_key_exists($key, $row)) {
+                    continue;
+                }
+                $value = $row[$key] ?? '';
+                if (!is_string($value)) {
+                    throw new AppException('Некорректные данные поездки.');
+                }
+                $trip[$key] = $value;
+            }
+            $input['trips'][] = $trip;
+        }
+        $input['refuelings'] = [];
+        foreach ($request->all('refuelings') as $row) {
+            if (!is_array($row)) {
+                throw new AppException('Некорректные данные заправки.');
+            }
+            $refueling = [];
+            foreach ($this->blankRefueling() as $key => $unused) {
+                $value = $row[$key] ?? '';
+                if (!is_string($value)) {
+                    throw new AppException('Некорректные данные заправки.');
+                }
+                $refueling[$key] = $value;
+            }
+            $input['refuelings'][] = $refueling;
+        }
+        $input['absences'] = [];
+        foreach ($request->all('absences') as $row) {
+            if (!is_array($row)) {
+                throw new AppException('Некорректные данные периода без поездок.');
+            }
+            $absence = [];
+            foreach ($this->blankAbsence() as $key => $unused) {
+                $value = $row[$key] ?? '';
+                if (!is_string($value)) {
+                    throw new AppException('Некорректные данные периода без поездок.');
+                }
+                $absence[$key] = $value;
+            }
+            $input['absences'][] = $absence;
+        }
+        foreach (['destinationSelectionSubmitted', 'destinationSelectionFormat', 'destinationSelectionMode', 'destinationSelection', 'destinationFallbackMode', 'destinationFallback'] as $key) {
+            if (array_key_exists($key, $posted)) {
+                $input[$key] = $posted[$key];
+            }
+        }
+        $input['fillReceipt'] = $request->getString('fillReceipt');
+        if ($missing) {
+            throw new AppException('Форма заполнена не полностью. Обновите страницу и повторите операцию.');
+        }
+        if ('1' !== $request->getString('tripsSubmitted')) {
+            throw new AppException('Список поездок не был передан. Обновите страницу и повторите операцию.');
+        }
+        if ('1' !== $request->getString('refuelingsSubmitted')) {
+            throw new AppException('Список заправок не был передан. Обновите страницу и повторите операцию.');
+        }
+        if ('1' !== $request->getString('absencesSubmitted')) {
+            throw new AppException('Список периодов без поездок не был передан. Обновите страницу и повторите операцию.');
+        }
+        if ('1' === $request->getString('waybillFormStart')) {
+            if ('1' !== $request->getString('waybillFormComplete')) {
+                throw new AppException('Форма передана не полностью. Обновите страницу и повторите операцию.');
+            }
+        }
     }
 
     /** @return array<string, mixed> */
@@ -104,6 +207,28 @@ final class WaybillFormMapper
      */
     public function withRoute(array $input, Route $route): array
     {
+        return $this->withTripViews(
+            $input,
+            $this->tripViews($route),
+            $this->locationMapper->view($route->predecessor()?->destination->location ?? $route->vehicle()->currentLocation()),
+        );
+    }
+
+    /** @param array<string, mixed> $input
+     *  @return array<string, mixed> */
+    public function withRoutePreview(array $input, WaybillRoutePreviewDTO $preview): array
+    {
+        return $this->withTripViews($input, $preview->trips, $preview->departure);
+    }
+
+    /**
+     * @param array<string, mixed>        $input
+     * @param list<WaybillPreviewTripDTO> $trips
+     *
+     * @return array<string, mixed>
+     */
+    private function withTripViews(array $input, array $trips, LocationViewDTO $departure): array
+    {
         $previousRows = [];
         $newRows = [];
         foreach ($input['trips'] ?? [] as $row) {
@@ -115,8 +240,8 @@ final class WaybillFormMapper
                 }
             }
         }
-        $input['trips'] = $this->tripRows($route, $previousRows, $newRows);
-        $input['initialLocation'] = $this->locationMapper->present($route->predecessor()?->destination->location ?? $route->vehicle()->currentLocation());
+        $input['trips'] = $this->tripRowsFromViews($trips, $previousRows, $newRows);
+        $input['initialLocation'] = get_object_vars($departure);
 
         return $input;
     }
@@ -127,6 +252,17 @@ final class WaybillFormMapper
      *  @return array<string, mixed> */
     public function hydrateLinkedTrips(array $input, array $locations): array
     {
+        return $this->hydrateLinkedTripViews($input, array_map($this->locationMapper->view(...), $locations));
+    }
+
+    /**
+     * @param array<string, mixed>           $input
+     * @param array<string, LocationViewDTO> $locations
+     *
+     * @return array<string, mixed>
+     */
+    public function hydrateLinkedTripViews(array $input, array $locations): array
+    {
         foreach ($input['trips'] ?? [] as $index => $row) {
             if (!is_array($row) || '1' !== ($row['linked'] ?? '') || !isset($locations[$row['locationId'] ?? ''])) {
                 continue;
@@ -134,13 +270,76 @@ final class WaybillFormMapper
             if (array_key_exists('country', $row) || array_key_exists('city', $row) || array_key_exists('street', $row) || array_key_exists('house', $row)) {
                 continue;
             }
-            $presented = $this->locationMapper->present($locations[$row['locationId']]);
-            $fields = array_intersect_key($presented, array_flip(['country', 'city', 'cityType', 'streetType', 'street', 'house', 'enterprise', 'latitude', 'longitude']));
+            $location = $locations[$row['locationId']];
+            $fields = array_intersect_key(get_object_vars($location), array_flip(['country', 'city', 'cityType', 'streetType', 'street', 'house', 'enterprise', 'latitude', 'longitude']));
             $input['trips'][$index] = array_replace($fields, $row);
-            $input['trips'][$index]['seenAddress'] = $this->addressKey($locations[$row['locationId']]);
+            $input['trips'][$index]['seenAddress'] = implode('|', [
+                $location->country, $location->city ?? '', $location->cityType ?? '', $location->streetType ?? '',
+                $location->street, $location->house, $location->enterprise ?? '',
+            ]);
         }
 
         return $input;
+    }
+
+    /**
+     * @param array<string, mixed>        $input
+     * @param list<WaybillDestinationDTO> $destinations
+     *
+     * @return list<string>
+     */
+    public function formLocationIds(array $input, array $destinations): array
+    {
+        $ids = [];
+        $initial = $input['initialLocation']['id'] ?? null;
+        if (is_string($initial) && Uuid::isValid($initial)) {
+            $ids[(string) Uuid::fromString($initial)] = true;
+        }
+        foreach (is_array($input['trips'] ?? null) ? $input['trips'] : [] as $row) {
+            $id = is_array($row) && '1' === ($row['linked'] ?? '') ? ($row['locationId'] ?? null) : null;
+            if (is_string($id) && Uuid::isValid($id)) {
+                $ids[(string) Uuid::fromString($id)] = true;
+            }
+        }
+        foreach ($destinations as $destination) {
+            if (null !== $destination->location->id) {
+                $ids[$destination->location->id] = true;
+            }
+        }
+
+        return array_keys($ids);
+    }
+
+    /** @return array{routeDestinations: list<WaybillDestinationDTO>, destinationIds: list<string>, canEditRoutes: bool} */
+    public function routeSelectionContext(GetWaybillDriverRoutesResult $routes): array
+    {
+        $destinations = $routes->routeSettings->destinations ?? [];
+
+        return [
+            'routeDestinations' => $destinations,
+            'destinationIds' => array_values(array_filter(array_map(
+                static fn (WaybillDestinationDTO $destination): ?string => $destination->location->id,
+                $destinations,
+            ))),
+            'canEditRoutes' => $routes->canEditRoutes,
+        ];
+    }
+
+    /**
+     * @param list<WaybillDestinationDTO> $destinations
+     *
+     * @return array<string, int>
+     */
+    public function routeIndexes(array $destinations): array
+    {
+        $indexes = [];
+        foreach ($destinations as $index => $destination) {
+            if (null !== $destination->location->id) {
+                $indexes[$destination->location->id] = $index;
+            }
+        }
+
+        return $indexes;
     }
 
     /**
@@ -194,6 +393,40 @@ final class WaybillFormMapper
         return ['mode' => $mode, 'ids' => $ids];
     }
 
+    /**
+     * @param array<string, mixed> $input
+     * @param list<string>         $availableIds
+     *
+     * @return array{list<string>|null, string, string, ?string}
+     */
+    public function destinationSelectionForRender(array $input, array $availableIds): array
+    {
+        try {
+            $selection = $this->destinationSelection($input);
+        } catch (AppException $exception) {
+            return [[], '', '[]', $exception->getMessage()];
+        }
+        if (null === $selection) {
+            return [null, 'all', '[]', null];
+        }
+        $selected = match ($selection['mode']) {
+            'all' => null,
+            'include' => array_values(array_intersect($availableIds, $selection['ids'])),
+            'exclude' => array_values(array_diff($availableIds, $selection['ids'])),
+        };
+
+        return [$selected, $selection['mode'], json_encode($selection['ids']), null];
+    }
+
+    public function mergeFormErrors(?string $error, ?string $selectionError): ?string
+    {
+        if (null === $selectionError || $selectionError === $error) {
+            return $error;
+        }
+
+        return null === $error ? $selectionError : $selectionError.' '.$error;
+    }
+
     /** @param list<mixed> $values
      * @return list<string> */
     private function destinationIds(array $values): array
@@ -221,10 +454,36 @@ final class WaybillFormMapper
      */
     private function tripRows(Route $route, ?array $previousRows = null, array $newRows = []): array
     {
+        return $this->tripRowsFromViews($this->tripViews($route), $previousRows, $newRows);
+    }
+
+    /** @return list<WaybillPreviewTripDTO> */
+    private function tripViews(Route $route): array
+    {
+        $views = [];
+        foreach ($route->logs() as $trip) {
+            $views[] = new WaybillPreviewTripDTO(
+                (string) $trip->id, $trip->date, $this->locationMapper->view($trip->destination->location),
+                $trip->distanceInKilometers(), $trip->origin->value, null,
+            );
+        }
+
+        return $views;
+    }
+
+    /**
+     * @param list<WaybillPreviewTripDTO>              $trips
+     * @param array<string, array<string, mixed>>|null $previousRows
+     * @param list<array<string, mixed>>               $newRows
+     *
+     * @return list<array<string, string|null>>
+     */
+    private function tripRowsFromViews(array $trips, ?array $previousRows, array $newRows): array
+    {
         $rows = [];
         $pairId = null;
-        foreach ($route->logs() as $trip) {
-            $automatic = RouteLogOrigin::Automatic === $trip->origin;
+        foreach ($trips as $trip) {
+            $automatic = RouteLogOrigin::Automatic->value === $trip->origin;
             if ($automatic) {
                 if (null === $pairId) {
                     $pairId = $trip->id;
@@ -237,9 +496,9 @@ final class WaybillFormMapper
                 $currentPairId = null;
                 $pairId = null;
             }
-            $location = $trip->destination->location;
+            $location = $trip->location;
             $previous = $previousRows[(string) $trip->id] ?? [];
-            $newManual = null !== $previousRows && RouteLogOrigin::Manual === $trip->origin && !isset($previousRows[(string) $trip->id]);
+            $newManual = null !== $previousRows && RouteLogOrigin::Manual->value === $trip->origin && !isset($previousRows[$trip->id]);
             if ($newManual && null !== $location->id) {
                 foreach ($newRows as $key => $row) {
                     if (($row['locationId'] ?? '') === (string) $location->id && ($row['linked'] ?? '') === '1') {
@@ -253,31 +512,31 @@ final class WaybillFormMapper
                 'id' => $newManual ? '' : (string) $trip->id,
                 'date' => $trip->date->format('Y-m-d'),
                 'locationId' => null === $location->id ? '' : (string) $location->id,
-                'locationProof' => null !== $location->id && ($previous['locationId'] ?? '') === (string) $location->id ? ($previous['locationProof'] ?? '') : null,
-                'seenAddress' => $this->addressKey($location),
+                'locationProof' => null !== $location->id && ($previous['locationId'] ?? '') === $location->id ? ($previous['locationProof'] ?? '') : $trip->locationProof,
+                'seenAddress' => implode('|', [$location->country, $location->city ?? '', $location->cityType ?? '', $location->streetType ?? '', $location->street, $location->house, $location->enterprise ?? '']),
                 'linked' => null === $location->id ? '0' : '1',
                 'country' => $location->country,
-                'city' => null === $location->city ? '' : $location->city->name,
-                'cityType' => null === $location->city || null === $location->city->type ? '' : $location->city->type->value,
-                'streetType' => $location->streetType->value ?? '',
+                'city' => $location->city ?? '',
+                'cityType' => $location->cityType ?? '',
+                'streetType' => $location->streetType ?? '',
                 'street' => $location->street,
                 'house' => $location->house,
-                'enterprise' => $trip->destination->enterprise ?? '',
+                'enterprise' => $location->enterprise ?? '',
                 'latitude' => null === $location->latitude ? '' : (string) $location->latitude,
                 'longitude' => null === $location->longitude ? '' : (string) $location->longitude,
-                'distance' => (string) $trip->distanceInKilometers(),
-                'origin' => $trip->origin->value,
+                'distance' => (string) $trip->distance,
+                'origin' => $trip->origin,
                 'pairId' => $automatic ? (string) $currentPairId : ($previous['pairId'] ?? ''),
                 'originalDate' => $automatic ? $trip->date->format('Y-m-d') : ($previous['originalDate'] ?? ''),
-                'originalDistance' => $automatic ? (string) $trip->distanceInKilometers() : ($previous['originalDistance'] ?? ''),
+                'originalDistance' => $automatic ? (string) $trip->distance : ($previous['originalDistance'] ?? ''),
                 'originalLocationId' => $automatic ? (null === $location->id ? '' : (string) $location->id) : ($previous['originalLocationId'] ?? ''),
                 'originalCountry' => $automatic ? $location->country : ($previous['originalCountry'] ?? ''),
-                'originalCity' => $automatic ? (null === $location->city ? '' : $location->city->name) : ($previous['originalCity'] ?? ''),
-                'originalCityType' => $automatic ? (null === $location->city || null === $location->city->type ? '' : $location->city->type->value) : ($previous['originalCityType'] ?? ''),
-                'originalStreetType' => $automatic ? ($location->streetType->value ?? '') : ($previous['originalStreetType'] ?? ''),
+                'originalCity' => $automatic ? ($location->city ?? '') : ($previous['originalCity'] ?? ''),
+                'originalCityType' => $automatic ? ($location->cityType ?? '') : ($previous['originalCityType'] ?? ''),
+                'originalStreetType' => $automatic ? ($location->streetType ?? '') : ($previous['originalStreetType'] ?? ''),
                 'originalStreet' => $automatic ? $location->street : ($previous['originalStreet'] ?? ''),
                 'originalHouse' => $automatic ? $location->house : ($previous['originalHouse'] ?? ''),
-                'originalEnterprise' => $automatic ? ($trip->destination->enterprise ?? '') : ($previous['originalEnterprise'] ?? ''),
+                'originalEnterprise' => $automatic ? ($location->enterprise ?? '') : ($previous['originalEnterprise'] ?? ''),
                 'originalLatitude' => $automatic ? (null === $location->latitude ? '' : (string) $location->latitude) : ($previous['originalLatitude'] ?? ''),
                 'originalLongitude' => $automatic ? (null === $location->longitude ? '' : (string) $location->longitude) : ($previous['originalLongitude'] ?? ''),
             ];
@@ -298,7 +557,7 @@ final class WaybillFormMapper
             'number' => '',
             'suggestedNumber' => null !== $vehicle->suggestedWaybillNumber && $vehicle->suggestedWaybillNumber <= Waybill::MAX_NUMBER ? $vehicle->suggestedWaybillNumber : null,
             'numberSequenceExhausted' => null !== $vehicle->suggestedWaybillNumber && $vehicle->suggestedWaybillNumber > Waybill::MAX_NUMBER,
-            'initialLocation' => $this->locationMapper->present($vehicle->routeStartLocation ?? $vehicle->currentLocation ?? $vehicle->initialLocation),
+            'initialLocation' => get_object_vars($vehicle->routeStartLocation ?? $vehicle->currentLocation ?? $vehicle->initialLocation),
             'predecessorDate' => $vehicle->routeStartDate?->format('Y-m-d') ?? '',
             'blankTrip' => $this->blankTrip(),
             'initialOdometer' => (string) $vehicle->odometer,
@@ -378,22 +637,7 @@ final class WaybillFormMapper
     /** @param array<string, mixed> $input */
     public function createCommand(string $vehicleId, array $input): CreateWaybillCommand
     {
-        $period = WaybillPeriod::fromDates(
-            $this->periodDate($this->text($input, 'from')),
-            $this->periodDate($this->text($input, 'to'), endOfDay: true),
-        );
-        $initialOdometer = filter_var($this->text($input, 'initialOdometer'), FILTER_VALIDATE_INT);
-        if (false === $initialOdometer) {
-            throw new AppException('Начальное показание одометра не указано.');
-        }
-        $initialFuel = $this->text($input, 'initialFuel');
-        if ('' === trim($initialFuel)) {
-            throw new AppException('Начальный остаток топлива не указан.');
-        }
-        $trips = $this->trips($input);
-
-        return new CreateWaybillCommand($vehicleId, $period, $this->odometerEnd($input), $this->fuel($initialFuel, null, $input),
-            true, $initialOdometer, $initialFuel, $this->refuelings($input), $this->absences($input), $this->waybillNumber($input), ...$trips);
+        return new CreateWaybillCommand($vehicleId, $this->creationInputMapper->map($input));
     }
 
     /** @param array<string, mixed> $input */

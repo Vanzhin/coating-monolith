@@ -7,6 +7,7 @@ namespace App\Waybills\Application\UseCase\Query\GetVehicle;
 use App\Shared\Application\Query\QueryHandlerInterface;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Shared\Infrastructure\Exception\ForbiddenException;
+use App\Waybills\Application\DTO\LocationViewDTOTransformer;
 use App\Waybills\Application\DTO\VehicleDTO;
 use App\Waybills\Application\Service\AccessControl\VehicleAccessControl;
 use App\Waybills\Application\Service\AccessControl\WaybillAccessControl;
@@ -23,6 +24,7 @@ final readonly class GetVehicleQueryHandler implements QueryHandlerInterface
         private VehicleAccessControl $access,
         private WaybillRepositoryInterface $waybills,
         private WaybillAccessControl $waybillAccess,
+        private LocationViewDTOTransformer $locationTransformer,
     ) {
     }
 
@@ -52,13 +54,13 @@ final readonly class GetVehicleQueryHandler implements QueryHandlerInterface
             $vehicle->getRegistrationNumber()->value(),
             array_map(static fn (FuelType $fuelType): string => $fuelType->value, $vehicle->getFuelTypes()),
             $vehicle->getConsumptionRate()?->value(),
-            $vehicle->currentOdometer(), (string) $vehicle->fuelRemaining(), $vehicle->initialLocation(),
+            $vehicle->currentOdometer(), (string) $vehicle->fuelRemaining(), $this->locationTransformer->fromLocation($vehicle->initialLocation()),
             $vehicle->getDefaultFuelType()->value, null !== $vehicle->driver(), $vehicle->driver()?->getDriverDetails()->fullName->fullString(),
-            $routeStartLocation,
+            $this->locationTransformer->fromLocation($routeStartLocation),
             $previous?->date,
             $vehicle->getType()?->value,
             $suggestedWaybillNumber,
-            $vehicle->currentLocation(),
+            $this->locationTransformer->fromLocation($vehicle->currentLocation()),
         );
     }
 }

@@ -22,7 +22,6 @@ use App\Waybills\Domain\Aggregate\Vehicle\Vehicle;
 use App\Waybills\Domain\Aggregate\Vehicle\VehicleType;
 use App\Waybills\Domain\Aggregate\Waybill\Fuel\Fuel;
 use Brick\Math\BigDecimal;
-use Brick\Math\Exception\MathException;
 use Symfony\Component\Uid\Uuid;
 
 class Waybill extends Aggregate
@@ -321,18 +320,6 @@ class Waybill extends Aggregate
         $this->assertCanSave($vehicle);
         if ($this->odometerStart !== $vehicle->currentOdometer() || !$this->fuelStart->isEqualTo($vehicle->fuelRemaining())) {
             throw new AppException('Показания автомобиля изменились. Создайте путевой лист заново.');
-        }
-    }
-
-    public function assertInitialReadingsMatchEntered(?int $odometer, ?string $fuel): void
-    {
-        try {
-            $fuelMatches = null === $fuel || $this->fuelStart->isEqualTo($fuel);
-        } catch (MathException $exception) {
-            throw new AppException('Некорректный начальный остаток топлива.', previous: $exception);
-        }
-        if ((null !== $odometer && $this->odometerStart !== $odometer) || !$fuelMatches) {
-            throw new AppException('Показания автомобиля изменились. Обновите страницу и проверьте введённые данные.');
         }
     }
 

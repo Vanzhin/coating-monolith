@@ -8,7 +8,7 @@
     <div class="wb-summary mb-2">
         <div class="wb-summary-item">
             <span class="wb-summary-k">Начальный остаток</span>
-            <span class="wb-summary-v">{{ input.initialFuel }} л</span>
+            <span class="wb-summary-v" data-waybill-form-target="initialFuelSummary">{{ input.initialFuel }} л</span>
         </div>
         <div class="wb-summary-item">
             <span class="wb-summary-k">Заправлено</span>
@@ -40,7 +40,3 @@
     </div>
     {% set blankRefueling = {id: '', date: '', fuelType: input.defaultFuelType, quantity: ''} %}
     <template data-waybill-form-target="refuelingTemplate">{% include 'cabinet/waybill/sheet/_refueling_row.html.twig' with {refueling: blankRefueling, index: '__i__', number: 1, isNew: true} %}</template>
-    {% if creating and (input.initialOdometer is not same as(input.currentVehicleOdometer) or input.initialFuel is not same as(input.currentVehicleFuel)) %}
-        <div class="wb-hint">Показания автомобиля изменились. Обновите их и проверьте введённые данные.</div>
-        <button type="submit" name="action" value="refresh_readings" class="btn btn-outline-secondary btn-sm mt-2">Обновить начальные показания</button>
-    {% endif %}

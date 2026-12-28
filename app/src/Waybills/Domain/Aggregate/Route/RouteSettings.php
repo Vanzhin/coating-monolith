@@ -49,7 +49,7 @@ final readonly class RouteSettings
             }
             $matches = $byId[$id] ?? [];
             if (1 !== count($matches)) {
-                throw new AppException('Направление отсутствует или неоднозначно. Обновите список и выберите направления заново.');
+                throw new DestinationSelectionOutdatedException();
             }
             $positions[$id] = $matches[0];
         }
@@ -62,7 +62,7 @@ final readonly class RouteSettings
         $ids = [];
         foreach ($selected->destinations as $destination) {
             if (null === $destination->location->id) {
-                throw new AppException('Направление отсутствует или неоднозначно. Обновите список и выберите направления заново.');
+                throw new DestinationSelectionOutdatedException();
             }
             $ids[] = (string) $destination->location->id;
         }

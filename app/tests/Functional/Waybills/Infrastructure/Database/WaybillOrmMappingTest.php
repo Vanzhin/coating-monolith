@@ -27,11 +27,15 @@ use App\Shared\Infrastructure\Database\Migrations\Version20261208000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261210000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261212000000;
 use App\Shared\Infrastructure\Exception\AppException;
+use App\Waybills\Application\DTO\CreateWaybillInput;
 use App\Waybills\Application\DTO\TripInput;
+use App\Waybills\Application\DTO\WaybillFuelInput;
+use App\Waybills\Application\DTO\WaybillPeriodInput;
 use App\Waybills\Application\Service\AccessControl\LocationAccessControl;
 use App\Waybills\Application\Service\AccessControl\WaybillAccessControl;
 use App\Waybills\Application\Service\LocationCatalog;
 use App\Waybills\Application\Service\RefuelingOperationBuilder;
+use App\Waybills\Application\Service\WaybillCreationValuesBuilder;
 use App\Waybills\Application\Service\WaybillDraftSaver;
 use App\Waybills\Application\Service\WaybillRouteBuilder;
 use App\Waybills\Application\UseCase\Command\ApproveWaybill\ApproveWaybillCommand;
@@ -642,8 +646,22 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $repository = new WaybillRepository($this->em, $this->connection);
         $period = WaybillPeriod::fromDates(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31'));
         $locations = new LocationCatalog(new LocationRepository($registry), new LocationAccessControl(static::getContainer()->get(AccessGuard::class), $fetcher), new HmacLocationSnapshotSigner('test'));
-        $create = new CreateWaybillCommandHandler($vehicles, $repository, $access, new WaybillRouteBuilder($repository), new RefuelingOperationBuilder(), $locations);
-        $id = $this->connection->transactional(fn (): string => $create(new CreateWaybillCommand($vehicle->getId(), $period, fuel: new Fuel((string) $vehicle->fuelRemaining(), 25, new Refuelings(), 'АИ-95'))));
+        $create = new CreateWaybillCommandHandler($vehicles, $repository, $access, new WaybillRouteBuilder($repository), new RefuelingOperationBuilder(), $locations, new WaybillCreationValuesBuilder());
+        $input = new CreateWaybillInput(
+            new WaybillPeriodInput($period->from(), $period->to()),
+            null,
+            new WaybillFuelInput('25', 'АИ-95'),
+            false,
+            null,
+            [],
+            null,
+            [],
+        );
+        $result = $this->connection->transactional(fn () => $create(new CreateWaybillCommand($vehicle->getId(), $input)));
+        self::assertTrue($result->isSuccess());
+        self::assertNotNull($result->getBody());
+        $id = $result->getBody()->id;
+        self::assertNotSame('', $id);
         $draft = $repository->findOneById($id);
         self::assertInstanceOf(Waybill::class, $draft);
         self::assertSame(1, $draft->getNumber());

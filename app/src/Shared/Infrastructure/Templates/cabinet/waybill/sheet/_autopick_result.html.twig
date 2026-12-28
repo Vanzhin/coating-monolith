@@ -1,0 +1,8 @@
+{% if fillUsedDestinations is null %}
+    <span class="wb-autopick-result-empty">Нет данных о последнем подборе</span>
+{% elseif fillUsedDestinations is empty %}
+    <span class="wb-autopick-result-empty">Новые автоматические поездки не добавлены</span>
+{% else %}
+    {% set usedCount = fillUsedDestinations|length %}
+    <span class="wb-autopick-result-used">Использовано: {{ usedCount }} {{ usedCount|plural_ru('направление', 'направления', 'направлений') }}</span>
+{% endif %}

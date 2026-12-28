@@ -8,6 +8,7 @@ use App\Shared\Application\Command\CommandBusInterface;
 use App\Shared\Application\Query\QueryBusInterface;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Shared\Infrastructure\Exception\ForbiddenException;
+use App\Waybills\Application\DTO\WaybillDestinationDTO;
 use App\Waybills\Application\Service\AccessControl\LocationAccessControl;
 use App\Waybills\Application\Service\LocationCatalog;
 use App\Waybills\Application\Service\LocationSnapshotConflictException;
@@ -402,15 +403,18 @@ final class DriverProfileController extends AbstractController
                 $permissions[(string) $destination->location->id] = $this->locations->canEditReference($destination->location);
             }
         }
+        $destinationViews = array_map(fn (Destination $destination): WaybillDestinationDTO => new WaybillDestinationDTO(
+            $this->locationMapper->view($destination->location), $destination->distance, $destination->enterprise,
+        ), $destinations);
         $html = $this->renderView('cabinet/waybill/sheet/_route_destinations.html.twig', [
-            'routeDestinations' => $destinations,
+            'routeDestinations' => $destinationViews,
             'locationProofs' => $proofs,
             'locationPermissions' => $permissions,
             'canEditRoutes' => true,
             'locked' => false,
         ]);
         $selectionHtml = $this->renderView('cabinet/waybill/sheet/_destination_selection_list.html.twig', [
-            'routeDestinations' => $destinations,
+            'routeDestinations' => $destinationViews,
             'selectedDestinationIndexes' => 'all' === $selection['mode'] ? null : $newSelection,
         ]);
 

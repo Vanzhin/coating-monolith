@@ -1,0 +1,17 @@
+{% set months = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'] %}
+{% set dayTotals = waybill_mileage(input).dayTotals %}
+{% set departure = input.initialLocation %}
+{% set currentDay = null %}
+{% for trip in input.trips %}
+    {% set tripDay = trip.date is not empty ? trip.date|slice(0, 10) : '' %}
+    {% if tripDay != currentDay %}
+        <div class="wb-day-head" data-day="{{ tripDay }}">
+            {% set monthNumber = tripDay|slice(5, 2) %}
+            <span class="wb-day-date">{% if tripDay is not empty and tripDay matches '/^\\d{4}-\\d{2}-\\d{2}$/' and monthNumber >= '01' and monthNumber <= '12' %}{{ tripDay|slice(8, 2)|number_format(0, '', '') }} {{ months[monthNumber - 1] }}{% elseif tripDay is not empty %}Некорректная дата: {{ tripDay }}{% else %}Без даты{% endif %}</span>
+            <span class="wb-day-sum">{{ dayTotals[tripDay]|default('0 км') }}</span>
+        </div>
+        {% set currentDay = tripDay %}
+    {% endif %}
+    {% include 'cabinet/waybill/sheet/_trip_row.html.twig' with {trip: trip, departure: departure, index: loop.index0, number: loop.index, insertable: not loop.last, routeIndexByLocationId: routeIndexByLocationId, canEditRoutes: canEditRoutes|default(false), locationProofs: locationProofs|default({}), locationPermissions: locationPermissions|default({})} %}
+    {% set departure = trip %}
+{% endfor %}

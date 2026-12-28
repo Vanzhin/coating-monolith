@@ -2,7 +2,7 @@
    Выбор для автоподбора живёт отдельно в модалке/fallback и не дублируется здесь.
    Ожидает: routeDestinations, canEditRoutes, locked. #}
 {% for destination in routeDestinations %}
-    {% set routeTitle = destination.enterprise ?: (destination.location.city ? destination.location.city.name : destination.location.street) %}
+    {% set routeTitle = destination.enterprise ?: (destination.location.city ?: destination.location.street) %}
     {% set canEditPoint = canEditRoutes and not locked and destination.location.id is not null and locationPermissions[destination.location.id]|default(false) %}
     <div class="wb-route-row"{% if canEditPoint %} role="button" tabindex="0"
          data-action="click->route-destination-modal#rowEdit keydown.enter->route-destination-modal#rowEdit keydown.space->route-destination-modal#rowEdit"{% endif %}
@@ -10,17 +10,17 @@
          data-route-id="{{ destination.location.id }}"
          data-route-proof="{{ locationProofs[destination.location.id]|default('') }}"
          data-route-country="{{ destination.location.country }}"
-         data-route-city-type="{{ destination.location.city?.type?.value ?? '' }}"
-         data-route-city="{{ destination.location.city ? destination.location.city.name : '' }}"
+         data-route-city-type="{{ destination.location.cityType ?? '' }}"
+         data-route-city="{{ destination.location.city ?? '' }}"
          data-route-street="{{ destination.location.street }}"
-         data-route-street-type="{{ destination.location.streetType.value|default('') }}"
+         data-route-street-type="{{ destination.location.streetType ?? '' }}"
          data-route-house="{{ destination.location.house }}"
          data-route-enterprise="{{ destination.enterprise ?? '' }}"
          data-route-latitude="{{ destination.location.latitude ?? '' }}"
          data-route-longitude="{{ destination.location.longitude ?? '' }}"
          data-route-distance="{{ destination.distance }}"
          {% if canEditPoint %}title="Редактировать точку"{% endif %}>
-        {% include 'cabinet/waybill/location/_route_card.html.twig' with {routeTitle: routeTitle, address: destination.location.toString(), distance: destination.distance} only %}
+        {% include 'cabinet/waybill/location/_route_card.html.twig' with {routeTitle: routeTitle, address: destination.location.address, distance: destination.distance} only %}
         {% if canEditPoint %}<noscript><a href="{{ path('app_cabinet_waybill_location_edit_page', {id: destination.location.id}) }}" target="_blank" rel="noopener">Изменить точку в новой вкладке</a></noscript>{% endif %}
         {% if canEditRoutes and not locked %}
             <div class="dropdown wb-route-menu">
@@ -37,10 +37,10 @@
                                 data-route-id="{{ destination.location.id }}"
                                 data-route-proof="{{ locationProofs[destination.location.id]|default('') }}"
                                 data-route-country="{{ destination.location.country }}"
-                                data-route-city-type="{{ destination.location.city?.type?.value ?? '' }}"
-                                data-route-city="{{ destination.location.city ? destination.location.city.name : '' }}"
+                                 data-route-city-type="{{ destination.location.cityType ?? '' }}"
+                                 data-route-city="{{ destination.location.city ?? '' }}"
                                 data-route-street="{{ destination.location.street }}"
-                                data-route-street-type="{{ destination.location.streetType.value|default('') }}"
+                                 data-route-street-type="{{ destination.location.streetType ?? '' }}"
                                 data-route-house="{{ destination.location.house }}"
                                 data-route-enterprise="{{ destination.enterprise ?? '' }}"
                                 data-route-latitude="{{ destination.location.latitude ?? '' }}"

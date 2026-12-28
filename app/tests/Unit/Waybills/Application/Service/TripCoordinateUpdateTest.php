@@ -57,6 +57,36 @@ final class TripCoordinateUpdateTest extends TestCase
         self::assertSame(0.0, $result[0]->destination->location->longitude);
     }
 
+    public function test_preview_uses_foreign_full_address_with_id(): void
+    {
+        $entry = new CatalogLocation(Uuid::v7(), 'another-owner', new Location('Россия', new Settlement('Москва', SettlementType::City), 'Лесная', '1', latitude: 55.7, longitude: 37.6), new \DateTimeImmutable());
+        $address = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Лесная', '1', id: $entry->snapshot()->id);
+        $repository = $this->createMock(LocationRepositoryInterface::class);
+        $repository->method('findOneById')->willReturn($entry);
+        $repository->expects(self::never())->method('add');
+        $trip = new TripInput(null, new \DateTimeImmutable('2026-01-01'), new Destination($address, 1));
+
+        $result = $this->catalog($repository)->restoreTripCoordinates(null, null, null, $trip);
+
+        self::assertSame(55.7, $result[0]->destination->location->latitude);
+        self::assertSame(37.6, $result[0]->destination->location->longitude);
+    }
+
+    public function test_preview_keeps_full_address_from_linked_route_settings(): void
+    {
+        $entry = new CatalogLocation(Uuid::v7(), 'another-owner', new Location('Россия', new Settlement('Москва', SettlementType::City), 'Лесная', '1', latitude: 55.7, longitude: 37.6), new \DateTimeImmutable());
+        $address = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Лесная', '1', id: $entry->snapshot()->id);
+        $repository = $this->createMock(LocationRepositoryInterface::class);
+        $repository->method('findOneById')->willReturn($entry);
+        $repository->expects(self::never())->method('add');
+        $trip = new TripInput(null, new \DateTimeImmutable('2026-01-01'), new Destination($address, 1));
+
+        $result = $this->catalog($repository)->restoreTripCoordinates(null, new RouteSettings($entry->snapshot()), null, $trip);
+
+        self::assertSame(55.7, $result[0]->destination->location->latitude);
+        self::assertSame(37.6, $result[0]->destination->location->longitude);
+    }
+
     private function catalog(LocationRepositoryInterface $repository): LocationCatalog
     {
         $checker = $this->createStub(AuthorizationCheckerInterface::class);

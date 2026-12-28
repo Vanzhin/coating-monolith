@@ -1,14 +1,12 @@
 {% extends '/cabinet/waybill/base.html.twig' %}
 {% block title %}{{ parent() }} | {{ formTitle }}{% endblock %}
 {% block content %}
-    {% set months = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'] %}
     {% set totalRoutes = routeDestinations|length %}
     {% set selectedRoutes = totalRoutes %}
     {% if selectedDestinationIndexes is not null %}
         {% set selectedRoutes = selectedDestinationIndexes|length %}
     {% endif %}
     {% set mileage = waybill_mileage(input) %}
-    {% set dayTotals = mileage.dayTotals %}
     {% set fallbackMode = destinationSelectionMode == 'include' and selectedRoutes == 0 ? 'none' : destinationSelectionMode %}
     {% set routeIndexByLocationId = {} %}
     {% for destination in routeDestinations %}
@@ -22,10 +20,7 @@
         <form id="waybill-form" method="post" {% if not creating %}action="{{ path('app_cabinet_waybill_sheet_edit', {id: waybill.getId()}) }}"{% endif %} class="wb-sheet-form" novalidate data-controller="waybill-form" data-action="input->waybill-form#refreshDateBounds change->waybill-form#refreshDateBounds waybill:absences-changed->waybill-form#renderTimeline location-edit:saved@window->waybill-form#locationSaved" data-waybill-form-start-value="{{ input.initialOdometer }}" data-waybill-form-norm-start-value="{{ creating ? input.currentVehicleOdometer : input.initialOdometer }}" data-waybill-form-initial-fuel-value="{{ creating ? input.currentVehicleFuel : input.initialFuel }}" data-waybill-form-consumption-rate-value="{{ input.consumptionRate ?? '' }}" data-waybill-form-legacy-refueling-total-value="{{ input.legacyRefuelingTotal ?? '' }}" data-waybill-form-initial-location-value="{{ input.initialLocation|merge({locationProof: locationProofs[input.initialLocation.id|default('')]|default('')})|json_encode|e('html_attr') }}" data-waybill-form-predecessor-date-value="{{ input.predecessorDate }}">
         <fieldset class="wb-form-fields" {% if locked %}disabled{% endif %}>
             <input type="hidden" name="_token" value="{{ csrf_token(tokenId) }}">
-            {% if creating %}
-                <input type="hidden" name="initialOdometer" value="{{ input.initialOdometer }}">
-                <input type="hidden" name="initialFuel" value="{{ input.initialFuel }}">
-            {% else %}
+            {% if not creating %}
                 <input type="hidden" name="version" value="{{ input.version }}">
             {% endif %}
             <input type="hidden" name="destinationSelectionSubmitted" value="1">
@@ -108,21 +103,7 @@
                                 </div>
                                 <div id="trip-journal">
                                     <div id="trip-rows" data-waybill-form-target="tripRows">
-                                        {% set departure = input.initialLocation %}
-                                        {% set currentDay = null %}
-                                        {% for trip in input.trips %}
-                                            {% set tripDay = trip.date is not empty ? trip.date|slice(0, 10) : '' %}
-                                            {% if tripDay != currentDay %}
-                                                <div class="wb-day-head" data-day="{{ tripDay }}">
-                                                    {% set monthNumber = tripDay|slice(5, 2) %}
-                                                    <span class="wb-day-date">{% if tripDay is not empty and tripDay matches '/^\\d{4}-\\d{2}-\\d{2}$/' and monthNumber >= '01' and monthNumber <= '12' %}{{ tripDay|slice(8, 2)|number_format(0, '', '') }} {{ months[monthNumber - 1] }}{% elseif tripDay is not empty %}Некорректная дата: {{ tripDay }}{% else %}Без даты{% endif %}</span>
-                                                    <span class="wb-day-sum">{{ dayTotals[tripDay]|default('0 км') }}</span>
-                                                </div>
-                                                {% set currentDay = tripDay %}
-                                            {% endif %}
-                                            {% include 'cabinet/waybill/sheet/_trip_row.html.twig' with {trip: trip, departure: departure, index: loop.index0, number: loop.index, insertable: not loop.last, routeIndexByLocationId: routeIndexByLocationId, canEditRoutes: canEditRoutes|default(false), locationProofs: locationProofs|default({}), locationPermissions: locationPermissions|default({})} %}
-                                            {% set departure = trip %}
-                                        {% endfor %}
+                                        {% include 'cabinet/waybill/sheet/_trip_rows.html.twig' %}
                                     </div>
                                     <div class="wb-empty mt-2" data-waybill-form-target="tripEmpty" {% if input.trips is not empty %}hidden{% endif %}>
                                         <div class="wb-empty-title">Нет добавленных поездок</div>
@@ -200,17 +181,14 @@
                                 </span>
                                 <button type="button" class="btn btn-link btn-sm p-0" data-destination-selection-target="openButton" data-action="click->destination-selection#open" hidden>Выбрать</button>
                             </div>
-                            <div class="wb-autopick-result">
-                                {% if fillUsedDestinations is null %}
-                                    <span class="wb-autopick-result-empty">Нет данных о последнем подборе</span>
-                                {% elseif fillUsedDestinations is empty %}
-                                    <span class="wb-autopick-result-empty">Новые автоматические поездки не добавлены</span>
-                                {% else %}
-                                    {% set usedCount = fillUsedDestinations|length %}
-                                    <span class="wb-autopick-result-used">Использовано: {{ usedCount }} {{ usedCount|plural_ru('направление', 'направления', 'направлений') }}</span>
-                                {% endif %}
+                            <div class="wb-autopick-result" data-waybill-form-target="autopickResult">
+                                {% include 'cabinet/waybill/sheet/_autopick_result.html.twig' %}
                             </div>
-                            <button type="submit" name="action" value="fill_route" class="wb-primary wb-readout-cta wb-autopick-cta"><i class="bi bi-magic"></i> Дополнить лист</button>
+                            {% if creating %}
+                                <button type="button" data-action="click->waybill-form#previewRoute" data-preview-url="{{ path('app_cabinet_waybill_sheet_route_preview') }}" data-waybill-form-js-control hidden class="wb-primary wb-readout-cta wb-autopick-cta"><i class="bi bi-magic"></i> Дополнить лист</button>
+                            {% else %}
+                                <button type="submit" name="action" value="fill_route" class="wb-primary wb-readout-cta wb-autopick-cta"><i class="bi bi-magic"></i> Дополнить лист</button>
+                            {% endif %}
                             <div class="wb-autopick-hint">Подберёт поездки под целевой одометр. Цель можно оставить пустой: конечный одометр рассчитается при сохранении. Для автоподбора нужна указанная цель.</div>
                             <div class="wb-autopick-hint">Автоподбор использует только отмеченные точки; выбор не сохраняется как изменение профиля.</div>
                             <div class="wb-autopick-hint">Автоподбор предлагает поездки, но не сохраняет лист. Повторный подбор заменит неизменённые автоматические пары; после правки пара станет ручной.</div>
@@ -250,7 +228,7 @@
                     </select>
                     <div class="wb-autopick-fallback-list">
                         {% for destination in routeDestinations %}
-                            {% set routeTitle = destination.enterprise ?: (destination.location.city ? destination.location.city.name : destination.location.street) %}
+                            {% set routeTitle = destination.enterprise ?: (destination.location.city ?: destination.location.street) %}
                             <label class="form-check">
                                 <input class="form-check-input" type="checkbox" name="destinationFallback[]" value="{{ destination.location.id ?? '' }}"{% if selectedDestinationIndexes is not null and ((fallbackMode == 'include' and (destination.location.id ~ '') in selectedDestinationIndexes) or (fallbackMode == 'exclude' and (destination.location.id ~ '') not in selectedDestinationIndexes)) %} checked{% endif %}>
                                 <span class="form-check-label">{{ routeTitle }} — {{ destination.distance }} км</span>

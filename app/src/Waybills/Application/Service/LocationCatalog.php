@@ -249,6 +249,9 @@ final readonly class LocationCatalog
             } elseif (null !== ($known = $this->findRouteLocation($waybill, $previous, $address)) && $this->sameAddress($known, $address)) {
                 $address->assertCompleteAddress();
                 $location = $known;
+            } elseif (null !== $address->id) {
+                $current = $this->findById($address->id)->snapshot();
+                $location = $this->sameAddress($current, $address) ? $current : $this->resolve($address->withId(null));
             } else {
                 $location = $this->resolve($address);
             }
@@ -269,7 +272,12 @@ final readonly class LocationCatalog
         return array_map(function (TripInput $trip) use ($settings, $originals, $waybill, $previous, $linkedIds): TripInput {
             $address = $trip->destination->location;
             if ($address->isReference()) {
-                return $this->withTripLocation($trip, $this->actualizeReference($address, $linkedIds));
+                $snapshot = $this->findById($address->id)->snapshot();
+                if (!isset($linkedIds[(string) $address->id])) {
+                    $snapshot->assertCompleteAddress();
+                }
+
+                return $this->withTripLocation($trip, $snapshot);
             }
             $original = null === $trip->id ? null : ($originals[(string) $trip->id] ?? null);
             if (null !== $original && $original->hasSameIdentity($address) && $original->hasSameDescription($address)) {
@@ -478,6 +486,10 @@ final readonly class LocationCatalog
     private function tripLinkedIds(?Waybill $waybill, ?RouteSettings $settings, ?RouteLog $previous): array
     {
         $ids = $this->linkedIds($settings);
+        $initialLocation = $waybill?->vehicle()->initialLocation();
+        if (null !== $initialLocation?->id) {
+            $ids[(string) $initialLocation->id] = true;
+        }
         if (null !== $previous && null !== $previous->destination->location->id) {
             $ids[(string) $previous->destination->location->id] = true;
         }

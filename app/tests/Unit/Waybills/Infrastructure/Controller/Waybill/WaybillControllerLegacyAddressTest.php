@@ -4,11 +4,9 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Waybills\Infrastructure\Controller\Waybill;
 
-use App\Waybills\Infrastructure\Controller\Waybill\WaybillController;
 use App\Waybills\Infrastructure\Controller\Waybill\WaybillFormMapper;
 use App\Waybills\Infrastructure\Mapper\LocationFormMapper;
 use PHPUnit\Framework\TestCase;
-use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Uid\Uuid;
 
 final class WaybillControllerLegacyAddressTest extends TestCase
@@ -26,17 +24,15 @@ final class WaybillControllerLegacyAddressTest extends TestCase
         $edited['house'] = '2';
         $explicitType = $row;
         $explicitType['streetType'] = '';
-        $request = new Request([], [
+        $posted = [
             'from' => '', 'to' => '', 'odometerEnd' => '', 'fuelRemaining' => '', 'version' => '1',
             'tripsSubmitted' => '1', 'refuelingsSubmitted' => '1', 'absencesSubmitted' => '1',
             'trips' => [$row, $edited, $explicitType],
-        ]);
+        ];
         $locationMapper = new LocationFormMapper();
-        $class = new \ReflectionClass(WaybillController::class);
-        $controller = $class->newInstanceWithoutConstructor();
         $mapper = new WaybillFormMapper($locationMapper);
-        $class->getProperty('mapper')->setValue($controller, $mapper);
-        $input = $this->postedInput($controller, $request);
+        $input = [];
+        $mapper->postedInput($posted, $input);
 
         self::assertArrayNotHasKey('streetType', $input['trips'][0]);
         self::assertSame('', $input['trips'][2]['streetType']);
@@ -60,14 +56,5 @@ final class WaybillControllerLegacyAddressTest extends TestCase
         self::assertNull($locations[1]->id);
         self::assertSame('2', $locations[1]->house);
         self::assertNull($locations[2]->id);
-    }
-
-    /** @return array<string, mixed> */
-    private function postedInput(WaybillController $controller, Request $request): array
-    {
-        $input = [];
-        (new \ReflectionMethod($controller, 'postedInput'))->invokeArgs($controller, [$request, &$input]);
-
-        return $input;
     }
 }

@@ -8,7 +8,7 @@
         {% if field == 'cityType' %}
             <select id="{{ fieldId }}" {% if includeNames|default(true) %}name="{{ fieldName }}"{% endif %} class="{{ styled ? 'wb-field-control' : 'form-select' }}" data-{{ targetController }}-target="{{ field }}" {% if targetController != 'location-fields' %}data-location-fields-target="{{ field }}"{% endif %} data-default-city-type="{{ defaultCityType }}" {% if inputAction|default('') %}data-action="{{ inputAction }}"{% endif %}>
                 <option value="">Не указан</option>
-                {% for type in settlementTypes %}<option value="{{ type.value }}" {% if (newLocation|default(false) ? defaultCityType : values[field]|default('')) == type.value %}selected{% endif %}>{{ type.label() }}{% if abbreviations|default(true) %} ({{ type.abbreviation() }}){% endif %}</option>{% endfor %}
+                {% for type in settlementTypes %}<option value="{{ type.value }}" {% if (newLocation|default(false) ? defaultCityType : values[field]|default('')) == type.value %}selected{% endif %}>{{ type.label }}{% if abbreviations|default(true) %} ({{ type.abbreviation }}){% endif %}</option>{% endfor %}
             </select>
         {% elseif field == 'streetType' %}
             <select id="{{ fieldId }}" {% if includeNames|default(true) %}name="{{ fieldName }}"{% endif %} class="{{ styled ? 'wb-field-control' : 'form-select' }}" data-{{ targetController }}-target="{{ field }}" {% if targetController != 'location-fields' %}data-location-fields-target="{{ field }}"{% endif %} {% if inputAction|default('') %}data-action="{{ inputAction }}"{% endif %}>

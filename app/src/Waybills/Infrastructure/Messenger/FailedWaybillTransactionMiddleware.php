@@ -7,6 +7,7 @@ namespace App\Waybills\Infrastructure\Messenger;
 use App\Shared\Application\Service\ServiceError;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Waybills\Application\UseCase\Command\CreateWaybill\CreateWaybillCommand;
+use App\Waybills\Application\UseCase\Command\CreateWaybill\CreateWaybillResult;
 use App\Waybills\Application\UseCase\Command\DeleteWaybill\DeleteWaybillCommand;
 use App\Waybills\Application\UseCase\Command\DeleteWaybill\DeleteWaybillResult;
 use App\Waybills\Application\UseCase\Command\UpdateWaybill\UpdateWaybillCommand;
@@ -39,11 +40,14 @@ final readonly class FailedWaybillTransactionMiddleware implements MiddlewareInt
             if ($manager instanceof EntityManagerInterface && $manager->isOpen()) {
                 $manager->clear();
             }
-            if ($message instanceof DeleteWaybillCommand && $exception instanceof HandlerFailedException) {
+            if (($message instanceof CreateWaybillCommand || $message instanceof DeleteWaybillCommand) && $exception instanceof HandlerFailedException) {
                 $wrapped = $exception->getWrappedExceptions();
                 $cause = 1 === count($wrapped) ? reset($wrapped) : $exception;
                 if ($cause instanceof AppException && !$cause instanceof HttpExceptionInterface) {
-                    return $envelope->with(new HandledStamp(new DeleteWaybillResult(new ServiceError($cause->getMessage(), $cause->getCode())), DeleteWaybillCommand::class));
+                    $error = new ServiceError($cause->getMessage(), $cause->getCode());
+                    $result = $message instanceof CreateWaybillCommand ? new CreateWaybillResult($error) : new DeleteWaybillResult($error);
+
+                    return $envelope->with(new HandledStamp($result, $message::class));
                 }
             }
             throw $exception;

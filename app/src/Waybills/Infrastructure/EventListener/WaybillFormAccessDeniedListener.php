@@ -31,7 +31,7 @@ final readonly class WaybillFormAccessDeniedListener
         if (!$event->isMainRequest() || !$request->isMethod('POST') || !RequestFormat::isHtml($request)) {
             return;
         }
-        if (!in_array($request->attributes->get('_route'), ['app_cabinet_waybill_sheet_create', 'app_cabinet_waybill_sheet_edit'], true)) {
+        if (!in_array($request->attributes->get('_route'), ['app_cabinet_waybill_sheet_new', 'app_cabinet_waybill_sheet_edit'], true)) {
             return;
         }
 

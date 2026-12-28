@@ -29,7 +29,12 @@ use App\Shared\Infrastructure\Database\Migrations\Version20261210000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261212000000;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Shared\Infrastructure\Exception\ForbiddenException;
+use App\Waybills\Application\DTO\CreateWaybillInput;
 use App\Waybills\Application\DTO\TripInput;
+use App\Waybills\Application\DTO\WaybillFuelInput;
+use App\Waybills\Application\DTO\WaybillLocationInput;
+use App\Waybills\Application\DTO\WaybillPeriodInput;
+use App\Waybills\Application\DTO\WaybillTripInput;
 use App\Waybills\Application\Service\AccessControl\DriverProfileAccessControl;
 use App\Waybills\Application\Service\AccessControl\LocationAccessControl;
 use App\Waybills\Application\Service\AccessControl\WaybillAccessControl;
@@ -37,12 +42,14 @@ use App\Waybills\Application\Service\LocationCatalog;
 use App\Waybills\Application\Service\LocationSnapshotConflictException;
 use App\Waybills\Application\Service\LocationSnapshotSigner;
 use App\Waybills\Application\Service\RefuelingOperationBuilder;
+use App\Waybills\Application\Service\WaybillCreationValuesBuilder;
 use App\Waybills\Application\Service\WaybillDraftSaver;
 use App\Waybills\Application\Service\WaybillRouteBuilder;
 use App\Waybills\Application\UseCase\Command\ApproveWaybill\ApproveWaybillCommand;
 use App\Waybills\Application\UseCase\Command\ApproveWaybill\ApproveWaybillCommandHandler;
 use App\Waybills\Application\UseCase\Command\CreateWaybill\CreateWaybillCommand;
 use App\Waybills\Application\UseCase\Command\CreateWaybill\CreateWaybillCommandHandler;
+use App\Waybills\Application\UseCase\Command\CreateWaybill\CreateWaybillResult;
 use App\Waybills\Application\UseCase\Command\DeleteWaybill\DeleteWaybillCommand;
 use App\Waybills\Application\UseCase\Command\DeleteWaybill\DeleteWaybillCommandHandler;
 use App\Waybills\Application\UseCase\Command\UpdateDriverDestination\UpdateDriverDestinationCommand;
@@ -211,13 +218,13 @@ final class WaybillConcurrencyTest extends KernelTestCase
     {
         [, $repository, $create] = self::handlersFor($this->firstManager, $this->first, 'owner');
         $period = WaybillPeriod::fromDates(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31'));
-        $command = new CreateWaybillCommand($this->vehicle->getId(), $period, fuel: new Fuel(30, 25, new Refuelings(), 'АИ-95'));
+        $command = self::createCommand($this->vehicle->getId(), $period);
         $firstId = null;
         $worker = null;
         try {
             try {
                 $repository->transactional(function () use ($create, $command, $commitFirst, &$firstId, &$worker): void {
-                    $firstId = $create($command);
+                    $firstId = self::createdId($create($command));
                     $worker = $this->startWorker(['operation' => 'create', 'vehicle' => $this->vehicle->getId()]);
                     $this->assertWorkerIsBlocked($worker['pid']);
                     if (!$commitFirst) {
@@ -300,7 +307,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
         $firstRepo = new WaybillRepository($this->firstManager, $this->first);
         $draft = $this->draft($this->vehicle, 1);
         [, , $create] = $this->handlers();
-        $command = new CreateWaybillCommand($this->vehicle->getId(), $draft->period(), fuel: new Fuel(30, 25, new Refuelings(), 'АИ-95'));
+        $command = self::createCommand($this->vehicle->getId(), $draft->period());
         $this->first->beginTransaction();
         $firstRepo->add($draft);
         try {
@@ -799,9 +806,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
         self::assertInstanceOf(Vehicle::class, $vehicle);
         [, $repository, $create] = $this->handlers();
         $period = WaybillPeriod::fromDates(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31'));
-        $command = new CreateWaybillCommand($vehicle->getId(), $period, 105, new Fuel(30, 25, new Refuelings(), 'АИ-95'), true, 100, '30', null, [], null,
-            new TripInput(null, new \DateTimeImmutable('2026-01-10'), new Destination(self::address('Новая точка'), 5)),
-        );
+        $command = self::createCommand($vehicle->getId(), $period, 105, true, 100, '30', trip: self::createTrip(self::address('Новая точка')));
 
         try {
             $create($command);
@@ -818,7 +823,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
         self::assertSame(1, $repository->suggestedNumber('owner'));
 
         $this->first->executeStatement('DROP TRIGGER reject_automatic_creation ON waybills_route_log');
-        $id = $create($command);
+        $id = self::createdId($create($command));
         self::assertSame(1, (int) $this->first->fetchOne('SELECT number FROM waybills_waybill WHERE id = ?', [$id]));
         self::assertSame(2, $repository->suggestedNumber('owner'));
         self::assertSame(1, (int) $this->first->fetchOne('SELECT COUNT(*) FROM waybills_location'));
@@ -1091,7 +1096,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
         [, $repository, $create, $approve] = self::handlersFor($this->firstManager, $this->first, 'owner');
         $period = WaybillPeriod::fromDates(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31'));
         $fuel = new Fuel(30, 25, new Refuelings(), 'АИ-95');
-        $id = $create(new CreateWaybillCommand($this->vehicle->getId(), $period, fuel: $fuel));
+        $id = self::createdId($create(self::createCommand($this->vehicle->getId(), $period)));
         $date = new \DateTimeImmutable('2026-01-10');
         $address = 'unseen' === $case ? self::address('Клиент') : $catalogAddress;
         $inputs = [new TripInput(null, $date, new Destination($address, 5))];
@@ -1121,9 +1126,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
     {
         [, $repository, $create, $approve] = self::handlersFor($this->firstManager, $this->first, 'owner');
         $period = WaybillPeriod::fromDates(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31'));
-        $id = $create(new CreateWaybillCommand($this->vehicle->getId(), $period, 105, new Fuel(30, 25, new Refuelings(), 'АИ-95'), true, 100, '30', null, [], null,
-            new TripInput(null, new \DateTimeImmutable('2026-01-10'), new Destination(self::address('Клиент', enterprise: 'Исходное название'), 5)),
-        ));
+        $id = self::createdId($create(self::createCommand($this->vehicle->getId(), $period, 105, true, 100, '30', trip: self::createTrip(self::address('Клиент', enterprise: 'Исходное название')))));
         $draft = $repository->findOneById($id);
         self::assertInstanceOf(Waybill::class, $draft);
         $point = $draft->trips()[0]->destination->location;
@@ -1373,6 +1376,51 @@ final class WaybillConcurrencyTest extends KernelTestCase
         return new Location('Россия', new Settlement($city, SettlementType::City), $street, $house, $enterprise, id: $id);
     }
 
+    private static function createCommand(string $vehicleId, WaybillPeriod $period, ?int $odometerEnd = null, bool $routePresent = false, ?int $expectedOdometerStart = null, ?string $expectedFuelStart = null, ?int $number = null, ?WaybillTripInput $trip = null): CreateWaybillCommand
+    {
+        return new CreateWaybillCommand($vehicleId, new CreateWaybillInput(
+            new WaybillPeriodInput($period->from(), $period->to()),
+            $odometerEnd,
+            new WaybillFuelInput('25', 'АИ-95'),
+            $routePresent,
+            null,
+            [],
+            $number,
+            null === $trip ? [] : [$trip],
+        ));
+    }
+
+    private static function createTrip(Location $location): WaybillTripInput
+    {
+        $address = new WaybillLocationInput(
+            null === $location->id ? null : (string) $location->id,
+            $location->isReference(),
+            '',
+            $location->country,
+            $location->city?->name,
+            $location->city?->type?->value,
+            $location->streetType?->value,
+            $location->street,
+            $location->house,
+            $location->enterprise,
+            null === $location->latitude ? null : (string) $location->latitude,
+            null === $location->longitude ? null : (string) $location->longitude,
+            $location->isReference() ? [] : ['country', 'city', 'cityType', 'street', 'house', 'enterprise'],
+        );
+
+        return new WaybillTripInput(null, new \DateTimeImmutable('2026-01-10'), $address, 5, RouteLogOrigin::Manual->value, null, null, null, null);
+    }
+
+    private static function createdId(CreateWaybillResult $result): string
+    {
+        self::assertTrue($result->isSuccess());
+        $body = $result->getBody();
+        self::assertNotNull($body);
+        self::assertNotSame('', $body->id);
+
+        return $body->id;
+    }
+
     /** @return array{string, Uuid, Uuid} */
     private function seedProfileWithCatalogLocations(): array
     {
@@ -1438,7 +1486,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
         return [
             new UpdateWaybillCommandHandler($repository, $saver),
             $repository,
-            new CreateWaybillCommandHandler($vehicles, $repository, $access, $routes, $refuelings, $locations),
+            new CreateWaybillCommandHandler($vehicles, $repository, $access, $routes, $refuelings, $locations, new WaybillCreationValuesBuilder()),
             new ApproveWaybillCommandHandler($repository, $vehicles, $access, $saver),
             new UpdateLocationCommandHandler(new LocationRepository($registry), new LocationAccessControl(static::getContainer()->get(AccessGuard::class), $fetcher), new HmacLocationSnapshotSigner('test')),
             new DeleteWaybillCommandHandler($repository, $vehicles, $access),
@@ -1494,9 +1542,9 @@ final class WaybillConcurrencyTest extends KernelTestCase
         ) : null;
         try {
             $value = match ($input['operation']) {
-                'create' => $create(new CreateWaybillCommand($input['vehicle'], $period, fuel: $fuel)),
+                'create' => self::createdId($create(self::createCommand($input['vehicle'], $period))),
                 'update' => $update(new UpdateWaybillCommand($input['waybill'], 1, $period, null, $fuel, false, number: 7)),
-                'create-with-point' => $create(new CreateWaybillCommand($input['vehicle'], $period, 105, $fuel, true, null, null, null, [], 7, $trip)),
+                'create-with-point' => self::createdId($create(self::createCommand($input['vehicle'], $period, 105, true, number: 7, trip: self::createTrip(Location::reference(Uuid::fromString($input['location'])))))),
                 'update-with-point' => $update(new UpdateWaybillCommand($input['waybill'], 1, $period, 105, $fuel, true, [], null, 7, $trip)),
                 'automatic' => $repository->transactional(fn (): int => $repository->nextNumber($input['actor'])),
                 'manual' => self::assignWorkerNumber($repository, $input['waybill']),
