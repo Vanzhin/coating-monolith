@@ -30,7 +30,7 @@ use App\Shared\Infrastructure\Exception\AppException;
 use App\Tests\Support\CreateWaybillFixtureTrait;
 use App\Tests\Support\RoutePreviewFixtureTrait;
 use App\Waybills\Application\DTO\TripInput;
-use App\Waybills\Application\DTO\WaybillEditDataTransformer;
+use App\Waybills\Application\DTO\WaybillDTOTransformer;
 use App\Waybills\Application\DTO\WaybillFuelInput;
 use App\Waybills\Application\DTO\WaybillInput;
 use App\Waybills\Application\DTO\WaybillPeriodInput;
@@ -229,7 +229,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $repository = new WaybillRepository($this->em, $this->connection);
         $builder = new WaybillRouteBuilder($repository);
         $mapper = new WaybillFormMapper();
-        $input = $mapper->withRoutePreview($mapper->input((new WaybillEditDataTransformer())->fromWaybill($draft, 1)), $this->preview(new Route($vehicle, $outward, $back)));
+        $input = $mapper->withRoutePreview($mapper->input((new WaybillDTOTransformer())->fromWaybill($draft, 1)), $this->preview(new Route($vehicle, $outward, $back)));
         $input['trips'][0]['distance'] = '12';
         $settings = new RouteSettings($vehicle->initialLocation(), $destination);
         $filler = new WaybillRouteFiller();

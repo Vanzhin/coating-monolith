@@ -10,8 +10,8 @@ use App\Shared\Application\Service\ServiceError;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Waybills\Application\DTO\LocationViewDTO;
 use App\Waybills\Application\DTO\LocationViewDTOTransformer;
-use App\Waybills\Application\DTO\WaybillEditData;
-use App\Waybills\Application\DTO\WaybillEditDataTransformer;
+use App\Waybills\Application\DTO\WaybillDTO;
+use App\Waybills\Application\DTO\WaybillDTOTransformer;
 use App\Waybills\Application\Service\LocationCatalog;
 use App\Waybills\Application\UseCase\Query\GetWaybill\GetWaybillQuery;
 use App\Waybills\Domain\Aggregate\Route\RouteLog;
@@ -23,7 +23,7 @@ use Symfony\Component\Uid\Uuid;
 
 final readonly class GetWaybillForEditQueryHandler implements QueryHandlerInterface
 {
-    public function __construct(private QueryBusInterface $queries, private WaybillRepositoryInterface $waybills, private LocationRepositoryInterface $locations, private LocationViewDTOTransformer $locationViews, private WaybillEditDataTransformer $transformer, private LocationCatalog $catalog)
+    public function __construct(private QueryBusInterface $queries, private WaybillRepositoryInterface $waybills, private LocationRepositoryInterface $locations, private LocationViewDTOTransformer $locationViews, private WaybillDTOTransformer $transformer, private LocationCatalog $catalog)
     {
     }
 
@@ -40,7 +40,7 @@ final readonly class GetWaybillForEditQueryHandler implements QueryHandlerInterf
         }
     }
 
-    private function load(GetWaybillForEditQuery $query): WaybillEditData
+    private function load(GetWaybillForEditQuery $query): WaybillDTO
     {
         $waybill = $this->queries->execute(new GetWaybillQuery($query->waybillId, refreshVehicle: $query->refreshVehicle));
         $previous = $this->predecessor($waybill, $query->withPredecessor || null !== $query->locationIds);
@@ -50,7 +50,11 @@ final readonly class GetWaybillForEditQueryHandler implements QueryHandlerInterf
             $departure = $this->catalog->actualize($departure);
         }
 
-        return $this->transformer->fromWaybill($waybill, $this->waybills->versionOf($waybill), $previous, $departure, $this->visibleLocations($query->locationIds));
+        $firstTrip = $waybill->trips()[0] ?? null;
+        $firstTripDeparture = !$waybill->isLocked() && null !== $firstTrip
+            ? $this->catalog->actualize($waybill->departureOf($firstTrip)) : null;
+
+        return $this->transformer->fromWaybill($waybill, $this->waybills->versionOf($waybill), $previous, $departure, $this->visibleLocations($query->locationIds), $firstTripDeparture);
     }
 
     /** @param list<string>|null $ids

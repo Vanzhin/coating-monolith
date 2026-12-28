@@ -6,22 +6,22 @@ namespace App\Waybills\Application\UseCase\Query\GetWaybillForEdit;
 
 use App\Shared\Application\Service\ServiceError;
 use App\Shared\Application\Service\ServiceResultInterface;
-use App\Waybills\Application\DTO\WaybillEditData;
+use App\Waybills\Application\DTO\WaybillDTO;
 
 final readonly class GetWaybillForEditResult implements ServiceResultInterface
 {
-    public function __construct(private WaybillEditData|ServiceError $result)
+    public function __construct(private WaybillDTO|ServiceError $result)
     {
     }
 
     public function isSuccess(): bool
     {
-        return $this->result instanceof WaybillEditData;
+        return $this->result instanceof WaybillDTO;
     }
 
-    public function getBody(): ?WaybillEditData
+    public function getBody(): ?WaybillDTO
     {
-        return $this->result instanceof WaybillEditData ? $this->result : null;
+        return $this->result instanceof WaybillDTO ? $this->result : null;
     }
 
     public function getError(): ?ServiceError

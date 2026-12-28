@@ -3889,7 +3889,7 @@ final class WaybillControllerTest extends WebTestCase
         self::assertSame($locationId, $this->connection->fetchOne("SELECT location->>'id' FROM pg_temp.waybills_route_log"));
     }
 
-    public function test_approval_endpoint_accepts_a_changed_point_without_a_receipt(): void
+    public function test_approval_endpoint_checks_token_and_version_and_accepts_changed_point(): void
     {
         $showUrl = $this->draftWithSingleTrip();
         $crawler = $this->client->request('GET', $showUrl.'/edit');
@@ -3910,6 +3910,18 @@ final class WaybillControllerTest extends WebTestCase
         } finally {
             $session->save();
             $requestStack->pop();
+        }
+
+        foreach ([
+            [['_token' => 'invalid', 'version' => $values['version']], 'Сессия устарела, попробуйте ещё раз.'],
+            [['_token' => $token], 'Версия путевого листа не указана. Обновите страницу.'],
+            [['_token' => $token, 'version' => '999'], 'Путевой лист изменился. Обновите данные и повторите операцию.'],
+        ] as [$posted, $message]) {
+            $this->client->request('POST', $showUrl.'/approve', $posted);
+            self::assertResponseRedirects($showUrl);
+            self::assertSame(0, (int) $this->connection->fetchOne('SELECT locked FROM pg_temp.waybills_waybill'));
+            $this->client->followRedirect();
+            self::assertStringContainsString($message, (string) $this->client->getResponse()->getContent());
         }
 
         $locationId = (string) $this->connection->fetchOne("SELECT location->>'id' FROM pg_temp.waybills_route_log");

@@ -4,14 +4,15 @@ declare(strict_types=1);
 
 namespace App\Waybills\Application\DTO;
 
-final readonly class WaybillEditData
+final readonly class WaybillDTO
 {
     /**
      * @param list<string>                   $fuelTypes
-     * @param list<WaybillPreviewTripDTO>    $trips
+     * @param list<WaybillTripDetailsDTO>    $trips
      * @param list<WaybillRefuelingInput>    $refuelings
      * @param list<WaybillPeriodInput>       $absences
      * @param array<string, LocationViewDTO> $locations
+     * @param list<string>                   $refueledFuelTypes
      */
     public function __construct(
         public string $id,
@@ -40,6 +41,17 @@ final readonly class WaybillEditData
         public array $refuelings,
         public array $absences,
         public array $locations = [],
+        public ?string $driverShortName = null,
+        public ?string $licenseNumber = null,
+        public ?\DateTimeImmutable $licenseIssuedAt = null,
+        public ?string $snils = null,
+        public ?int $distance = null,
+        public ?string $fuelRefilled = null,
+        public ?string $fuelConsumed = null,
+        public ?float $fuelByNorm = null,
+        public array $refueledFuelTypes = [],
+        public ?string $fuelSaved = null,
+        public ?string $fuelExcess = null,
     ) {
     }
 }

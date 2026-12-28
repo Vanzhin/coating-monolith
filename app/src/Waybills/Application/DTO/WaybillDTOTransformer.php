@@ -11,7 +11,7 @@ use App\Waybills\Domain\Aggregate\Vehicle\FuelType;
 use App\Waybills\Domain\Aggregate\Waybill\Waybill;
 use App\Waybills\Domain\Aggregate\Waybill\WaybillPeriod;
 
-final readonly class WaybillEditDataTransformer
+final readonly class WaybillDTOTransformer
 {
     public function __construct(private LocationViewDTOTransformer $locations = new LocationViewDTOTransformer())
     {
@@ -24,7 +24,7 @@ final readonly class WaybillEditDataTransformer
     }
 
     /** @param array<string, LocationViewDTO> $locations */
-    public function fromWaybill(Waybill $waybill, int $version, ?RouteLog $previous = null, ?Location $departure = null, array $locations = []): WaybillEditData
+    public function fromWaybill(Waybill $waybill, int $version, ?RouteLog $previous = null, ?Location $departure = null, array $locations = [], ?Location $firstTripDeparture = null): WaybillDTO
     {
         $previous ??= $waybill->hasRoute() ? $waybill->route()->predecessor() : null;
         $fuel = $waybill->fuelOrNull();
@@ -35,12 +35,25 @@ final readonly class WaybillEditDataTransformer
         } catch (AppException $exception) {
             $editError = $exception->getMessage();
         }
-        $trips = array_map(fn (RouteLog $trip): WaybillPreviewTripDTO => new WaybillPreviewTripDTO(
-            (string) $trip->id, $trip->date, $this->locations->fromLocation($trip->destination->location),
-            $trip->distanceInKilometers(), $trip->origin->value, null,
-        ), $waybill->trips());
+        $trips = [];
+        foreach ($waybill->hasRoute() ? $waybill->routeOdometers() : [] as $index => $entry) {
+            $trip = $entry->routeLog;
+            $tripDeparture = 0 === $index && !$waybill->isLocked() && null !== $firstTripDeparture
+                ? $firstTripDeparture : $waybill->departureOf($trip);
+            $trips[] = new WaybillTripDetailsDTO(
+                new WaybillPreviewTripDTO((string) $trip->id, $trip->date, $this->locations->fromLocation($trip->destination->location), $trip->distanceInKilometers(), $trip->origin->value, null),
+                $this->locations->fromLocation($tripDeparture),
+                $entry->start,
+                $entry->end,
+                $trip->destination->enterprise,
+            );
+        }
+        $driver = $waybill->driver();
+        $refilled = $waybill->fuelRefilledOrNull();
+        $consumed = null !== $refilled && null !== $fuel?->remainingOrNull() ? $waybill->fuelConsumed() : null;
+        $distance = null === $waybill->odometerEndOrNull() ? null : $waybill->distance();
 
-        return new WaybillEditData(
+        return new WaybillDTO(
             $waybill->getId(), $waybill->vehicleId(), $version, $waybill->getNumber(), $waybill->isLocked(), $editError,
             $waybill->odometerStart(), $waybill->odometerEndOrNull(), (string) $waybill->fuelStart(), $fuel?->remainingOrNull(),
             $fuel?->type(), $fuel?->refuelingsOrNull()?->total(), $vehicle->getConsumptionRate()?->value(),
@@ -51,6 +64,17 @@ final readonly class WaybillEditDataTransformer
             array_map(static fn ($operation): WaybillRefuelingInput => new WaybillRefuelingInput((string) $operation->id, $operation->date, $operation->fuelType->value, (string) $operation->change), $waybill->refuelingOperations()->all()),
             array_map(static fn (WaybillPeriod $absence): WaybillPeriodInput => new WaybillPeriodInput($absence->from(), $absence->to()), $waybill->absences()),
             $locations,
+            $driver?->fullName->short(),
+            $driver?->licenseNumber->formatted(),
+            $driver?->licenseIssuedAt,
+            $driver?->snils->formatted(),
+            $distance,
+            null === $refilled ? null : (string) $refilled,
+            null === $consumed ? null : (string) $consumed,
+            null === $distance ? null : $waybill->consumptionByNorm(),
+            array_map(static fn (FuelType $type): string => $type->value, $waybill->refueledFuelTypes()),
+            null === ($saved = $waybill->fuelSaved()) ? null : (string) $saved,
+            null === ($excess = $waybill->fuelExcess()) ? null : (string) $excess,
         );
     }
 }

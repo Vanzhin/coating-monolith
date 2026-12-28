@@ -8,7 +8,7 @@ use App\Shared\Application\Command\CommandBusInterface;
 use App\Shared\Application\Query\QueryBusInterface;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Shared\Infrastructure\Exception\ForbiddenException;
-use App\Waybills\Application\DTO\WaybillEditData;
+use App\Waybills\Application\DTO\WaybillDTO;
 use App\Waybills\Application\UseCase\Command\ApproveWaybill\ApproveWaybillCommand;
 use App\Waybills\Application\UseCase\Command\UpdateWaybill\UpdateWaybillCommand;
 use App\Waybills\Application\UseCase\Query\GetWaybillDriverRoutes\GetWaybillDriverRoutesQuery;
@@ -155,7 +155,7 @@ final class UpdateAction extends AbstractController
         ], new Response(status: $status));
     }
 
-    private function editData(GetWaybillForEditQuery $query): WaybillEditData
+    private function editData(GetWaybillForEditQuery $query): WaybillDTO
     {
         $result = $this->queries->execute($query);
         if (!$result->isSuccess()) {

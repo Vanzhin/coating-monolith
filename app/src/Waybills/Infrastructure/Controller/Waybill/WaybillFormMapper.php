@@ -8,9 +8,10 @@ use App\Shared\Infrastructure\Exception\AppException;
 use App\Waybills\Application\DTO\LocationViewDTO;
 use App\Waybills\Application\DTO\VehicleDTO;
 use App\Waybills\Application\DTO\WaybillDestinationDTO;
-use App\Waybills\Application\DTO\WaybillEditData;
+use App\Waybills\Application\DTO\WaybillDTO;
 use App\Waybills\Application\DTO\WaybillPreviewTripDTO;
 use App\Waybills\Application\DTO\WaybillRoutePreviewDTO;
+use App\Waybills\Application\DTO\WaybillTripDetailsDTO;
 use App\Waybills\Application\UseCase\Command\CreateWaybill\CreateWaybillCommand;
 use App\Waybills\Application\UseCase\Command\UpdateWaybill\UpdateWaybillCommand;
 use App\Waybills\Application\UseCase\Query\GetWaybillDriverRoutes\GetWaybillDriverRoutesResult;
@@ -132,7 +133,7 @@ final class WaybillFormMapper
     }
 
     /** @return array<string, mixed> */
-    public function input(WaybillEditData $waybill): array
+    public function input(WaybillDTO $waybill): array
     {
         return [
             'version' => (string) $waybill->version,
@@ -161,7 +162,7 @@ final class WaybillFormMapper
                 'quantity' => $operation->quantity,
             ], $waybill->refuelings),
             'fuelRemaining' => null === $waybill->fuelRemaining ? '' : (string) $waybill->fuelRemaining,
-            'trips' => $this->tripRowsFromViews($waybill->trips, null, []),
+            'trips' => $this->tripRowsFromViews(array_map(static fn (WaybillTripDetailsDTO $trip): WaybillPreviewTripDTO => $trip->trip, $waybill->trips), null, []),
             'absences' => array_map(static fn ($absence): array => [
                 'from' => $absence->from->format('Y-m-d'),
                 'to' => $absence->to->format('Y-m-d'),

@@ -829,6 +829,30 @@ class Waybill extends Aggregate
         return $consumption;
     }
 
+    public function fuelSaved(): ?BigDecimal
+    {
+        $difference = $this->fuelConsumptionDifference();
+
+        return null !== $difference && $difference->isPositive() ? $difference : null;
+    }
+
+    public function fuelExcess(): ?BigDecimal
+    {
+        $difference = $this->fuelConsumptionDifference();
+
+        return null !== $difference && $difference->isNegative() ? $difference->negated() : null;
+    }
+
+    private function fuelConsumptionDifference(): ?BigDecimal
+    {
+        if (null === $this->odometerEndOrNull() || null === $this->fuel?->remainingOrNull() || null === $this->fuelRefilledOrNull()) {
+            return null;
+        }
+        $norm = $this->consumptionByNorm();
+
+        return null === $norm ? null : BigDecimal::of((string) $norm)->minus($this->fuelConsumed());
+    }
+
     private function supportedFuelType(Fuel $fuel): FuelType
     {
         $fuelType = FuelType::tryFrom($fuel->type());

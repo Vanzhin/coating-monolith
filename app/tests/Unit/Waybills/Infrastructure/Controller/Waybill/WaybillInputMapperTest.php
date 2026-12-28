@@ -7,7 +7,7 @@ namespace App\Tests\Unit\Waybills\Infrastructure\Controller\Waybill;
 use App\Shared\Domain\ValueObject\DateTimeInterval;
 use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Exception\AppException;
-use App\Waybills\Application\DTO\WaybillEditDataTransformer;
+use App\Waybills\Application\DTO\WaybillDTOTransformer;
 use App\Waybills\Application\Service\WaybillValuesBuilder;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
@@ -42,7 +42,7 @@ final class WaybillInputMapperTest extends TestCase
         $legacy = new Refuelings(new \App\Shared\Domain\Aggregate\ValueObject\PositiveNumber(4));
         $waybill->reviseDraft($waybill->period(), null, new Fuel('30.00000000000000000001', 20, $legacy, 'АИ-95'), null, $absence);
         $mapper = new WaybillFormMapper();
-        $input = $mapper->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1));
+        $input = $mapper->input((new WaybillDTOTransformer())->fromWaybill($waybill, 1));
         $input['fuelRemaining'] = '';
         $input['absences'] = [['from' => '2026-01-10T08:00', 'to' => '2026-01-11T18:00']];
 
@@ -68,7 +68,7 @@ final class WaybillInputMapperTest extends TestCase
         $operation = new FuelOperation(Uuid::v7(), $waybill->vehicle(), $date, FuelType::Ai95, BigDecimal::of('3.5'), FuelOperationType::Refueling);
         $waybill->reviseDraftWithRefuelingOperations($waybill->period(), null, new Fuel('30.00000000000000000001', 30, new Refuelings(), 'АИ-95'), null, new RefuelingOperations($operation));
         $mapper = new WaybillFormMapper();
-        $input = $mapper->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1));
+        $input = $mapper->input((new WaybillDTOTransformer())->fromWaybill($waybill, 1));
         $input['refuelings'][0]['date'] = '2026-01-10';
         $builder = new WaybillValuesBuilder();
         $inputMapper = new WaybillInputMapper();
@@ -89,7 +89,7 @@ final class WaybillInputMapperTest extends TestCase
         $trip = new RouteLog(Uuid::v7(), $waybill->vehicle(), null, $date, new Destination($location, 5), RouteLogOrigin::Manual);
         $waybill->setTrips($trip);
         $mapper = new WaybillFormMapper();
-        $input = $mapper->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1));
+        $input = $mapper->input((new WaybillDTOTransformer())->fromWaybill($waybill, 1));
         $input['trips'][0]['linked'] = '0';
         $input['trips'][0]['latitude'] = '';
         $input['trips'][0]['longitude'] = '';
@@ -120,7 +120,7 @@ final class WaybillInputMapperTest extends TestCase
             $location = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Лесная', '1');
             $trip = new RouteLog(Uuid::v7(), $waybill->vehicle(), null, $date, new Destination($location, 5), RouteLogOrigin::Manual);
             $waybill->setTrips($trip);
-            $input = (new WaybillFormMapper())->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1));
+            $input = (new WaybillFormMapper())->input((new WaybillDTOTransformer())->fromWaybill($waybill, 1));
             $input['trips'][0]['date'] = '2026-03-29T02:30';
             $input['refuelings'][0]['date'] = '2026-03-29T02:30';
             $mapper = new WaybillInputMapper();
@@ -131,7 +131,7 @@ final class WaybillInputMapperTest extends TestCase
             self::assertSame('UTC', $values->trips[0]->date->getTimezone()->getName());
             $absenceWaybill = $this->draft();
             $absenceWaybill->reviseDraft($period, null, new Fuel('30.00000000000000000001', 30, new Refuelings(), 'АИ-95'), null, $absence);
-            $absenceInput = (new WaybillFormMapper())->input((new WaybillEditDataTransformer())->fromWaybill($absenceWaybill, 1));
+            $absenceInput = (new WaybillFormMapper())->input((new WaybillDTOTransformer())->fromWaybill($absenceWaybill, 1));
             $absenceInput['absences'] = [['from' => '2026-03-29T02:30', 'to' => '2026-03-30T02:30']];
             $values = $builder->buildForUpdate($mapper->mapForUpdate($absenceInput), $absenceWaybill);
             self::assertSame('UTC', $values->absences[0]->from()->getTimezone()->getName());

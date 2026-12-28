@@ -11,7 +11,7 @@ use App\Shared\Infrastructure\Exception\AppException;
 use App\Tests\Support\RoutePreviewFixtureTrait;
 use App\Waybills\Application\DTO\LocationViewDTOTransformer;
 use App\Waybills\Application\DTO\VehicleDTO;
-use App\Waybills\Application\DTO\WaybillEditDataTransformer;
+use App\Waybills\Application\DTO\WaybillDTOTransformer;
 use App\Waybills\Application\Service\WaybillRouteBuilder;
 use App\Waybills\Application\Service\WaybillValues;
 use App\Waybills\Application\Service\WaybillValuesBuilder;
@@ -91,10 +91,10 @@ final class WaybillFormMapperTest extends TestCase
         $waybill = $this->draft();
         $mapper = new WaybillFormMapper();
 
-        self::assertSame('', $mapper->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1))['consumptionRate']);
+        self::assertSame('', $mapper->input((new WaybillDTOTransformer())->fromWaybill($waybill, 1))['consumptionRate']);
 
         $waybill->vehicle()->setConsumptionRate(new PositiveNumber(11.25));
-        $input = $mapper->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1));
+        $input = $mapper->input((new WaybillDTOTransformer())->fromWaybill($waybill, 1));
 
         self::assertSame('11.25', $input['consumptionRate']);
         self::assertSame('100', $input['initialOdometer']);
@@ -125,7 +125,7 @@ final class WaybillFormMapperTest extends TestCase
 
         $waybill = $this->draft();
         $previous = new RouteLog(Uuid::v7(), $waybill->vehicle(), null, $date, new Destination($this->location('Другая база'), 5), RouteLogOrigin::Manual);
-        self::assertSame('2026-01-30', $mapper->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1, $previous))['predecessorDate']);
+        self::assertSame('2026-01-30', $mapper->input((new WaybillDTOTransformer())->fromWaybill($waybill, 1, $previous))['predecessorDate']);
         self::assertSame('2026-01-30 18:00:00.123456+03:00', $previous->date->format('Y-m-d H:i:s.uP'));
     }
 
@@ -139,14 +139,14 @@ final class WaybillFormMapperTest extends TestCase
             self::assertSame('', $blank[$field], $field);
         }
         self::assertSame($blank, $mapper->createInput($vehicle)['blankTrip']);
-        self::assertSame($blank, $mapper->input((new WaybillEditDataTransformer())->fromWaybill($this->draft(), 1))['blankTrip']);
+        self::assertSame($blank, $mapper->input((new WaybillDTOTransformer())->fromWaybill($this->draft(), 1))['blankTrip']);
     }
 
     public function test_trip_structured_address_and_coordinates_survive_mapping(): void
     {
         $waybill = $this->draft();
         $mapper = new WaybillFormMapper();
-        $input = $mapper->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1));
+        $input = $mapper->input((new WaybillDTOTransformer())->fromWaybill($waybill, 1));
         $input['trips'] = [array_replace($mapper->blankTrip(), [
             'date' => '2026-01-10', 'distance' => '5', 'country' => 'Россия', 'city' => 'Москва', 'cityType' => 'city',
             'streetType' => 'lane', 'street' => 'Лесной', 'house' => '1', 'latitude' => '0', 'longitude' => '0',
@@ -169,7 +169,7 @@ final class WaybillFormMapperTest extends TestCase
         ]);
         $trip = new RouteLog(Uuid::v7(), $waybill->vehicle(), null, new \DateTimeImmutable('2026-01-10'), new Destination($location, 5), RouteLogOrigin::Automatic);
         $route = new Route($waybill->vehicle(), $trip, $trip);
-        $input = $mapper->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1));
+        $input = $mapper->input((new WaybillDTOTransformer())->fromWaybill($waybill, 1));
 
         $row = $mapper->withRoutePreview($input, $this->preview($route))['trips'][0];
         self::assertStringContainsString('|lane|', $row['seenAddress']);
@@ -193,7 +193,7 @@ final class WaybillFormMapperTest extends TestCase
         $first = new RouteLog(Uuid::v7(), $waybill->vehicle(), null, new \DateTimeImmutable('2026-01-10'), new Destination($location, 5), RouteLogOrigin::Manual);
         $return = new RouteLog(Uuid::v7(), $waybill->vehicle(), $first, new \DateTimeImmutable('2026-01-10'), new Destination($waybill->vehicle()->initialLocation(), 5), RouteLogOrigin::Manual);
         $second = new RouteLog(Uuid::v7(), $waybill->vehicle(), $return, new \DateTimeImmutable('2026-01-11'), new Destination($location, 5), RouteLogOrigin::Manual);
-        $input = $mapper->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1));
+        $input = $mapper->input((new WaybillDTOTransformer())->fromWaybill($waybill, 1));
         $input['trips'] = [
             array_replace($mapper->blankTrip(), ['locationId' => (string) $location->id, 'linked' => '1', 'locationProof' => 'first', 'coordinateOriginal' => 'first snapshot', 'latitude' => '1', 'longitude' => '2']),
             array_replace($mapper->blankTrip(), ['locationId' => (string) $location->id, 'linked' => '1', 'locationProof' => '', 'coordinateOriginal' => 'second snapshot', 'latitude' => '55', 'longitude' => '37']),
@@ -214,7 +214,7 @@ final class WaybillFormMapperTest extends TestCase
     {
         $waybill = $this->draft();
         $mapper = new WaybillFormMapper();
-        $input = $mapper->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1));
+        $input = $mapper->input((new WaybillDTOTransformer())->fromWaybill($waybill, 1));
         $input['trips'] = [['date' => '2026-01-10', 'distance' => '5', 'locationId' => (string) Uuid::v7(), 'linked' => '1']];
 
         self::assertTrue($this->values($mapper, $waybill, $input)->trips[0]->destination->location->isReference());
@@ -225,7 +225,7 @@ final class WaybillFormMapperTest extends TestCase
         $waybill = $this->draft();
         $mapper = new WaybillFormMapper();
         $id = Uuid::v7();
-        $input = $mapper->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1));
+        $input = $mapper->input((new WaybillDTOTransformer())->fromWaybill($waybill, 1));
         $input['trips'] = [['date' => '2026-01-10', 'distance' => '5', 'locationId' => (string) $id, 'linked' => '1', 'seenAddress' => 'Россия|Москва|city||Лесная|1|']];
 
         $location = $this->values($mapper, $waybill, $input)->trips[0]->destination->location;
@@ -238,7 +238,7 @@ final class WaybillFormMapperTest extends TestCase
     {
         $waybill = $this->draft();
         $mapper = new WaybillFormMapper();
-        $input = $mapper->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1));
+        $input = $mapper->input((new WaybillDTOTransformer())->fromWaybill($waybill, 1));
         $input['trips'] = [['date' => '2026-01-10', 'distance' => '5', 'locationId' => (string) Uuid::v7(), 'linked' => '1', 'seenAddress' => 'Россия|Москва|city||Старая|1|', 'country' => 'Россия', 'city' => 'Москва', 'cityType' => 'city', 'street' => 'Новая', 'house' => '1', 'latitude' => '0', 'longitude' => '0']];
 
         $location = $this->values($mapper, $waybill, $input)->trips[0]->destination->location;
@@ -257,7 +257,7 @@ final class WaybillFormMapperTest extends TestCase
         $location = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Лесная', '1', latitude: 55.0, longitude: 37.0, id: Uuid::v7());
         $trip = new RouteLog(Uuid::v7(), $waybill->vehicle(), null, new \DateTimeImmutable('2026-01-10'), new Destination($location, 5), RouteLogOrigin::Manual);
         $route = new Route($waybill->vehicle(), $trip, $trip);
-        $input = $mapper->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1));
+        $input = $mapper->input((new WaybillDTOTransformer())->fromWaybill($waybill, 1));
         $input['trips'] = [['id' => (string) $trip->id, 'locationId' => (string) $location->id, 'linked' => '1', 'locationProof' => 'old', 'coordinateOriginal' => '']];
 
         for ($attempt = 0; $attempt < 2; ++$attempt) {
@@ -276,7 +276,7 @@ final class WaybillFormMapperTest extends TestCase
         $mapper = new WaybillFormMapper();
         $location = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Лесная', '1', latitude: 1.0, longitude: 2.0, id: Uuid::v7());
         $trip = new RouteLog(Uuid::v7(), $waybill->vehicle(), null, new \DateTimeImmutable('2026-01-10'), new Destination($location, 5), RouteLogOrigin::Automatic);
-        $input = $mapper->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1));
+        $input = $mapper->input((new WaybillDTOTransformer())->fromWaybill($waybill, 1));
         $input['trips'] = [array_replace($mapper->blankTrip(), [
             'id' => (string) Uuid::v7(), 'locationId' => (string) $location->id, 'linked' => '1',
             'locationProof' => 'old-proof', 'latitude' => '1', 'longitude' => '2',
@@ -291,7 +291,7 @@ final class WaybillFormMapperTest extends TestCase
     {
         $waybill = $this->draft();
         $mapper = new WaybillFormMapper();
-        $input = $mapper->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1));
+        $input = $mapper->input((new WaybillDTOTransformer())->fromWaybill($waybill, 1));
         $input['trips'] = [['date' => '2026-01-10', 'distance' => '5', 'locationId' => (string) Uuid::v7(), 'linked' => '1', 'latitude' => '']];
 
         self::assertTrue($this->values($mapper, $waybill, $input)->trips[0]->destination->location->isReference());
@@ -301,7 +301,7 @@ final class WaybillFormMapperTest extends TestCase
     {
         $waybill = $this->draft();
         $mapper = new WaybillFormMapper();
-        $input = $mapper->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1));
+        $input = $mapper->input((new WaybillDTOTransformer())->fromWaybill($waybill, 1));
         $input['trips'] = [['date' => '2026-01-10', 'distance' => '5', 'locationId' => (string) Uuid::v7(), 'linked' => '1', 'latitude' => '', 'longitude' => '', 'coordinatesOmitted' => '1']];
 
         self::assertTrue($this->values($mapper, $waybill, $input)->trips[0]->destination->location->isReference());
@@ -321,7 +321,7 @@ final class WaybillFormMapperTest extends TestCase
         $waybill->setTrips($trip);
         $waybill->vehicle()->changeType(VehicleType::Truck);
         $mapper = new WaybillFormMapper();
-        $input = $mapper->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1));
+        $input = $mapper->input((new WaybillDTOTransformer())->fromWaybill($waybill, 1));
         self::assertSame('Модель', $input['vehicleModel']);
         self::assertSame('Грузовой', $input['vehicleType']);
         self::assertSame('a123bc77', $input['vehicleRegistrationNumber']);
@@ -346,7 +346,7 @@ final class WaybillFormMapperTest extends TestCase
     {
         $waybill = $this->draft();
         $mapper = new WaybillFormMapper();
-        $input = $mapper->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1));
+        $input = $mapper->input((new WaybillDTOTransformer())->fromWaybill($waybill, 1));
         $input['trips'] = [array_merge($mapper->blankTrip(), ['date' => '2026-01-10T12:00:00', 'distance' => '5', 'country' => 'Россия', 'city' => 'Москва'])];
 
         $command = $mapper->updateCommand((string) $waybill->getId(), $input);
@@ -363,7 +363,7 @@ final class WaybillFormMapperTest extends TestCase
         $trip = new RouteLog(Uuid::v7(), $waybill->vehicle(), null, new \DateTimeImmutable('2026-01-10'), new Destination($location, 5), RouteLogOrigin::Manual);
         $waybill->setTrips($trip);
         $mapper = new WaybillFormMapper();
-        $input = $mapper->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1));
+        $input = $mapper->input((new WaybillDTOTransformer())->fromWaybill($waybill, 1));
         $input['trips'][0]['latitude'] = '1';
         $input['trips'][0]['longitude'] = '2';
 
@@ -392,7 +392,7 @@ final class WaybillFormMapperTest extends TestCase
         $location = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Лесная', '1', id: Uuid::v7());
         $waybill->setTrips(new RouteLog(Uuid::v7(), $waybill->vehicle(), null, new \DateTimeImmutable('2026-01-10'), new Destination($location, 5), RouteLogOrigin::Manual));
         $mapper = new WaybillFormMapper();
-        $input = $mapper->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1));
+        $input = $mapper->input((new WaybillDTOTransformer())->fromWaybill($waybill, 1));
         $input['trips'][0]['seenAddress'] = 'Россия|Москва|city|Лесная|1|';
         unset($input['trips'][0]['streetType'], $input['trips'][0]['latitude'], $input['trips'][0]['longitude']);
 
@@ -421,7 +421,7 @@ final class WaybillFormMapperTest extends TestCase
         $trip = new RouteLog(Uuid::v7(), $waybill->vehicle(), null, new \DateTimeImmutable('2026-01-10'), new Destination($location, 5), RouteLogOrigin::Manual);
         $waybill->setTrips($trip);
         $mapper = new WaybillFormMapper();
-        $input = $mapper->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1));
+        $input = $mapper->input((new WaybillDTOTransformer())->fromWaybill($waybill, 1));
         $input['trips'][0]['locationProof'] = 'signed-snapshot';
         $input['trips'][0]['latitude'] = '0';
         $input['trips'][0]['longitude'] = '0';
@@ -445,7 +445,7 @@ final class WaybillFormMapperTest extends TestCase
         $location = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Лесная', '1', id: Uuid::v7());
         $waybill->setTrips(new RouteLog(Uuid::v7(), $waybill->vehicle(), null, new \DateTimeImmutable('2026-01-10'), new Destination($location, 5), RouteLogOrigin::Manual));
         $mapper = new WaybillFormMapper();
-        $input = $mapper->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1));
+        $input = $mapper->input((new WaybillDTOTransformer())->fromWaybill($waybill, 1));
         $input['trips'][0]['latitude'] = '1';
         $input['trips'][0]['longitude'] = '';
 
@@ -457,7 +457,7 @@ final class WaybillFormMapperTest extends TestCase
     {
         $waybill = $this->draft();
         $mapper = new WaybillFormMapper();
-        $input = $mapper->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1));
+        $input = $mapper->input((new WaybillDTOTransformer())->fromWaybill($waybill, 1));
         $input['refuelings'] = [['id' => '', 'date' => '2026-01-10', 'fuelType' => 'АИ-95', 'quantity' => '3.50000000000000000001']];
 
         $command = $mapper->updateCommand((string) $waybill->getId(), $input);
@@ -477,7 +477,7 @@ final class WaybillFormMapperTest extends TestCase
         $operation = new FuelOperation(Uuid::v7(), $waybill->vehicle(), $date, FuelType::Ai95, BigDecimal::of('0.123456789012345678901'), FuelOperationType::Refueling);
         $waybill->reviseDraftWithRefuelingOperations($waybill->period(), null, new Fuel('30.00000000000000000001', 30, new Refuelings(), 'АИ-95'), null, new RefuelingOperations($operation));
         $mapper = new WaybillFormMapper();
-        $input = $mapper->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1));
+        $input = $mapper->input((new WaybillDTOTransformer())->fromWaybill($waybill, 1));
         $input['refuelings'][0]['date'] = '2026-01-10';
 
         $command = $mapper->updateCommand((string) $waybill->getId(), $input);
@@ -494,7 +494,7 @@ final class WaybillFormMapperTest extends TestCase
         $waybill = $this->draft();
         $mapper = new WaybillFormMapper();
 
-        $command = $mapper->updateCommand((string) $waybill->getId(), $mapper->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1)));
+        $command = $mapper->updateCommand((string) $waybill->getId(), $mapper->input((new WaybillDTOTransformer())->fromWaybill($waybill, 1)));
         $values = (new WaybillValuesBuilder())->buildForUpdate($command->input, $waybill);
 
         self::assertSame('2026-01-01 00:00:00.000000', $values->period->from()->format('Y-m-d H:i:s.u'));
@@ -507,7 +507,7 @@ final class WaybillFormMapperTest extends TestCase
     {
         $waybill = $this->draft();
         $mapper = new WaybillFormMapper();
-        $input = $mapper->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1));
+        $input = $mapper->input((new WaybillDTOTransformer())->fromWaybill($waybill, 1));
         $input['from'] = '2026-02-01';
         $input['to'] = '2026-02-28';
 
@@ -525,7 +525,7 @@ final class WaybillFormMapperTest extends TestCase
         $to = new \DateTimeImmutable('2026-01-11 18:00:00.123456', new \DateTimeZone('Europe/Berlin'));
         $waybill->reviseDraft($waybill->period(), null, new Fuel('30.00000000000000000001', 30, new Refuelings(), 'АИ-95'), null, WaybillPeriod::fromDates($from, $to));
         $mapper = new WaybillFormMapper();
-        $input = $mapper->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1));
+        $input = $mapper->input((new WaybillDTOTransformer())->fromWaybill($waybill, 1));
         self::assertSame([['from' => '2026-01-10', 'to' => '2026-01-11']], $input['absences']);
 
         $command = $mapper->updateCommand((string) $waybill->getId(), $input);
@@ -557,7 +557,7 @@ final class WaybillFormMapperTest extends TestCase
         );
         $waybill->reviseDraft($waybill->period(), null, new Fuel('30.00000000000000000001', 30, new Refuelings(), 'АИ-95'), null, $original);
         $mapper = new WaybillFormMapper();
-        $input = $mapper->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1));
+        $input = $mapper->input((new WaybillDTOTransformer())->fromWaybill($waybill, 1));
         $input['absences'] = [
             ['from' => '2026-01-10', 'to' => '2026-01-12'],
             ['from' => '2026-01-15', 'to' => '2026-01-15'],
@@ -576,7 +576,7 @@ final class WaybillFormMapperTest extends TestCase
     {
         $waybill = $this->draft();
         $mapper = new WaybillFormMapper();
-        $input = $mapper->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1));
+        $input = $mapper->input((new WaybillDTOTransformer())->fromWaybill($waybill, 1));
         $input['absences'] = [['from' => '2026-01-10T08:00', 'to' => '2026-01-11T18:00']];
 
         $this->expectException(AppException::class);
@@ -595,7 +595,7 @@ final class WaybillFormMapperTest extends TestCase
         $second = WaybillPeriod::fromDates($from, $to);
         $waybill->reviseDraft($waybill->period(), null, new Fuel('30.00000000000000000001', 30, new Refuelings(), 'АИ-95'), null, $first, $second);
         $mapper = new WaybillFormMapper();
-        $input = $mapper->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1));
+        $input = $mapper->input((new WaybillDTOTransformer())->fromWaybill($waybill, 1));
         unset($input['absences'][0]);
         $input['absences'] = array_values($input['absences']);
 
@@ -629,7 +629,7 @@ final class WaybillFormMapperTest extends TestCase
         self::assertSame(42, $mapper->createCommand($vehicle->id, $input)->input->number);
 
         $waybill = $this->draft();
-        $edit = $mapper->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1));
+        $edit = $mapper->input((new WaybillDTOTransformer())->fromWaybill($waybill, 1));
         self::assertSame('1', $edit['number']);
         $edit['number'] = '7';
         self::assertSame(7, $mapper->updateCommand((string) $waybill->getId(), $edit)->input->number);
@@ -648,7 +648,7 @@ final class WaybillFormMapperTest extends TestCase
         $input['from'] = '2026-01-01';
         $input['to'] = '2026-01-31';
         $waybill = $this->draft();
-        $edit = $mapper->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1));
+        $edit = $mapper->input((new WaybillDTOTransformer())->fromWaybill($waybill, 1));
 
         foreach (['0' => 0, '-1' => -1, '2147483647' => Waybill::MAX_NUMBER, '2147483648' => Waybill::MAX_NUMBER + 1, '00042' => 42, '+7' => 7, (string) PHP_INT_MAX => PHP_INT_MAX, (string) PHP_INT_MIN => PHP_INT_MIN] as $raw => $expected) {
             $input['number'] = (string) $raw;
@@ -691,7 +691,7 @@ final class WaybillFormMapperTest extends TestCase
         $waybill = $this->draft();
         $mapper = new WaybillFormMapper();
 
-        $fuel = $this->values($mapper, $waybill, $mapper->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1)))->fuel;
+        $fuel = $this->values($mapper, $waybill, $mapper->input((new WaybillDTOTransformer())->fromWaybill($waybill, 1)))->fuel;
 
         self::assertNull($fuel);
     }
@@ -700,7 +700,7 @@ final class WaybillFormMapperTest extends TestCase
     {
         $waybill = $this->draft();
         $mapper = new WaybillFormMapper();
-        $input = $mapper->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1));
+        $input = $mapper->input((new WaybillDTOTransformer())->fromWaybill($waybill, 1));
         $input['fuelRemaining'] = '30';
 
         $fuel = $this->values($mapper, $waybill, $input)->fuel;
@@ -717,7 +717,7 @@ final class WaybillFormMapperTest extends TestCase
         $waybill->reviseDraft($waybill->period(), null, new Fuel('30.00000000000000000001', 30, $legacy, 'АИ-95'), null);
         $mapper = new WaybillFormMapper();
 
-        $command = $mapper->updateCommand((string) $waybill->getId(), $mapper->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1)));
+        $command = $mapper->updateCommand((string) $waybill->getId(), $mapper->input((new WaybillDTOTransformer())->fromWaybill($waybill, 1)));
         $values = (new WaybillValuesBuilder())->buildForUpdate($command->input, $waybill);
 
         self::assertNotNull($values->fuel);
@@ -728,7 +728,7 @@ final class WaybillFormMapperTest extends TestCase
     {
         $waybill = $this->draft();
         $mapper = new WaybillFormMapper();
-        $input = $mapper->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1));
+        $input = $mapper->input((new WaybillDTOTransformer())->fromWaybill($waybill, 1));
         $input['fuelRemaining'] = '0.123456789012345678901';
 
         $this->expectException(AppException::class);
@@ -743,7 +743,7 @@ final class WaybillFormMapperTest extends TestCase
         $waybill->setTrips($trip);
         $waybill->reviseDraft($waybill->period(), 105, new Fuel('30.00000000000000000001', 30, new Refuelings(), 'АИ-95'), $waybill->route());
         $mapper = new WaybillFormMapper();
-        $input = $mapper->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1));
+        $input = $mapper->input((new WaybillDTOTransformer())->fromWaybill($waybill, 1));
         $input['absences'] = [['from' => '2026-01-10', 'to' => '2026-01-10']];
         $command = $mapper->updateCommand((string) $waybill->getId(), $input);
         $values = (new WaybillValuesBuilder())->buildForUpdate($command->input, $waybill);
@@ -769,7 +769,7 @@ final class WaybillFormMapperTest extends TestCase
         $fuel = new Fuel('30.00000000000000000001', 30, new Refuelings(), 'АИ-95');
         $waybill->reviseDraftWithRefuelingOperations($waybill->period(), 100, $fuel, null, new RefuelingOperations($operation), $absence);
         $mapper = new WaybillFormMapper();
-        $command = $mapper->updateCommand((string) $waybill->getId(), $mapper->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1)));
+        $command = $mapper->updateCommand((string) $waybill->getId(), $mapper->input((new WaybillDTOTransformer())->fromWaybill($waybill, 1)));
         $values = (new WaybillValuesBuilder())->buildForUpdate($command->input, $waybill);
 
         try {
@@ -864,7 +864,7 @@ final class WaybillFormMapperTest extends TestCase
     {
         $waybill = $this->draft();
         $mapper = new WaybillFormMapper();
-        $input = $mapper->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1));
+        $input = $mapper->input((new WaybillDTOTransformer())->fromWaybill($waybill, 1));
         $input['destinationSelectionSubmitted'] = '1';
         $input['destinationSelectionMode'] = 'include';
         $input['destinationSelection'] = '[0]';
