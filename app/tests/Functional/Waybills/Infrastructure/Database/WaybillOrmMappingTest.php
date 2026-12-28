@@ -28,6 +28,7 @@ use App\Shared\Infrastructure\Database\Migrations\Version20261210000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261212000000;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Tests\Support\CreateWaybillFixtureTrait;
+use App\Tests\Support\RoutePreviewFixtureTrait;
 use App\Waybills\Application\DTO\TripInput;
 use App\Waybills\Application\DTO\WaybillEditDataTransformer;
 use App\Waybills\Application\DTO\WaybillFuelInput;
@@ -71,7 +72,6 @@ use App\Waybills\Domain\Repository\WaybillFilter;
 use App\Waybills\Domain\Service\Calendar\ProductionCalendar;
 use App\Waybills\Domain\Service\WaybillRouteFiller;
 use App\Waybills\Infrastructure\Controller\Waybill\WaybillFormMapper;
-use App\Waybills\Infrastructure\Mapper\LocationFormMapper;
 use App\Waybills\Infrastructure\Repository\LocationRepository;
 use App\Waybills\Infrastructure\Repository\VehicleRepository;
 use App\Waybills\Infrastructure\Repository\WaybillRepository;
@@ -91,6 +91,7 @@ use Symfony\Component\Uid\Uuid;
 final class WaybillOrmMappingTest extends KernelTestCase
 {
     use CreateWaybillFixtureTrait;
+    use RoutePreviewFixtureTrait;
 
     private Connection $connection;
     private EntityManager $em;
@@ -227,8 +228,8 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $expectedManualIds = [(string) $outward->id, (string) $back->id];
         $repository = new WaybillRepository($this->em, $this->connection);
         $builder = new WaybillRouteBuilder($repository);
-        $mapper = new WaybillFormMapper(new LocationFormMapper());
-        $input = $mapper->withRoute($mapper->input((new WaybillEditDataTransformer())->fromWaybill($draft, 1)), new Route($vehicle, $outward, $back));
+        $mapper = new WaybillFormMapper();
+        $input = $mapper->withRoutePreview($mapper->input((new WaybillEditDataTransformer())->fromWaybill($draft, 1)), $this->preview(new Route($vehicle, $outward, $back)));
         $input['trips'][0]['distance'] = '12';
         $settings = new RouteSettings($vehicle->initialLocation(), $destination);
         $filler = new WaybillRouteFiller();
@@ -240,7 +241,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
             self::assertTrue($filled->isSuccessful(), $filled->error() ?? '');
             $route = $filled->route();
             self::assertNotNull($route);
-            $input = $mapper->withRoute($input, $route);
+            $input = $mapper->withRoutePreview($input, $this->preview($route));
         }
 
         $route = $builder->build($draft, $period, null, true, ...(new WaybillValuesBuilder())->buildForUpdate($mapper->updateCommand((string) $draft->getId(), $input)->input, $draft)->trips);

@@ -29,7 +29,6 @@ use App\Waybills\Domain\Aggregate\Waybill\Waybill;
 use App\Waybills\Domain\Aggregate\Waybill\WaybillPeriod;
 use App\Waybills\Infrastructure\Controller\Waybill\WaybillFormMapper;
 use App\Waybills\Infrastructure\Controller\Waybill\WaybillInputMapper;
-use App\Waybills\Infrastructure\Mapper\LocationFormMapper;
 use Brick\Math\BigDecimal;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Uid\Uuid;
@@ -42,7 +41,7 @@ final class WaybillInputMapperTest extends TestCase
         $absence = WaybillPeriod::fromDates(new \DateTimeImmutable('2026-01-10 08:00:00.123456 Europe/Berlin'), new \DateTimeImmutable('2026-01-11 18:00:00.123456 Europe/Berlin'));
         $legacy = new Refuelings(new \App\Shared\Domain\Aggregate\ValueObject\PositiveNumber(4));
         $waybill->reviseDraft($waybill->period(), null, new Fuel('30.00000000000000000001', 20, $legacy, 'АИ-95'), null, $absence);
-        $mapper = new WaybillFormMapper(new LocationFormMapper());
+        $mapper = new WaybillFormMapper();
         $input = $mapper->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1));
         $input['fuelRemaining'] = '';
         $input['absences'] = [['from' => '2026-01-10T08:00', 'to' => '2026-01-11T18:00']];
@@ -68,7 +67,7 @@ final class WaybillInputMapperTest extends TestCase
         $date = new \DateTimeImmutable('2026-01-10 12:00:00.123456 Europe/Berlin');
         $operation = new FuelOperation(Uuid::v7(), $waybill->vehicle(), $date, FuelType::Ai95, BigDecimal::of('3.5'), FuelOperationType::Refueling);
         $waybill->reviseDraftWithRefuelingOperations($waybill->period(), null, new Fuel('30.00000000000000000001', 30, new Refuelings(), 'АИ-95'), null, new RefuelingOperations($operation));
-        $mapper = new WaybillFormMapper(new LocationFormMapper());
+        $mapper = new WaybillFormMapper();
         $input = $mapper->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1));
         $input['refuelings'][0]['date'] = '2026-01-10';
         $builder = new WaybillValuesBuilder();
@@ -89,7 +88,7 @@ final class WaybillInputMapperTest extends TestCase
         $location = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Лесная', '1', latitude: 55.0, longitude: 37.0);
         $trip = new RouteLog(Uuid::v7(), $waybill->vehicle(), null, $date, new Destination($location, 5), RouteLogOrigin::Manual);
         $waybill->setTrips($trip);
-        $mapper = new WaybillFormMapper(new LocationFormMapper());
+        $mapper = new WaybillFormMapper();
         $input = $mapper->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1));
         $input['trips'][0]['linked'] = '0';
         $input['trips'][0]['latitude'] = '';
@@ -121,7 +120,7 @@ final class WaybillInputMapperTest extends TestCase
             $location = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Лесная', '1');
             $trip = new RouteLog(Uuid::v7(), $waybill->vehicle(), null, $date, new Destination($location, 5), RouteLogOrigin::Manual);
             $waybill->setTrips($trip);
-            $input = (new WaybillFormMapper(new LocationFormMapper()))->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1));
+            $input = (new WaybillFormMapper())->input((new WaybillEditDataTransformer())->fromWaybill($waybill, 1));
             $input['trips'][0]['date'] = '2026-03-29T02:30';
             $input['refuelings'][0]['date'] = '2026-03-29T02:30';
             $mapper = new WaybillInputMapper();
@@ -132,7 +131,7 @@ final class WaybillInputMapperTest extends TestCase
             self::assertSame('UTC', $values->trips[0]->date->getTimezone()->getName());
             $absenceWaybill = $this->draft();
             $absenceWaybill->reviseDraft($period, null, new Fuel('30.00000000000000000001', 30, new Refuelings(), 'АИ-95'), null, $absence);
-            $absenceInput = (new WaybillFormMapper(new LocationFormMapper()))->input((new WaybillEditDataTransformer())->fromWaybill($absenceWaybill, 1));
+            $absenceInput = (new WaybillFormMapper())->input((new WaybillEditDataTransformer())->fromWaybill($absenceWaybill, 1));
             $absenceInput['absences'] = [['from' => '2026-03-29T02:30', 'to' => '2026-03-30T02:30']];
             $values = $builder->buildForUpdate($mapper->mapForUpdate($absenceInput), $absenceWaybill);
             self::assertSame('UTC', $values->absences[0]->from()->getTimezone()->getName());
@@ -210,7 +209,7 @@ final class WaybillInputMapperTest extends TestCase
 
     public function test_posted_legacy_address_presence_reaches_creation_and_builder(): void
     {
-        $mapper = new WaybillFormMapper(new LocationFormMapper());
+        $mapper = new WaybillFormMapper();
         $row = [
             'date' => '2026-01-10', 'distance' => '5', 'linked' => '1',
             'locationId' => '018f0741-20a1-7f11-a111-111111111111',

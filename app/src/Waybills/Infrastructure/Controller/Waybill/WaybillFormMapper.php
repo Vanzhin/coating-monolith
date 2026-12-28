@@ -14,18 +14,14 @@ use App\Waybills\Application\DTO\WaybillRoutePreviewDTO;
 use App\Waybills\Application\UseCase\Command\CreateWaybill\CreateWaybillCommand;
 use App\Waybills\Application\UseCase\Command\UpdateWaybill\UpdateWaybillCommand;
 use App\Waybills\Application\UseCase\Query\GetWaybillDriverRoutes\GetWaybillDriverRoutesResult;
-use App\Waybills\Domain\Aggregate\Route\Location;
-use App\Waybills\Domain\Aggregate\Route\Route;
 use App\Waybills\Domain\Aggregate\Route\RouteLogOrigin;
 use App\Waybills\Domain\Aggregate\Waybill\Waybill;
-use App\Waybills\Infrastructure\Mapper\LocationFormMapper;
 use Symfony\Component\HttpFoundation\InputBag;
 use Symfony\Component\Uid\Uuid;
 
 final class WaybillFormMapper
 {
     public function __construct(
-        private readonly LocationFormMapper $locationMapper,
         private readonly WaybillInputMapper $inputMapper = new WaybillInputMapper(),
     ) {
     }
@@ -173,34 +169,9 @@ final class WaybillFormMapper
         ];
     }
 
-    /**
-     * @param array<string, mixed> $input
-     *
-     * @return array<string, mixed>
-     */
-    public function withRoute(array $input, Route $route): array
-    {
-        return $this->withTripViews(
-            $input,
-            $this->tripViews($route),
-            $this->locationMapper->view($route->predecessor()?->destination->location ?? $route->vehicle()->currentLocation()),
-        );
-    }
-
     /** @param array<string, mixed> $input
      *  @return array<string, mixed> */
     public function withRoutePreview(array $input, WaybillRoutePreviewDTO $preview): array
-    {
-        return $this->withTripViews($input, $preview->trips, $preview->departure);
-    }
-
-    /**
-     * @param array<string, mixed>        $input
-     * @param list<WaybillPreviewTripDTO> $trips
-     *
-     * @return array<string, mixed>
-     */
-    private function withTripViews(array $input, array $trips, LocationViewDTO $departure): array
     {
         $previousRows = [];
         $newRows = [];
@@ -213,8 +184,8 @@ final class WaybillFormMapper
                 }
             }
         }
-        $input['trips'] = $this->tripRowsFromViews($trips, $previousRows, $newRows);
-        $input['initialLocation'] = get_object_vars($departure);
+        $input['trips'] = $this->tripRowsFromViews($preview->trips, $previousRows, $newRows);
+        $input['initialLocation'] = get_object_vars($preview->departure);
 
         return $input;
     }
@@ -454,20 +425,6 @@ final class WaybillFormMapper
         return array_keys($ids);
     }
 
-    /** @return list<WaybillPreviewTripDTO> */
-    private function tripViews(Route $route): array
-    {
-        $views = [];
-        foreach ($route->logs() as $trip) {
-            $views[] = new WaybillPreviewTripDTO(
-                (string) $trip->id, $trip->date, $this->locationMapper->view($trip->destination->location),
-                $trip->distanceInKilometers(), $trip->origin->value, null,
-            );
-        }
-
-        return $views;
-    }
-
     /**
      * @param list<WaybillPreviewTripDTO>              $trips
      * @param array<string, array<string, mixed>>|null $previousRows
@@ -641,19 +598,6 @@ final class WaybillFormMapper
     public function updateCommand(string $waybillId, array $input): UpdateWaybillCommand
     {
         return new UpdateWaybillCommand($waybillId, $this->version($this->text($input, 'version')), $this->inputMapper->mapForUpdate($input));
-    }
-
-    public function addressKey(Location $location): string
-    {
-        return implode('|', [
-            $location->country,
-            null === $location->city ? '' : $location->city->name,
-            null === $location->city || null === $location->city->type ? '' : $location->city->type->value,
-            $location->streetType->value ?? '',
-            $location->street,
-            $location->house,
-            $location->enterprise ?? '',
-        ]);
     }
 
     /** @param array<string, mixed> $address */

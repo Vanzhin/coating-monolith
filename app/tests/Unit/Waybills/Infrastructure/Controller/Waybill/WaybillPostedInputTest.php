@@ -6,7 +6,6 @@ namespace App\Tests\Unit\Waybills\Infrastructure\Controller\Waybill;
 
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Waybills\Infrastructure\Controller\Waybill\WaybillFormMapper;
-use App\Waybills\Infrastructure\Mapper\LocationFormMapper;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\Exception\BadRequestException;
 
@@ -14,7 +13,7 @@ final class WaybillPostedInputTest extends TestCase
 {
     public function test_legacy_addresses_and_coordinates_preserve_presence_and_order(): void
     {
-        $mapper = new WaybillFormMapper(new LocationFormMapper());
+        $mapper = new WaybillFormMapper();
         $posted = $this->posted();
         $posted['trips'] = [
             ['linked' => '1', 'seenAddress' => 'Россия|Москва|city|Лесная|1|', 'country' => 'Россия', 'city' => 'Москва', 'cityType' => 'city', 'street' => 'Лесная', 'house' => '1'],
@@ -48,7 +47,7 @@ final class WaybillPostedInputTest extends TestCase
 
     public function test_partial_rows_are_not_appended_on_each_failure(): void
     {
-        $mapper = new WaybillFormMapper(new LocationFormMapper());
+        $mapper = new WaybillFormMapper();
         foreach (['trips', 'refuelings', 'absences'] as $section) {
             $posted = $this->posted();
             $posted['trips'] = [['date' => 'first']];
@@ -74,7 +73,7 @@ final class WaybillPostedInputTest extends TestCase
 
     public function test_scalar_and_collection_errors_preserve_preceding_mutations(): void
     {
-        $mapper = new WaybillFormMapper(new LocationFormMapper());
+        $mapper = new WaybillFormMapper();
         $posted = $this->posted();
         $posted['number'] = '7';
         $posted['to'] = [];
@@ -100,7 +99,7 @@ final class WaybillPostedInputTest extends TestCase
 
     public function test_missing_fields_and_markers_fail_after_mapping_in_original_order(): void
     {
-        $mapper = new WaybillFormMapper(new LocationFormMapper());
+        $mapper = new WaybillFormMapper();
         foreach ([
             ['from', 'Форма заполнена не полностью.'],
             ['tripsSubmitted', 'Список поездок не был передан.'],
@@ -135,7 +134,7 @@ final class WaybillPostedInputTest extends TestCase
         $posted['initialOdometer'] = 0;
         $posted['initialFuel'] = '30';
         $input = ['version' => 'old', 'initialOdometer' => '100', 'initialFuel' => '20'];
-        (new WaybillFormMapper(new LocationFormMapper()))->postedInput($posted, $input, creating: true);
+        (new WaybillFormMapper())->postedInput($posted, $input, creating: true);
         self::assertSame('100', $input['initialOdometer']);
         self::assertSame('20', $input['initialFuel']);
         self::assertSame('old', $input['version']);

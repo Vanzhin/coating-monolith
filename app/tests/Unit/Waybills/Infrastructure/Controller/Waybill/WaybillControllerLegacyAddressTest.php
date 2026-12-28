@@ -6,7 +6,6 @@ namespace App\Tests\Unit\Waybills\Infrastructure\Controller\Waybill;
 
 use App\Waybills\Application\Service\WaybillValuesBuilder;
 use App\Waybills\Infrastructure\Controller\Waybill\WaybillFormMapper;
-use App\Waybills\Infrastructure\Mapper\LocationFormMapper;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Uid\Uuid;
 
@@ -30,8 +29,7 @@ final class WaybillControllerLegacyAddressTest extends TestCase
             'tripsSubmitted' => '1', 'refuelingsSubmitted' => '1', 'absencesSubmitted' => '1',
             'trips' => [$row, $edited, $explicitType],
         ];
-        $locationMapper = new LocationFormMapper();
-        $mapper = new WaybillFormMapper($locationMapper);
+        $mapper = new WaybillFormMapper();
         $input = [];
         $mapper->postedInput($posted, $input);
 
