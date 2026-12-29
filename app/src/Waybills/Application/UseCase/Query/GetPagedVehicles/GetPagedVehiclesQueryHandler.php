@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace App\Waybills\Application\UseCase\Query\GetPagedVehicles;
 
 use App\Shared\Application\Query\QueryHandlerInterface;
-use App\Shared\Domain\Repository\PaginationResult;
+use App\Shared\Application\Service\ServiceError;
+use App\Shared\Domain\Repository\Pager;
 use App\Shared\Infrastructure\Exception\ForbiddenException;
+use App\Waybills\Application\DTO\PagedVehiclesDTO;
 use App\Waybills\Application\DTO\VehicleListItem;
 use App\Waybills\Application\Service\AccessControl\VehicleAccessControl;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelType;
@@ -20,25 +22,25 @@ final readonly class GetPagedVehiclesQueryHandler implements QueryHandlerInterfa
     {
     }
 
-    public function __invoke(GetPagedVehiclesQuery $query): PaginationResult
+    public function __invoke(GetPagedVehiclesQuery $query): GetPagedVehiclesResult
     {
         if (!$this->access->canAccess()) {
-            throw new ForbiddenException();
+            $exception = new ForbiddenException();
+
+            return new GetPagedVehiclesResult(new ServiceError($exception->getMessage(), $exception->getCode()));
         }
 
-        $filter = $query->filter;
+        $driverOwnerId = $query->driverOwnerId;
+        $availableToOwnerId = $query->availableToOwnerId;
         if ($query->currentDriverOnly || $query->availableToCurrentDriver) {
             $currentUserId = $this->access->currentUserId();
-            $filter = new VehicleFilter(
-                $filter->search,
-                $filter->pager,
-                $query->currentDriverOnly ? $currentUserId : $filter->driverOwnerId,
-                $query->availableToCurrentDriver ? $currentUserId : $filter->availableToOwnerId,
-            );
+            $driverOwnerId = $query->currentDriverOnly ? $currentUserId : $driverOwnerId;
+            $availableToOwnerId = $query->availableToCurrentDriver ? $currentUserId : $availableToOwnerId;
         }
+        $filter = new VehicleFilter($query->search, Pager::fromPage($query->page, $query->limit), $driverOwnerId, $availableToOwnerId);
         $result = $this->vehicles->findByFilter($filter);
 
-        return new PaginationResult(array_map(fn (Vehicle $vehicle): VehicleListItem => new VehicleListItem(
+        return new GetPagedVehiclesResult(new PagedVehiclesDTO(array_map(fn (Vehicle $vehicle): VehicleListItem => new VehicleListItem(
             $vehicle->getId(),
             $vehicle->getModel(),
             $vehicle->getRegistrationNumber()->value(),
@@ -48,6 +50,6 @@ final readonly class GetPagedVehiclesQueryHandler implements QueryHandlerInterfa
             $vehicle->driver()?->getDriverDetails()->fullName->fullString(),
             null !== $vehicle->driver(),
             $this->access->canLeave($vehicle),
-        ), $result->items), $result->total);
+        ), $result->items), $result->total));
     }
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Waybills\Infrastructure\Controller\Vehicle;
 
 use App\Shared\Infrastructure\Exception\AppException;
+use App\Waybills\Application\DTO\LocationViewDTOTransformer;
 use App\Waybills\Application\DTO\VehicleDTO;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Settlement;
@@ -20,7 +21,7 @@ final class VehicleFormMapperTest extends TestCase
 {
     public function test_displays_saved_registration_number_in_uppercase(): void
     {
-        $vehicle = new VehicleDTO('id', 'Модель', 'a123bc77', [], null, null, null, new Location('Россия', new Settlement('База', SettlementType::City), 'Транспортная', '1'));
+        $vehicle = new VehicleDTO('id', 'Модель', 'a123bc77', [], null, null, null, (new LocationViewDTOTransformer())->fromLocation(new Location('Россия', new Settlement('База', SettlementType::City), 'Транспортная', '1')));
 
         self::assertSame('A123BC77', (new VehicleFormMapper(new LocationFormMapper()))->vehicleInput($vehicle)['registrationNumber']);
     }

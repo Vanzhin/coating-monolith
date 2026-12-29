@@ -7,8 +7,12 @@ namespace App\Waybills\Application\UseCase\Query\GetWaybillDriverRoutes;
 use App\Shared\Application\Query\QueryHandlerInterface;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Shared\Infrastructure\Exception\ForbiddenException;
+use App\Waybills\Application\DTO\LocationViewDTOTransformer;
+use App\Waybills\Application\DTO\WaybillDestinationDTO;
+use App\Waybills\Application\DTO\WaybillRouteSettingsDTO;
 use App\Waybills\Application\Service\AccessControl\WaybillAccessControl;
 use App\Waybills\Application\Service\LocationCatalog;
+use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Repository\VehicleRepositoryInterface;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -19,7 +23,7 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final readonly class GetWaybillDriverRoutesQueryHandler implements QueryHandlerInterface
 {
-    public function __construct(private VehicleRepositoryInterface $vehicles, private WaybillAccessControl $access, private LocationCatalog $locations)
+    public function __construct(private VehicleRepositoryInterface $vehicles, private WaybillAccessControl $access, private LocationCatalog $locations, private LocationViewDTOTransformer $transformer)
     {
     }
 
@@ -29,7 +33,7 @@ final readonly class GetWaybillDriverRoutesQueryHandler implements QueryHandlerI
             ?? throw new AppException('Автомобиль не найден.', Response::HTTP_NOT_FOUND);
         if ($query->forCreation) {
             if (!$this->access->canCreateFor($vehicle)) {
-                return new GetWaybillDriverRoutesResult(null, null, null);
+                return new GetWaybillDriverRoutesResult(null, false);
             }
         } elseif (!$this->access->canEdit($vehicle)) {
             throw new ForbiddenException();
@@ -37,10 +41,18 @@ final readonly class GetWaybillDriverRoutesQueryHandler implements QueryHandlerI
 
         $driver = $vehicle->driver();
 
+        $settings = $driver?->getRouteSettings();
+        if (null === $settings) {
+            return new GetWaybillDriverRoutesResult(null, false);
+        }
+        $settings = $this->locations->actualizeSettings($settings);
+        $destinations = array_map(fn (Destination $destination): WaybillDestinationDTO => new WaybillDestinationDTO(
+            $this->transformer->fromLocation($destination->location), $destination->distance, $destination->enterprise,
+        ), $settings->destinations());
+
         return new GetWaybillDriverRoutesResult(
-            $driver?->getId(),
-            $driver?->getOwnerId(),
-            null === $driver?->getRouteSettings() ? null : $this->locations->actualizeSettings($driver->getRouteSettings()),
+            new WaybillRouteSettingsDTO($this->transformer->fromLocation($settings->base), $destinations),
+            $driver->getOwnerId() === $this->access->currentUserId(),
         );
     }
 }

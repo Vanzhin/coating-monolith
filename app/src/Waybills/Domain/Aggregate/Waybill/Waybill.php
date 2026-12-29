@@ -22,7 +22,6 @@ use App\Waybills\Domain\Aggregate\Vehicle\Vehicle;
 use App\Waybills\Domain\Aggregate\Vehicle\VehicleType;
 use App\Waybills\Domain\Aggregate\Waybill\Fuel\Fuel;
 use Brick\Math\BigDecimal;
-use Brick\Math\Exception\MathException;
 use Symfony\Component\Uid\Uuid;
 
 class Waybill extends Aggregate
@@ -321,18 +320,6 @@ class Waybill extends Aggregate
         $this->assertCanSave($vehicle);
         if ($this->odometerStart !== $vehicle->currentOdometer() || !$this->fuelStart->isEqualTo($vehicle->fuelRemaining())) {
             throw new AppException('Показания автомобиля изменились. Создайте путевой лист заново.');
-        }
-    }
-
-    public function assertInitialReadingsMatchEntered(?int $odometer, ?string $fuel): void
-    {
-        try {
-            $fuelMatches = null === $fuel || $this->fuelStart->isEqualTo($fuel);
-        } catch (MathException $exception) {
-            throw new AppException('Некорректный начальный остаток топлива.', previous: $exception);
-        }
-        if ((null !== $odometer && $this->odometerStart !== $odometer) || !$fuelMatches) {
-            throw new AppException('Показания автомобиля изменились. Обновите страницу и проверьте введённые данные.');
         }
     }
 
@@ -840,6 +827,30 @@ class Waybill extends Aggregate
         }
 
         return $consumption;
+    }
+
+    public function fuelSaved(): ?BigDecimal
+    {
+        $difference = $this->fuelConsumptionDifference();
+
+        return null !== $difference && $difference->isPositive() ? $difference : null;
+    }
+
+    public function fuelExcess(): ?BigDecimal
+    {
+        $difference = $this->fuelConsumptionDifference();
+
+        return null !== $difference && $difference->isNegative() ? $difference->negated() : null;
+    }
+
+    private function fuelConsumptionDifference(): ?BigDecimal
+    {
+        if (null === $this->odometerEndOrNull() || null === $this->fuel?->remainingOrNull() || null === $this->fuelRefilledOrNull()) {
+            return null;
+        }
+        $norm = $this->consumptionByNorm();
+
+        return null === $norm ? null : BigDecimal::of((string) $norm)->minus($this->fuelConsumed());
     }
 
     private function supportedFuelType(Fuel $fuel): FuelType

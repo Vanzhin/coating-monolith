@@ -852,22 +852,22 @@ test('waybill layout and dynamic trips work at mobile, tablet and desktop widths
         await send('Runtime.evaluate', { expression: `(async () => {
             const modal = document.querySelector('#destinationSelectionModal');
             const waitFor = (event) => new Promise((resolve) => modal.addEventListener(event, resolve, { once: true }));
-            document.querySelector('input[name="destinationSnapshotSignature"]').value = '';
             const shown = waitFor('shown.bs.modal');
             document.querySelector('[data-action="click->destination-selection#open"]').click();
             await shown;
-            window.staleSelectionWasCleared = Array.from(modal.querySelectorAll('.wb-select-row input')).every((box) => !box.checked);
+            modal.querySelector('[data-action="click->destination-selection#clearAll"]').click();
+            window.selectionWasCleared = Array.from(modal.querySelectorAll('.wb-select-row input')).every((box) => !box.checked);
             modal.querySelector('[data-action="click->destination-selection#selectAll"]').click();
             const hidden = waitFor('hidden.bs.modal');
             document.querySelector('#destinationSelectionModal [data-action="click->destination-selection#apply"]').click();
             await hidden;
         })()`, awaitPromise: true });
         evaluation = await send('Runtime.evaluate', { expression: `JSON.stringify({
-            restored: document.querySelector('input[name="destinationSnapshotSignature"]').value === document.querySelector('.wb-sheet-screen').dataset.destinationCurrentSignature,
-            staleSelectionWasCleared: window.staleSelectionWasCleared,
+            mode: document.querySelector('input[name="destinationSelectionMode"]').value,
+            selectionWasCleared: window.selectionWasCleared,
             errors: window.realMarkupErrors,
         })`, returnByValue: true });
-        assert.deepEqual(JSON.parse(evaluation.result.value), { restored: true, staleSelectionWasCleared: true, errors: [] }, 'Explicit apply signs the fresh snapshot instead of reusing stale indexes');
+        assert.deepEqual(JSON.parse(evaluation.result.value), { mode: 'all', selectionWasCleared: true, errors: [] }, 'Explicit apply saves the current selection');
 
         await send('Runtime.evaluate', { expression: `(async () => {
             const modal = document.querySelector('#destinationSelectionModal');
@@ -907,14 +907,70 @@ test('waybill layout and dynamic trips work at mobile, tablet and desktop widths
             card: document.querySelector('[data-destination-selection-target="cardState"]').textContent,
             cardText: document.querySelector('.wb-autopick-selection').textContent,
             focus: document.activeElement === document.querySelector('[data-action="click->destination-selection#open"]'),
+            secondId: document.querySelector('#destinationSelectionModal .wb-select-row:nth-child(2)').dataset.destinationId,
             focusElement: document.activeElement?.outerHTML?.slice(0, 400),
         })`, returnByValue: true });
-        const { focusElement, cardText, ...selectionState } = JSON.parse(evaluation.result.value);
+        const { focusElement, cardText, secondId, ...selectionState } = JSON.parse(evaluation.result.value);
         assert.doesNotMatch(cardText, /Первая|Вторая/, 'The card does not list destination names');
         assert.deepEqual(selectionState, {
             errors: [], cancelled: 'all', reopened: true, empty: true,
-            mode: 'include', indexes: '[1]', card: 'Выбрано 1 из 2', focus: true,
+            mode: 'include', indexes: JSON.stringify([secondId]), card: 'Выбрано 1 из 2', focus: true,
         }, `Real destination modal keeps draft semantics, search, compact selection and focus; active: ${focusElement}`);
+
+        await openRealMarkup('creating');
+        const stalePreview = await send('Runtime.evaluate', { expression: `(async () => {
+            const screen = document.querySelector('.wb-sheet-screen');
+            const form = document.querySelector('#waybill-form');
+            const route = window.Stimulus.getControllerForElementAndIdentifier(screen, 'route-destination-modal');
+            const waybill = window.Stimulus.getControllerForElementAndIdentifier(form, 'waybill-form');
+            const list = document.querySelector('[data-destination-selection-target="list"]');
+            const replacement = list.cloneNode(true);
+            const replacementRows = replacement.querySelectorAll('.wb-select-row');
+            replacementRows[0].remove();
+            const remainingId = replacementRows[1].dataset.destinationId;
+            form.querySelector('input[name="destinationSelectionMode"]').value = 'include';
+            form.querySelector('input[name="destinationSelection"]').value = JSON.stringify([list.querySelector('.wb-select-row').dataset.destinationId]);
+            form.querySelector('input[name="number"]').value = '741';
+            form.querySelector('input[name="odometerEnd"]').value = '130';
+            form.querySelector('#sec-trips button.wb-add[data-waybill-form-kind-param="trip"]').click();
+            await new Promise(resolve => setTimeout(resolve, 300));
+            const trips = form.querySelector('#trip-rows');
+            trips.querySelector('input[name$="[distance]"]').value = '17';
+            const originalTrips = trips.innerHTML;
+            const calls = [];
+            window.fetch = async (url, options) => {
+                calls.push({ url: String(url), method: options.method || 'GET' });
+                if (calls.length === 1) return { ok: false, json: async () => ({ error: 'destination_selection_outdated', message: 'Направление отсутствует.' }) };
+                return { ok: true, json: async () => ({ result: 'success', data: {
+                    html: route.listTarget.innerHTML, selectionHtml: replacement.innerHTML, count: 1,
+                } }) };
+            };
+            const button = form.querySelector('[data-action="click->waybill-form#previewRoute"]');
+            await waybill.previewRoute({ preventDefault() {}, currentTarget: button });
+            const before = {
+                count: list.querySelectorAll('.wb-select-row').length,
+                number: form.querySelector('input[name="number"]').value,
+                odometer: form.querySelector('input[name="odometerEnd"]').value,
+                distance: trips.querySelector('input[name$="[distance]"]').value,
+                tripsUnchanged: trips.innerHTML === originalTrips,
+                notice: document.querySelector('.flash-messages').textContent.includes('Список направлений обновлён'),
+            };
+            const modal = document.querySelector('#destinationSelectionModal');
+            const shown = new Promise(resolve => modal.addEventListener('shown.bs.modal', resolve, { once: true }));
+            screen.querySelector('[data-action="click->destination-selection#open"]').click();
+            await shown;
+            modal.querySelector('[data-action="click->destination-selection#selectAll"]').click();
+            const hidden = new Promise(resolve => modal.addEventListener('hidden.bs.modal', resolve, { once: true }));
+            modal.querySelector('[data-action="click->destination-selection#apply"]').click();
+            await hidden;
+            return JSON.stringify({ before, calls, remainingId, mode: form.querySelector('input[name="destinationSelectionMode"]').value, errors: window.realMarkupErrors });
+        })()`, awaitPromise: true, returnByValue: true });
+        const staleState = JSON.parse(stalePreview.result.value);
+        assert.deepEqual(staleState.before, { count: 1, number: '741', odometer: '130', distance: '17', tripsUnchanged: true, notice: true });
+        assert.deepEqual(staleState.calls.map((call) => call.method), ['POST', 'GET']);
+        assert.notEqual(staleState.remainingId, '');
+        assert.equal(staleState.mode, 'all');
+        assert.deepEqual(staleState.errors, []);
 
         for (const operation of ['add', 'update', 'delete']) {
             await openRealMarkup('creating');
@@ -972,7 +1028,6 @@ test('waybill layout and dynamic trips work at mobile, tablet and desktop widths
                 return JSON.stringify({ before, after: {
                     mode: form.querySelector('input[name="destinationSelectionMode"]').value,
                     indexes: form.querySelector('input[name="destinationSelection"]').value,
-                    signature: form.querySelector('input[name="destinationSnapshotSignature"]').value,
                 }, errors: window.realMarkupErrors });
             })()`, awaitPromise: true, returnByValue: true });
             const state = JSON.parse(response.result.value);
@@ -981,9 +1036,8 @@ test('waybill layout and dynamic trips work at mobile, tablet and desktop widths
                 checks: operation === 'add' ? [false, true, false] : operation === 'delete' ? [true] : [false, true],
                 mode: 'all', card: `Все ${count} ${count === 1 ? 'направление' : 'направления'}`, notice: true, disabled: false, focus: true, odometer: '456',
             }, `${operation}: draft survives without changing the applied selection`);
-            assert.equal(state.after.signature, 'new-signature', operation);
-            if (operation === 'delete') assert.deepEqual(state.after, { mode: 'all', indexes: '[]', signature: 'new-signature' });
-            else assert.deepEqual(state.after, { mode: 'include', indexes: '[1]', signature: 'new-signature' });
+            if (operation === 'delete') assert.deepEqual(state.after, { mode: 'all', indexes: '[]' });
+            else assert.deepEqual(state.after, { mode: 'include', indexes: '["second"]' });
             assert.deepEqual(state.errors, [], operation);
         }
 
@@ -1001,7 +1055,6 @@ test('waybill layout and dynamic trips work at mobile, tablet and desktop widths
             nextRows[0].before(nextRows[1]);
             updated.querySelectorAll('.wb-select-row').forEach((row, index) => { row.dataset.destinationIndex = String(index); });
             const form = document.querySelector('#waybill-form');
-            const oldSignature = form.querySelector('input[name="destinationSnapshotSignature"]').value;
             let rejectSave, finishRefresh, refreshStarted;
             const refreshPending = new Promise((resolve) => { refreshStarted = resolve; });
             let calls = 0;
@@ -1027,19 +1080,17 @@ test('waybill layout and dynamic trips work at mobile, tablet and desktop widths
             await request;
             const before = {
                 checks: Array.from(list.querySelectorAll('input[type="checkbox"]'), (box) => box.checked),
-                signatureUnchanged: form.querySelector('input[name="destinationSnapshotSignature"]').value === oldSignature,
                 card: screen.querySelector('[data-destination-selection-target="cardState"]').textContent,
                 notice: !modal.querySelector('[data-destination-selection-target="updateNotice"]').hidden,
             };
             modal.querySelector('[data-destination-selection-target="applyButton"]').click();
             return JSON.stringify({ before, after: {
                 indexes: form.querySelector('input[name="destinationSelection"]').value,
-                signature: form.querySelector('input[name="destinationSnapshotSignature"]').value,
             }, errors: window.realMarkupErrors });
         })()`, awaitPromise: true, returnByValue: true });
         assert.deepEqual(JSON.parse(recoveredSelection.result.value), {
-            before: { checks: [false, true], signatureUnchanged: true, card: 'Направления не выбраны', notice: true },
-            after: { indexes: '[1]', signature: 'recovered-signature' }, errors: [],
+            before: { checks: [false, true], card: 'Все 2 направления', notice: true },
+            after: { indexes: '["first"]' }, errors: [],
         }, 'Network recovery keeps the open draft and does not confirm a changed route snapshot');
 
         await openRealMarkup('creating');
@@ -1053,7 +1104,6 @@ test('waybill layout and dynamic trips work at mobile, tablet and desktop widths
             const updated = list.cloneNode(true);
             updated.querySelectorAll('.wb-select-row')[1].remove();
             const form = document.querySelector('#waybill-form');
-            const oldSignature = form.querySelector('input[name="destinationSnapshotSignature"]').value;
             let finish;
             window.fetch = () => new Promise((resolve) => { finish = resolve; });
             const request = route.send(document.querySelector('#routeDestinationModal form'), route.modalTarget);
@@ -1071,7 +1121,6 @@ test('waybill layout and dynamic trips work at mobile, tablet and desktop widths
             const before = {
                 checks: Array.from(list.querySelectorAll('input[type="checkbox"]'), (box) => box.checked),
                 disabled: apply.disabled,
-                signatureUnchanged: form.querySelector('input[name="destinationSnapshotSignature"]').value === oldSignature,
                 notice: modal.querySelector('[data-destination-selection-target="noticeMessage"]').textContent,
             };
             modal.querySelector('[data-destination-selection-target="refreshButton"]').click();
@@ -1082,25 +1131,22 @@ test('waybill layout and dynamic trips work at mobile, tablet and desktop widths
                 previousHidden: modal.querySelector('[data-destination-selection-target="previousContainer"]').hidden,
                 previousOpen: modal.querySelector('[data-destination-selection-target="previousContainer"]').open,
                 previousMaxHeight: getComputedStyle(modal.querySelector('[data-destination-selection-target="previousSelection"]')).maxHeight,
-                signatureUnchanged: form.querySelector('input[name="destinationSnapshotSignature"]').value === oldSignature,
             };
             list.querySelector('input[type="checkbox"]').checked = true;
             apply.click();
-            return JSON.stringify({ before, after, signature: form.querySelector('input[name="destinationSnapshotSignature"]').value, errors: window.realMarkupErrors });
+            return JSON.stringify({ before, after, mode: form.querySelector('input[name="destinationSelectionMode"]').value, errors: window.realMarkupErrors });
         })()`, awaitPromise: true, returnByValue: true });
         const ambiguous = JSON.parse(ambiguousSelection.result.value);
         assert.deepEqual(ambiguous.before.checks, [false, true]);
         assert.equal(ambiguous.before.disabled, true);
-        assert.equal(ambiguous.before.signatureUnchanged, true);
         assert.match(ambiguous.before.notice, /однозначно перенести отметки нельзя/);
         assert.deepEqual(ambiguous.after.checks, [false]);
         assert.equal(ambiguous.after.disabled, false);
-        assert.equal(ambiguous.after.signatureUnchanged, true);
         assert.match(ambiguous.after.previous, /Вторая.*выбрано/);
         assert.equal(ambiguous.after.previousHidden, false);
         assert.equal(ambiguous.after.previousOpen, false);
         assert.equal(ambiguous.after.previousMaxHeight, '220px');
-        assert.equal(ambiguous.signature, 'new-signature');
+        assert.equal(ambiguous.mode, 'all');
         assert.deepEqual(ambiguous.errors, []);
 
         await openRealMarkup('creating', '#trips');

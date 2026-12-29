@@ -179,6 +179,66 @@ export default class WaybillFormController extends Controller {
         this.element?.querySelectorAll?.('[data-waybill-form-js-control]').forEach((control) => { control.hidden = false; });
     }
 
+    async previewRoute(event) {
+        event.preventDefault();
+        const button = event.currentTarget;
+        if (button.disabled) return;
+        button.disabled = true;
+        const data = new FormData(this.element);
+        const snapshot = JSON.stringify(Array.from(data.entries()));
+        let changed = false;
+        const markChanged = () => { changed = true; };
+        this.element.addEventListener('input', markChanged, true);
+        this.element.addEventListener('change', markChanged, true);
+        try {
+            const response = await fetch(button.dataset.previewUrl, {
+                method: 'POST', body: data, headers: { Accept: 'application/json' }, cache: 'no-store',
+            });
+            const result = await response.json();
+            if (!response.ok) {
+                if (result.error === 'destination_selection_outdated') {
+                    if (changed || snapshot !== JSON.stringify(Array.from(new FormData(this.element).entries())) || this.element.isConnected === false) {
+                        showToast('Форма изменилась во время подбора. Проверьте выбор и повторите подбор маршрута.', 'warning');
+                        return;
+                    }
+                    const screen = this.element.closest('.wb-sheet-screen');
+                    const routes = screen && this.application?.getControllerForElementAndIdentifier(screen, 'route-destination-modal');
+                    const refreshed = await routes?.refreshRoutes();
+                    showToast(refreshed
+                        ? 'Список направлений обновлён. Проверьте выбор и повторите подбор.'
+                        : 'Не удалось обновить список направлений или выбор изменился. Проверьте ввод и попробуйте ещё раз.', 'warning');
+                    return;
+                }
+                throw new Error(result.message || 'Не удалось подобрать маршрут.');
+            }
+            const rows = this.element.querySelector('[data-waybill-form-target~="tripRows"]');
+            const receipt = this.element.querySelector('[name="fillReceipt"]');
+            const summary = this.element.querySelector('[data-waybill-form-target~="autopickResult"]');
+            if (!rows || !receipt || !summary || typeof result.tripsHtml !== 'string'
+                || typeof result.resultHtml !== 'string' || typeof result.fillReceipt !== 'string'
+                || !result.initialLocation || typeof result.initialLocation !== 'object') {
+                throw new Error('Не удалось подобрать маршрут.');
+            }
+            if (changed || snapshot !== JSON.stringify(Array.from(new FormData(this.element).entries())) || this.element.isConnected === false) {
+                showToast('Форма изменилась во время подбора. Повторите подбор маршрута.', 'warning');
+                return;
+            }
+            rows.innerHTML = result.tripsHtml;
+            summary.innerHTML = result.resultHtml;
+            receipt.value = result.fillReceipt;
+            this.initialLocationValue = result.initialLocation;
+            this.tripDetails().forEach((details) => this.prepareTrip(details));
+            this.showJsControls();
+            this.refreshTrips();
+        } catch (error) {
+            showToast(error.message || 'Не удалось подобрать маршрут.', 'warning');
+        } finally {
+            this.element.removeEventListener('input', markChanged, true);
+            this.element.removeEventListener('change', markChanged, true);
+            button.disabled = false;
+        }
+    }
+
     toggleTrip(event) {
         event.preventDefault();
         const details = event.currentTarget.closest('details');

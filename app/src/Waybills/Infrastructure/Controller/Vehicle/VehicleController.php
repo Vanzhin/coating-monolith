@@ -7,8 +7,8 @@ namespace App\Waybills\Infrastructure\Controller\Vehicle;
 use App\Shared\Application\Command\CommandBusInterface;
 use App\Shared\Application\Command\CommandInterface;
 use App\Shared\Application\Query\QueryBusInterface;
-use App\Shared\Domain\Repository\Pager;
 use App\Shared\Infrastructure\Exception\AppException;
+use App\Shared\Infrastructure\Exception\ForbiddenException;
 use App\Waybills\Application\DTO\VehicleDTO;
 use App\Waybills\Application\DTO\VehicleListItem;
 use App\Waybills\Application\UseCase\Command\EnterVehicle\EnterVehicleCommand;
@@ -18,7 +18,6 @@ use App\Waybills\Application\UseCase\Query\GetVehicle\GetVehicleQuery;
 use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelType;
 use App\Waybills\Domain\Aggregate\Vehicle\VehicleType;
-use App\Waybills\Domain\Repository\VehicleFilter;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -40,9 +39,15 @@ final class VehicleController extends AbstractController
         $q = $request->query->getString('q');
         $page = max(1, $request->query->getInt('page', 1));
         $result = $this->queries->execute(new GetPagedVehiclesQuery(
-            new VehicleFilter($q, Pager::fromPage($page, self::PER_PAGE)),
+            search: $q,
+            page: $page,
+            limit: self::PER_PAGE,
             availableToCurrentDriver: true,
         ));
+        if (!$result->isSuccess()) {
+            throw new ForbiddenException($result->getError()->message);
+        }
+        $result = $result->getBody();
 
         return $this->render('cabinet/waybill/vehicle/list.html.twig', [
             'items' => $result->items, 'total' => $result->total, 'page' => $page, 'perPage' => self::PER_PAGE, 'q' => $q,
@@ -53,7 +58,11 @@ final class VehicleController extends AbstractController
     public function suggest(Request $request): JsonResponse
     {
         $page = max(1, $request->query->getInt('page', 1));
-        $result = $this->queries->execute(new GetPagedVehiclesQuery(new VehicleFilter($request->query->getString('q'), Pager::fromPage($page, self::PER_PAGE))));
+        $result = $this->queries->execute(new GetPagedVehiclesQuery(search: $request->query->getString('q'), page: $page, limit: self::PER_PAGE));
+        if (!$result->isSuccess()) {
+            throw new ForbiddenException($result->getError()->message);
+        }
+        $result = $result->getBody();
 
         // ResponseListener оборачивает только application/json без charset; typeahead ждёт плоский ответ.
         return new JsonResponse([

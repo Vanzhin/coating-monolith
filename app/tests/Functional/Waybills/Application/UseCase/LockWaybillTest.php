@@ -29,9 +29,8 @@ use App\Shared\Infrastructure\Database\Migrations\Version20261208000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261210000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261212000000;
 use App\Shared\Infrastructure\Exception\AppException;
-use App\Shared\Infrastructure\Exception\ForbiddenException;
 use App\Tests\Support\AuthenticatesActorTrait;
-use App\Waybills\Application\UseCase\Command\LockWaybill\LockWaybillCommand;
+use App\Waybills\Application\UseCase\Command\ApproveWaybill\ApproveWaybillCommand;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
 use App\Waybills\Domain\Aggregate\Location\Location as CatalogLocation;
@@ -105,7 +104,9 @@ final class LockWaybillTest extends KernelTestCase
     public function test_lock_moves_journal_and_updates_vehicle_state(): void
     {
         [$sheet, $vehicle] = $this->createSheet();
-        self::assertTrue($this->bus->execute($this->lockCommand($sheet)));
+        $result = $this->bus->execute($this->lockCommand($sheet));
+        self::assertTrue($result->approved);
+        self::assertSame($sheet->getId(), $result->id);
         $this->em->clear();
 
         $stored = $this->waybills->findOneById($sheet->getId());
@@ -138,7 +139,8 @@ final class LockWaybillTest extends KernelTestCase
         $this->em->flush();
         $this->em->clear();
 
-        self::assertTrue($this->bus->execute(new LockWaybillCommand($sheet->getId(), 1)));
+        $result = $this->bus->execute(new ApproveWaybillCommand($sheet->getId(), 1));
+        self::assertTrue($result->approved);
         $this->em->clear();
         $stored = $this->waybills->findOneById($sheet->getId());
         self::assertNotNull($stored);
@@ -162,14 +164,12 @@ final class LockWaybillTest extends KernelTestCase
     public function test_lock_rejects_stale_waybill_version(): void
     {
         [$sheet] = $this->createSheet();
-        try {
-            $this->bus->execute(new LockWaybillCommand($sheet->getId(), 0));
-            self::fail('Устаревшую версию листа нельзя утвердить.');
-        } catch (AppException $exception) {
-            self::assertStringContainsString('Путевой лист изменился', $exception->getMessage());
-        }
+        $error = $this->approvalFailure(new ApproveWaybillCommand($sheet->getId(), 0));
+        self::assertStringContainsString('Путевой лист изменился', $error->getMessage());
         $this->em->clear();
         self::assertFalse($this->waybills->findOneById($sheet->getId())?->isLocked());
+        $retry = $this->bus->execute(new ApproveWaybillCommand($sheet->getId(), 1));
+        self::assertTrue($retry->approved);
     }
 
     public function test_lock_rejects_changed_vehicle_odometer_without_approving(): void
@@ -178,12 +178,8 @@ final class LockWaybillTest extends KernelTestCase
         $this->em->getConnection()->executeStatement('UPDATE waybills_vehicle SET current_odometer = 101000 WHERE id = ?', [$vehicle->getId()]);
         $this->em->clear();
 
-        try {
-            $this->bus->execute($this->lockCommand($sheet));
-            self::fail('Изменённое показание автомобиля должно отклонять утверждение.');
-        } catch (AppException $exception) {
-            self::assertStringContainsString('Показания автомобиля изменились', $exception->getMessage());
-        }
+        $error = $this->approvalFailure($this->lockCommand($sheet));
+        self::assertStringContainsString('Показания автомобиля изменились', $error->getMessage());
         $this->em->clear();
         self::assertFalse($this->waybills->findOneById($sheet->getId())?->isLocked());
         self::assertSame(101000, $this->vehicles->findOneById($vehicle->getId())?->currentOdometer());
@@ -196,12 +192,8 @@ final class LockWaybillTest extends KernelTestCase
         $this->em->getConnection()->executeStatement('UPDATE waybills_vehicle SET fuel_remaining = 20 WHERE id = ?', [$vehicle->getId()]);
         $this->em->clear();
 
-        try {
-            $this->bus->execute($this->lockCommand($sheet));
-            self::fail('Изменённый остаток автомобиля должен отклонять утверждение.');
-        } catch (AppException $exception) {
-            self::assertStringContainsString('Показания автомобиля изменились', $exception->getMessage());
-        }
+        $error = $this->approvalFailure($this->lockCommand($sheet));
+        self::assertStringContainsString('Показания автомобиля изменились', $error->getMessage());
         $this->em->clear();
         self::assertFalse($this->waybills->findOneById($sheet->getId())?->isLocked());
         self::assertSame('20', (string) $this->vehicles->findOneById($vehicle->getId())?->fuelRemaining());
@@ -214,7 +206,7 @@ final class LockWaybillTest extends KernelTestCase
         $first = new FuelOperation(Uuid::v7(), $vehicle, new \DateTimeImmutable('2026-10-01'), FuelType::Ai95, BigDecimal::of('0.1'), FuelOperationType::Refueling);
         $second = new FuelOperation(Uuid::v7(), $vehicle, new \DateTimeImmutable('2026-10-01'), FuelType::Ai95, BigDecimal::of('0.20000000000000000001'), FuelOperationType::Refueling);
         $sheet->reviseDraftWithRefuelingOperations($sheet->period(), 100030, new Fuel(10, 7, null, 'АИ-95'), $sheet->route(), new RefuelingOperations($first, $second));
-        $this->waybills->add($sheet);
+        $this->em->getConnection()->transactional(fn () => $this->waybills->add($sheet));
 
         $this->bus->execute($this->lockCommand($sheet));
 
@@ -227,7 +219,7 @@ final class LockWaybillTest extends KernelTestCase
     {
         [$sheet] = $this->createSheet();
         $sheet->reviseDraft($sheet->period(), 100030, new Fuel(10, 7, new Refuelings(new PositiveNumber(12.5)), 'АИ-95'), $sheet->route());
-        $this->waybills->add($sheet);
+        $this->em->getConnection()->transactional(fn () => $this->waybills->add($sheet));
 
         $this->bus->execute($this->lockCommand($sheet));
 
@@ -240,7 +232,7 @@ final class LockWaybillTest extends KernelTestCase
         [$sheet, $vehicle] = $this->createSheet();
         $sheet->lock();
         try {
-            $this->waybills->add($sheet);
+            $this->em->getConnection()->transactional(fn () => $this->waybills->add($sheet));
             self::fail('Фиксация должна проходить через атомарную операцию.');
         } catch (AppException) {
             $this->em->clear();
@@ -254,22 +246,19 @@ final class LockWaybillTest extends KernelTestCase
         [$sheet, $vehicle] = $this->createSheet();
         $this->authenticateAs('another-user');
 
-        try {
-            $this->bus->execute($this->lockCommand($sheet));
-            self::fail('Чужой путевой лист нельзя зафиксировать.');
-        } catch (ForbiddenException) {
-            $this->em->clear();
-            self::assertFalse($this->waybills->findOneById($sheet->getId())?->isLocked());
-            self::assertSame(100000, $this->vehicles->findOneById($vehicle->getId())?->currentOdometer());
-        }
+        $error = $this->approvalFailure($this->lockCommand($sheet));
+        self::assertSame(403, $error->getCode());
+        $this->em->clear();
+        self::assertFalse($this->waybills->findOneById($sheet->getId())?->isLocked());
+        self::assertSame(100000, $this->vehicles->findOneById($vehicle->getId())?->currentOdometer());
     }
 
     public function test_locked_sheet_cannot_be_locked_again(): void
     {
         [$sheet] = $this->createSheet();
         $this->bus->execute($this->lockCommand($sheet));
-        $this->expectException(AppException::class);
-        $this->bus->execute($this->lockCommand($sheet));
+        $error = $this->approvalFailure($this->lockCommand($sheet));
+        self::assertStringContainsString('нельзя изменять', $error->getMessage());
     }
 
     public function test_sheet_lock_and_vehicle_update_roll_back_together(): void
@@ -292,9 +281,20 @@ final class LockWaybillTest extends KernelTestCase
         self::assertSame(0, (int) $connection->fetchOne('SELECT COUNT(*) FROM waybills_fuel_operation'));
     }
 
-    private function lockCommand(Waybill $sheet): LockWaybillCommand
+    private function lockCommand(Waybill $sheet): ApproveWaybillCommand
     {
-        return new LockWaybillCommand($sheet->getId());
+        return new ApproveWaybillCommand($sheet->getId());
+    }
+
+    private function approvalFailure(ApproveWaybillCommand $command): AppException
+    {
+        try {
+            $this->bus->execute($command);
+        } catch (AppException $exception) {
+            return $exception;
+        }
+
+        self::fail('Утверждение должно завершиться ошибкой.');
     }
 
     /** @return array{Waybill, Vehicle} */
@@ -316,7 +316,7 @@ final class LockWaybillTest extends KernelTestCase
             WaybillPeriod::fromDates(new \DateTimeImmutable('2026-10-01'), new \DateTimeImmutable('2026-10-31')),
             100030, new Fuel(10, 7, new Refuelings(), 'АИ-95'), $route,
         );
-        $this->waybills->add($sheet);
+        $this->em->getConnection()->transactional(fn () => $this->waybills->add($sheet));
 
         return [$sheet, $vehicle];
     }

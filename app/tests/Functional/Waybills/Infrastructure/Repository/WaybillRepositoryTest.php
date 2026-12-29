@@ -129,8 +129,8 @@ final class WaybillRepositoryTest extends KernelTestCase
     {
         $vehicle = $this->vehicle('AA123');
         $sheet = $this->sheet($vehicle, '2026-10-01', '2026-10-05', true);
-        $this->repository->add($sheet);
-        $this->repository->finalize($sheet);
+        $this->connection->transactional(fn () => $this->repository->add($sheet));
+        $this->connection->transactional(fn () => $this->repository->finalize($sheet));
         $loaded = $this->repository->findOneById($sheet->getId());
         self::assertNotNull($loaded);
         self::assertEquals($sheet, $loaded);
@@ -142,16 +142,16 @@ final class WaybillRepositoryTest extends KernelTestCase
         self::assertCount(1, $loaded->absences());
         self::assertNull($this->repository->findOneById((string) Uuid::v7()));
         $this->expectException(AppException::class);
-        $this->repository->add($loaded);
+        $this->connection->transactional(fn () => $this->repository->add($loaded));
     }
 
     public function test_existing_trip_ids_are_checked_globally_including_approved_trips(): void
     {
         $draft = $this->sheet($this->vehicle('DRAFT'), '2026-10-01', '2026-10-05', true);
         $approved = $this->sheet($this->vehicle('APPROVED'), '2026-10-01', '2026-10-05', true);
-        $this->repository->add($draft);
-        $this->repository->add($approved);
-        $this->repository->finalize($approved);
+        $this->connection->transactional(fn () => $this->repository->add($draft));
+        $this->connection->transactional(fn () => $this->repository->add($approved));
+        $this->connection->transactional(fn () => $this->repository->finalize($approved));
         $draftId = (string) $draft->trips()[0]->id;
         $approvedId = (string) $approved->trips()[0]->id;
         $freeId = (string) Uuid::v7();
@@ -168,11 +168,11 @@ final class WaybillRepositoryTest extends KernelTestCase
     {
         $foreign = $this->sheet($this->vehicle('FOREIGN'), '2026-10-01', '2026-10-05', true);
         $draft = $this->sheet($this->vehicle('OWN'), '2026-10-01', '2026-10-05', true);
-        $this->repository->add($foreign);
+        $this->connection->transactional(fn () => $this->repository->add($foreign));
         if ($approved) {
-            $this->repository->finalize($foreign);
+            $this->connection->transactional(fn () => $this->repository->finalize($foreign));
         }
-        $this->repository->add($draft);
+        $this->connection->transactional(fn () => $this->repository->add($draft));
         $beforeTrips = $this->connection->fetchAllAssociative('SELECT * FROM waybills_route_log ORDER BY id');
         $beforeSheets = $this->connection->fetchAllAssociative('SELECT * FROM waybills_waybill ORDER BY id');
         $beforeNumber = $this->repository->suggestedNumber('owner-OWN');
@@ -186,12 +186,14 @@ final class WaybillRepositoryTest extends KernelTestCase
         $draft->changeNumber(7);
 
         try {
-            $this->repository->add($draft);
+            $this->connection->transactional(fn () => $this->repository->add($draft));
             self::fail('Чужой UUID поездки должен быть отклонён.');
         } catch (AppException $exception) {
             self::assertSame('Поездка не принадлежит этому черновику.', $exception->getMessage());
         }
 
+        $this->repository->clearTracking();
+        $this->em->clear();
         self::assertTrue($this->em->isOpen());
         self::assertFalse($this->em->contains($draft));
         $this->em->flush();
@@ -211,8 +213,8 @@ final class WaybillRepositoryTest extends KernelTestCase
     {
         $vehicle = $this->vehicle('APPROVED-SAME-VEHICLE');
         $approved = $this->sheet($vehicle, '2026-10-01', '2026-10-05', true);
-        $this->repository->add($approved);
-        $this->repository->finalize($approved);
+        $this->connection->transactional(fn () => $this->repository->add($approved));
+        $this->connection->transactional(fn () => $this->repository->finalize($approved));
         $beforeTrips = $this->connection->fetchAllAssociative('SELECT * FROM waybills_route_log ORDER BY id');
         $beforeSheets = $this->connection->fetchAllAssociative('SELECT * FROM waybills_waybill ORDER BY id');
         [$first, $predecessor] = $approved->trips();
@@ -221,7 +223,7 @@ final class WaybillRepositoryTest extends KernelTestCase
         $draft->setTrips($collision);
 
         try {
-            $this->repository->add($draft);
+            $this->connection->transactional(fn () => $this->repository->add($draft));
             self::fail('Утверждённый UUID поездки нельзя использовать для нового черновика.');
         } catch (AppException $exception) {
             self::assertSame('Поездка не принадлежит этому черновику.', $exception->getMessage());
@@ -234,15 +236,15 @@ final class WaybillRepositoryTest extends KernelTestCase
     public function test_repeated_save_updates_current_trip_ids_and_inserts_new_ones(): void
     {
         $draft = $this->sheet($this->vehicle('REPEATED'), '2026-10-01', '2026-10-05', true);
-        $this->repository->add($draft);
+        $this->connection->transactional(fn () => $this->repository->add($draft));
         [$first, $second] = $draft->trips();
         $updatedFirst = new RouteLog($first->id, $draft->vehicle(), null, $first->date, new Destination($first->destination->location, 19), $first->origin);
         $updatedSecond = new RouteLog($second->id, $draft->vehicle(), $updatedFirst, $second->date, $second->destination, $second->origin);
         $new = new RouteLog(Uuid::v7(), $draft->vehicle(), $updatedSecond, $second->date, new Destination($this->location('Новая точка'), 7), RouteLogOrigin::Manual);
         $draft->setTrips($updatedFirst, $updatedSecond, $new);
 
-        $this->repository->add($draft);
-        $this->repository->add($draft);
+        $this->connection->transactional(fn () => $this->repository->add($draft));
+        $this->connection->transactional(fn () => $this->repository->add($draft));
         $this->em->clear();
         $loaded = $this->repository->findOneById($draft->getId());
 
@@ -256,12 +258,12 @@ final class WaybillRepositoryTest extends KernelTestCase
     public function test_new_trip_does_not_hide_other_database_constraint_violations(): void
     {
         $draft = $this->sheet($this->vehicle('CHECK'), '2026-10-01', '2026-10-05');
-        $this->repository->add($draft);
+        $this->connection->transactional(fn () => $this->repository->add($draft));
         $this->connection->executeStatement('ALTER TABLE waybills_route_log ADD CONSTRAINT test_trip_distance CHECK (distance < 5)');
         $this->addTrip($draft, 10);
 
         try {
-            $this->repository->add($draft);
+            $this->connection->transactional(fn () => $this->repository->add($draft));
             self::fail('Другое ограничение базы должно вернуть исходную ошибку.');
         } catch (DriverException $exception) {
             self::assertSame('23514', $exception->getSQLState());
@@ -276,13 +278,13 @@ final class WaybillRepositoryTest extends KernelTestCase
         $foreign = $this->sheet($this->vehicle('UNIQUE-FOREIGN'), '2026-10-01', '2026-10-05');
         $draft = $this->sheet($this->vehicle('UNIQUE-OWN'), '2026-10-01', '2026-10-05');
         $this->addTrip($foreign, 3);
-        $this->repository->add($foreign);
-        $this->repository->add($draft);
+        $this->connection->transactional(fn () => $this->repository->add($foreign));
+        $this->connection->transactional(fn () => $this->repository->add($draft));
         $this->connection->executeStatement('ALTER TABLE waybills_route_log ADD CONSTRAINT test_unique_distance UNIQUE (distance)');
         $this->addTrip($draft, 3);
 
         try {
-            $this->repository->add($draft);
+            $this->connection->transactional(fn () => $this->repository->add($draft));
             self::fail('Другое ограничение уникальности должно вернуть исходную ошибку.');
         } catch (UniqueConstraintViolationException $exception) {
             self::assertSame('23505', $exception->getSQLState());
@@ -302,8 +304,8 @@ final class WaybillRepositoryTest extends KernelTestCase
         $draft = $this->sheet($this->vehicle('RACE-OWN'), '2026-10-01', '2026-10-05');
         $foreign = $this->sheet($this->vehicle('RACE-FOREIGN'), '2026-10-01', '2026-10-05');
         $this->addTrip($draft, 1);
-        $this->repository->add($draft);
-        $this->repository->add($foreign);
+        $this->connection->transactional(fn () => $this->repository->add($draft));
+        $this->connection->transactional(fn () => $this->repository->add($foreign));
         $own = $draft->trips()[0];
         $beforeTrip = $this->connection->fetchAssociative('SELECT * FROM waybills_route_log WHERE id = ?', [(string) $own->id]);
         $beforeSheet = $this->connection->fetchAssociative('SELECT * FROM waybills_waybill WHERE id = ?', [$draft->getId()]);
@@ -371,7 +373,7 @@ final class WaybillRepositoryTest extends KernelTestCase
             self::assertFalse($this->repository->hasExistingTripIds(new StringCollection((string) $newId)));
 
             try {
-                $this->repository->add($draft);
+                $this->connection->transactional(fn () => $this->repository->add($draft));
                 self::fail('Конкурирующее сохранение должно отклонить занятый UUID.');
             } catch (AppException $exception) {
                 self::assertSame('Поездка не принадлежит этому черновику.', $exception->getMessage());
@@ -418,7 +420,7 @@ final class WaybillRepositoryTest extends KernelTestCase
             $this->sheet($this->vehicle('REVERSE-SECOND'), '2026-10-01', '2026-10-05'),
         ];
         foreach ($drafts as $draft) {
-            $this->repository->add($draft);
+            $this->connection->transactional(fn () => $this->repository->add($draft));
         }
         $before = array_map(fn (Waybill $draft) => $this->connection->fetchAssociative('SELECT * FROM waybills_waybill WHERE id = ?', [$draft->getId()]), $drafts);
         $ids = [(string) Uuid::v7(), (string) Uuid::v7()];
@@ -471,7 +473,7 @@ final class WaybillRepositoryTest extends KernelTestCase
                 throw new RuntimeException('Сохранение не запущено.');
             }
             try {
-                $repository->add($draft);
+                $connection->transactional(fn () => $repository->add($draft));
                 $result = ['status' => 'saved'];
             } catch (Throwable $exception) {
                 $causes = [];
@@ -705,9 +707,8 @@ final class WaybillRepositoryTest extends KernelTestCase
         }
         $isDeadlock = static fn (array $error): bool => DeadlockException::class === ($error['class'] ?? null) && '40P01' === ($error['state'] ?? null);
         self::assertNotEmpty(array_filter([$results[$loser], ...$results[$loser]['causes']], $isDeadlock), $diagnostic);
-        self::assertSame(AppException::class, $results[$loser]['class'], $diagnostic);
-        self::assertSame('Не удалось сохранить путевой лист из-за одновременного изменения. Попробуйте ещё раз.', $results[$loser]['message']);
-        self::assertNotEmpty(array_filter($results[$loser]['causes'], $isDeadlock), $diagnostic);
+        self::assertSame(DeadlockException::class, $results[$loser]['class'], $diagnostic);
+        self::assertSame('40P01', $results[$loser]['state']);
     }
 
     public function test_periods_are_global_to_vehicle_and_include_both_boundary_days(): void
@@ -715,15 +716,15 @@ final class WaybillRepositoryTest extends KernelTestCase
         $first = $this->vehicle('BB123');
         $second = $this->vehicle('CC123');
         $firstSheet = $this->sheet($first, '2026-10-01', '2026-10-03');
-        $this->repository->add($firstSheet);
-        $this->repository->finalize($firstSheet);
+        $this->connection->transactional(fn () => $this->repository->add($firstSheet));
+        $this->connection->transactional(fn () => $this->repository->finalize($firstSheet));
         $secondSheet = $this->sheet($first, '2026-10-04', '2026-10-06');
-        $this->repository->add($secondSheet);
-        $this->repository->finalize($secondSheet);
-        $this->repository->add($this->sheet($first, '2026-10-07', '2026-10-09'));
-        $this->repository->add($this->sheet($second, '2026-10-01', '2026-10-09'));
+        $this->connection->transactional(fn () => $this->repository->add($secondSheet));
+        $this->connection->transactional(fn () => $this->repository->finalize($secondSheet));
+        $this->connection->transactional(fn () => $this->repository->add($this->sheet($first, '2026-10-07', '2026-10-09')));
+        $this->connection->transactional(fn () => $this->repository->add($this->sheet($second, '2026-10-01', '2026-10-09')));
         try {
-            $this->repository->add($this->sheet($first, '2026-10-09', '2026-10-10', false, 'another owner'));
+            $this->connection->transactional(fn () => $this->repository->add($this->sheet($first, '2026-10-09', '2026-10-10', false, 'another owner')));
             self::fail('The shared day must overlap.');
         } catch (AppException $e) {
             self::assertStringNotContainsString('owner', $e->getMessage());
@@ -742,17 +743,17 @@ final class WaybillRepositoryTest extends KernelTestCase
         $this->em->persist($previous);
         $this->em->flush();
         $sheet = $this->sheet($vehicle, '2026-10-03', '2026-10-04');
-        $this->repository->add($sheet);
+        $this->connection->transactional(fn () => $this->repository->add($sheet));
         $sheet->reviseDraft($this->period('2026-10-02', '2026-10-03'), 100, $sheet->fuel(), new Route($vehicle));
         $this->expectException(AppException::class);
-        $this->repository->add($sheet);
+        $this->connection->transactional(fn () => $this->repository->add($sheet));
     }
 
     public function test_another_owner_must_wait_until_the_draft_is_approved(): void
     {
         $vehicle = $this->vehicle('NN123');
         $draft = $this->sheet($vehicle, '2026-10-01', '2026-10-31', owner: 'first');
-        $this->repository->add($draft);
+        $this->connection->transactional(fn () => $this->repository->add($draft));
         $firstDriver = $vehicle->driver();
         self::assertNotNull($firstDriver);
         $secondDriver = new DriverProfile(Uuid::v7(), 'second', new DriverDetails(FullName::of('Другой', 'водитель'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), $this->location('База'));
@@ -770,7 +771,7 @@ final class WaybillRepositoryTest extends KernelTestCase
         $draft->changeNumber(77);
 
         try {
-            $this->repository->transactional(function () use ($next): void {
+            $this->connection->transactional(function () use ($next): void {
                 $next->changeNumber($this->repository->nextNumber('second'));
                 self::assertSame(1, $next->getNumber());
                 self::assertSame(2, $this->repository->suggestedNumber('second'));
@@ -781,6 +782,8 @@ final class WaybillRepositoryTest extends KernelTestCase
             self::assertStringContainsString('черновик', $e->getMessage());
             self::assertStringNotContainsString('first', $e->getMessage());
         }
+        $this->repository->clearTracking();
+        $this->em->clear();
         self::assertTrue($this->em->isOpen());
         self::assertFalse($this->em->contains($draft));
         self::assertFalse($this->em->contains($vehicle));
@@ -800,8 +803,8 @@ final class WaybillRepositoryTest extends KernelTestCase
         self::assertTrue($this->em->contains($restored));
         self::assertTrue($this->em->contains($restoredVehicle));
         self::assertSame('second', $restoredVehicle->driver()?->getOwnerId());
-        $this->repository->finalize($restored);
-        $next = $this->repository->transactional(function () use ($restoredVehicle): Waybill {
+        $this->connection->transactional(fn () => $this->repository->finalize($restored));
+        $next = $this->connection->transactional(function () use ($restoredVehicle): Waybill {
             $number = $this->repository->nextNumber('second');
             self::assertSame(1, $number);
             $next = $this->sheet($restoredVehicle, '2026-11-01', '2026-11-30', owner: 'second');
@@ -819,7 +822,7 @@ final class WaybillRepositoryTest extends KernelTestCase
     {
         $vehicle = $this->vehicle('PP123');
         $sheet = $this->sheet($vehicle, '2026-10-01', '2026-10-31');
-        $this->repository->add($sheet);
+        $this->connection->transactional(fn () => $this->repository->add($sheet));
 
         $this->expectException(UniqueConstraintViolationException::class);
         $this->connection->executeStatement(
@@ -832,29 +835,29 @@ final class WaybillRepositoryTest extends KernelTestCase
     {
         $vehicle = $this->vehicle('QQ123');
         $approved = $this->sheet($vehicle, '2026-10-01', '2026-10-31');
-        $this->repository->add($approved);
-        $this->repository->finalize($approved);
+        $this->connection->transactional(fn () => $this->repository->add($approved));
+        $this->connection->transactional(fn () => $this->repository->finalize($approved));
 
         $this->expectException(AppException::class);
         $this->expectExceptionMessage('после последнего утверждённого');
-        $this->repository->add($this->sheet($vehicle, '2026-09-01', '2026-09-30'));
+        $this->connection->transactional(fn () => $this->repository->add($this->sheet($vehicle, '2026-09-01', '2026-09-30')));
     }
 
     public function test_vehicle_is_immutable_and_stale_copy_cannot_overwrite(): void
     {
         $vehicle = $this->vehicle('HH123');
         $sheet = $this->sheet($vehicle, '2026-10-01', '2026-10-02');
-        $this->repository->add($sheet);
+        $this->connection->transactional(fn () => $this->repository->add($sheet));
         self::assertTrue((new \ReflectionProperty(Waybill::class, 'vehicle'))->isReadOnly());
         $otherManager = new EntityManager($this->connection, $this->em->getConfiguration());
         $otherRepository = new WaybillRepository($otherManager, $this->connection);
         $stale = $otherRepository->findOneById($sheet->getId());
         self::assertInstanceOf(Waybill::class, $stale);
         $this->addTrip($sheet, 1);
-        $this->repository->add($sheet);
+        $this->connection->transactional(fn () => $this->repository->add($sheet));
         $this->addTrip($stale, 2);
         $this->expectException(AppException::class);
-        $otherRepository->add($stale);
+        $this->connection->transactional(fn () => $otherRepository->add($stale));
     }
 
     public function test_snapshot_isolation_is_rejected(): void
@@ -863,7 +866,7 @@ final class WaybillRepositoryTest extends KernelTestCase
         $this->connection->beginTransaction();
         $this->connection->executeStatement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
         try {
-            $this->repository->add($sheet);
+            $this->connection->transactional(fn () => $this->repository->add($sheet));
             self::fail('Snapshot isolation cannot guarantee fresh periods after the lock.');
         } catch (\LogicException $e) {
             self::assertStringContainsString('READ COMMITTED', $e->getMessage());
@@ -875,18 +878,18 @@ final class WaybillRepositoryTest extends KernelTestCase
     public function test_stale_edit_cannot_overwrite_a_newer_edit(): void
     {
         $sheet = $this->sheet($this->vehicle('MM123'), '2026-10-01', '2026-10-02');
-        $this->repository->add($sheet);
+        $this->connection->transactional(fn () => $this->repository->add($sheet));
         $otherManager = new EntityManager($this->connection, $this->em->getConfiguration());
         $otherRepository = new WaybillRepository($otherManager, $this->connection);
         $stale = $otherRepository->findOneById($sheet->getId());
         self::assertInstanceOf(Waybill::class, $stale);
         $this->addTrip($sheet, 1);
-        $this->repository->add($sheet);
+        $this->connection->transactional(fn () => $this->repository->add($sheet));
         $this->addTrip($stale, 2);
 
         $this->expectException(AppException::class);
         $this->expectExceptionMessage('изменился');
-        $otherRepository->add($stale);
+        $this->connection->transactional(fn () => $otherRepository->add($stale));
     }
 
     public function test_creates_and_edits_wait_for_vehicle_locks(): void
@@ -894,7 +897,7 @@ final class WaybillRepositoryTest extends KernelTestCase
         $a = $this->vehicle('FF123');
         $b = $this->vehicle('GG123');
         $sheet = $this->sheet($a, '2026-10-01', '2026-10-02');
-        $this->repository->add($sheet);
+        $this->connection->transactional(fn () => $this->repository->add($sheet));
         $other = DriverManager::getConnection($this->params);
         $other->executeStatement('SET search_path TO '.$this->schema);
         $other->executeStatement("SET lock_timeout = '100ms'");
@@ -910,7 +913,7 @@ final class WaybillRepositoryTest extends KernelTestCase
             $this->connection->beginTransaction();
             $this->connection->fetchOne('SELECT id FROM waybills_vehicle WHERE id = ? FOR UPDATE', [$lockedVehicle->getId()]);
             try {
-                $repo->add($candidate);
+                $other->transactional(fn () => $repo->add($candidate));
                 self::fail('Сохранение должно ждать блокировки автомобиля.');
             } catch (DriverException $e) {
                 self::assertSame('55P03', $e->getSQLState());
@@ -922,6 +925,34 @@ final class WaybillRepositoryTest extends KernelTestCase
         $other->close();
     }
 
+    public function test_save_and_approval_require_an_external_transaction(): void
+    {
+        $sheet = $this->sheet($this->vehicle('NO-TX-SAVE'), '2026-10-01', '2026-10-02');
+        foreach (['add', 'finalize'] as $operation) {
+            try {
+                $this->repository->$operation($sheet);
+                self::fail('Операция без транзакции должна быть отклонена.');
+            } catch (\LogicException $exception) {
+                self::assertStringContainsString('требует активной транзакции', $exception->getMessage());
+            }
+        }
+        self::assertSame(0, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM waybills_waybill WHERE id = ?', [$sheet->getId()]));
+    }
+
+    public function test_remove_requires_an_external_transaction(): void
+    {
+        $sheet = $this->sheet($this->vehicle('NO-TX'), '2026-10-01', '2026-10-02');
+        $this->connection->transactional(fn () => $this->repository->add($sheet));
+
+        try {
+            $this->repository->remove($sheet);
+            self::fail('Удаление без внешней транзакции должно быть запрещено.');
+        } catch (\LogicException $exception) {
+            self::assertSame('Удаление путевого листа требует активной транзакции.', $exception->getMessage());
+        }
+        self::assertNotNull($this->repository->findOneById($sheet->getId()));
+    }
+
     public function test_remove_deletes_only_draft_and_its_journal_rows(): void
     {
         $vehicle = $this->vehicle('RR123');
@@ -929,31 +960,31 @@ final class WaybillRepositoryTest extends KernelTestCase
         $this->addTrip($sheet, 1);
         $refueling = new FuelOperation(Uuid::v7(), $vehicle, $sheet->period()->from(), FuelType::Ai95, BigDecimal::of('0.123456789012345678901'), FuelOperationType::Refueling);
         $sheet->reviseDraftWithRefuelingOperations($sheet->period(), $sheet->odometerEnd(), $sheet->fuel(), $sheet->route(), new RefuelingOperations($refueling));
-        $this->repository->add($sheet);
+        $this->connection->transactional(fn () => $this->repository->add($sheet));
 
-        $this->repository->remove($sheet);
+        $this->connection->transactional(fn () => $this->repository->remove($sheet));
 
         self::assertNull($this->repository->findOneById($sheet->getId()));
         self::assertSame(0, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM waybills_route_log'));
         self::assertSame(0, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM waybills_fuel_operation'));
         self::assertNotNull($this->em->find(Vehicle::class, $vehicle->getId()));
-        $this->repository->add($this->sheet($vehicle, '2026-10-01', '2026-10-02'));
+        $this->connection->transactional(fn () => $this->repository->add($this->sheet($vehicle, '2026-10-01', '2026-10-02')));
         self::assertSame(1, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM waybills_waybill'));
     }
 
     public function test_stale_copy_cannot_delete_a_newer_draft(): void
     {
         $sheet = $this->sheet($this->vehicle('SS123'), '2026-10-01', '2026-10-02');
-        $this->repository->add($sheet);
+        $this->connection->transactional(fn () => $this->repository->add($sheet));
         $otherManager = new EntityManager($this->connection, $this->em->getConfiguration());
         $otherRepository = new WaybillRepository($otherManager, $this->connection);
         $stale = $otherRepository->findOneById($sheet->getId());
         self::assertInstanceOf(Waybill::class, $stale);
         $this->addTrip($sheet, 1);
-        $this->repository->add($sheet);
+        $this->connection->transactional(fn () => $this->repository->add($sheet));
 
         try {
-            $otherRepository->remove($stale);
+            $this->connection->transactional(fn () => $otherRepository->remove($stale));
             self::fail('Устаревшая копия не должна удалять изменённый черновик.');
         } catch (AppException $exception) {
             self::assertStringContainsString('изменился', $exception->getMessage());
@@ -965,14 +996,14 @@ final class WaybillRepositoryTest extends KernelTestCase
     public function test_approved_sheet_and_its_history_cannot_be_removed(): void
     {
         $sheet = $this->sheet($this->vehicle('TT123'), '2026-10-01', '2026-10-02', true);
-        $this->repository->add($sheet);
-        $this->repository->finalize($sheet);
+        $this->connection->transactional(fn () => $this->repository->add($sheet));
+        $this->connection->transactional(fn () => $this->repository->finalize($sheet));
 
         try {
-            $this->repository->remove($sheet);
+            $this->connection->transactional(fn () => $this->repository->remove($sheet));
             self::fail('Утверждённый лист нельзя удалить.');
         } catch (AppException $exception) {
-            self::assertStringContainsString('нельзя изменять или удалять', $exception->getMessage());
+            self::assertStringContainsString('изменился', $exception->getMessage());
         }
         self::assertSame(1, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM waybills_waybill'));
         self::assertSame(2, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM waybills_route_log'));

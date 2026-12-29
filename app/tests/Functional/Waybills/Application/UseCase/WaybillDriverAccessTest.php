@@ -6,10 +6,10 @@ namespace App\Tests\Functional\Waybills\Application\UseCase;
 
 use App\Shared\Application\Command\CommandBusInterface;
 use App\Shared\Application\Query\QueryBusInterface;
+use App\Shared\Application\Service\ServiceError;
+use App\Shared\Application\Service\ServiceResultInterface;
 use App\Shared\Domain\Aggregate\ValueObject\Email;
 use App\Shared\Domain\Audit\TrackedClassRepositoryInterface;
-use App\Shared\Domain\Repository\Pager;
-use App\Shared\Domain\Repository\PaginationResult;
 use App\Shared\Domain\Security\AuthUserInterface;
 use App\Shared\Domain\ValueObject\DateTimeInterval;
 use App\Shared\Domain\ValueObject\FullName;
@@ -32,6 +32,9 @@ use App\Shared\Infrastructure\Database\Migrations\Version20261212000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261224000000;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Shared\Infrastructure\Exception\ForbiddenException;
+use App\Waybills\Application\DTO\PagedWaybillsDTO;
+use App\Waybills\Application\DTO\VehicleListItem;
+use App\Waybills\Application\DTO\WaybillListItem;
 use App\Waybills\Application\Service\AccessControl\WaybillAccessControl;
 use App\Waybills\Application\Service\LocationSnapshotSigner;
 use App\Waybills\Application\UseCase\Command\AddDriverDestination\AddDriverDestinationCommand;
@@ -41,7 +44,10 @@ use App\Waybills\Application\UseCase\Command\LeaveVehicle\LeaveVehicleCommand;
 use App\Waybills\Application\UseCase\Command\UpdateDriverDestination\UpdateDriverDestinationCommand;
 use App\Waybills\Application\UseCase\Command\UpdateLocation\UpdateLocationCommand;
 use App\Waybills\Application\UseCase\Query\GetPagedVehicles\GetPagedVehiclesQuery;
+use App\Waybills\Application\UseCase\Query\GetPagedVehicles\GetPagedVehiclesQueryHandler;
+use App\Waybills\Application\UseCase\Query\GetPagedVehicles\GetPagedVehiclesResult;
 use App\Waybills\Application\UseCase\Query\GetPagedWaybills\GetPagedWaybillsQuery;
+use App\Waybills\Application\UseCase\Query\GetPagedWaybills\GetPagedWaybillsQueryHandler;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
 use App\Waybills\Domain\Aggregate\Location\Location as CatalogLocation;
@@ -56,8 +62,6 @@ use App\Waybills\Domain\Aggregate\Waybill\Fuel\Fuel;
 use App\Waybills\Domain\Aggregate\Waybill\Fuel\Refuelings;
 use App\Waybills\Domain\Aggregate\Waybill\Waybill;
 use App\Waybills\Domain\Aggregate\Waybill\WaybillPeriod;
-use App\Waybills\Domain\Repository\VehicleFilter;
-use App\Waybills\Domain\Repository\WaybillFilter;
 use App\Waybills\Domain\Repository\WaybillRepositoryInterface;
 use Brick\Math\BigDecimal;
 use Doctrine\DBAL\Schema\Schema;
@@ -137,8 +141,7 @@ final class WaybillDriverAccessTest extends KernelTestCase
 
         $this->authenticateAs('second');
         self::assertFalse($this->access()->canEdit($this->vehicle()));
-        // A forged filter cannot reveal the first driver's documents.
-        self::assertSame(0, $this->countVisibleWaybills('first'));
+        self::assertSame(0, $this->countVisibleWaybills());
 
         $this->authenticateAs('first');
         $this->commands->execute(new LeaveVehicleCommand($this->vehicleId));
@@ -161,18 +164,84 @@ final class WaybillDriverAccessTest extends KernelTestCase
         $this->authenticateAs('admin', ['ROLE_ADMIN']);
         self::assertTrue($this->access()->canEdit($this->vehicle()));
         self::assertSame(0, $this->countVisibleWaybills());
-        self::assertSame(0, $this->countVisibleWaybills('first'));
 
         $this->authenticateAs('first', ['ROLE_ADMIN']);
         $this->commands->execute(new EnterVehicleCommand($this->vehicleId));
         $this->em->clear();
         self::assertSame(2, $this->countVisibleWaybills());
-        self::assertSame(2, $this->countVisibleWaybills('second'));
 
         static::getContainer()->get(TokenStorageInterface::class)->setToken(null);
         self::assertFalse($this->access()->canEdit($this->vehicle()));
-        $this->expectException(ForbiddenException::class);
-        $this->countVisibleWaybills();
+        $query = new GetPagedWaybillsQuery(vehicleId: $this->vehicleId);
+        foreach ([
+            fn () => $this->queries->execute($query),
+            fn () => (static::getContainer()->get(GetPagedWaybillsQueryHandler::class))($query),
+        ] as $execute) {
+            try {
+                $execute();
+                self::fail('Анонимный пользователь не может получить список путевых листов.');
+            } catch (ForbiddenException $exception) {
+                self::assertSame(403, $exception->getCode());
+                self::assertSame('Недостаточно прав для этого действия.', $exception->getMessage());
+            }
+        }
+    }
+
+    public function test_waybill_query_returns_scalar_dtos_and_preserves_filters_and_pagination(): void
+    {
+        $this->authenticateAs('first');
+        $this->commands->execute(new EnterVehicleCommand($this->vehicleId));
+        $this->em->clear();
+
+        $query = new GetPagedWaybillsQuery(vehicleId: $this->vehicleId, page: 1, limit: 1, locked: false, from: '2026-02-28', to: '2026-02-28');
+        self::assertSame(['vehicleId', 'page', 'limit', 'locked', 'from', 'to'], array_keys(get_object_vars($query)));
+        foreach (get_object_vars($query) as $value) {
+            self::assertTrue(null === $value || is_scalar($value));
+        }
+        $result = $this->queries->execute($query);
+        self::assertInstanceOf(PagedWaybillsDTO::class, $result);
+        self::assertEquals($result, (static::getContainer()->get(GetPagedWaybillsQueryHandler::class))($query));
+        self::assertSame(1, $result->total);
+        self::assertCount(1, $result->items);
+        $item = $result->items[0];
+        self::assertInstanceOf(WaybillListItem::class, $item);
+        self::assertTrue(Uuid::isValid($item->id));
+        self::assertSame(2, $item->number);
+        self::assertSame('01.02.2026', $item->periodFrom);
+        self::assertSame('28.02.2026', $item->periodTo);
+        self::assertSame(0, $item->tripCount);
+        self::assertSame(0, $item->distance);
+        self::assertSame('Модель', $item->vehicleModel);
+        self::assertSame('a123bc77', $item->vehicleRegistrationNumber);
+        self::assertFalse($item->locked);
+        foreach (get_object_vars($item) as $value) {
+            self::assertTrue(is_scalar($value));
+        }
+
+        $first = $this->queries->execute(new GetPagedWaybillsQuery(page: 1, limit: 1));
+        $second = $this->queries->execute(new GetPagedWaybillsQuery(page: 2, limit: 1));
+        self::assertSame(2, $first->total);
+        self::assertSame(2, $second->total);
+        self::assertCount(1, $first->items);
+        self::assertCount(1, $second->items);
+        self::assertSame($item->id, $first->items[0]->id);
+        self::assertSame(1, $second->items[0]->number);
+        self::assertTrue($second->items[0]->locked);
+
+        foreach ([
+            new GetPagedWaybillsQuery(locked: true, from: '2026-02-01'),
+            new GetPagedWaybillsQuery(to: '2025-12-31'),
+            new GetPagedWaybillsQuery(from: '2026-02-30'),
+            new GetPagedWaybillsQuery(vehicleId: (string) Uuid::v7()),
+            new GetPagedWaybillsQuery(vehicleId: 'invalid'),
+        ] as $emptyQuery) {
+            $empty = $this->queries->execute($emptyQuery);
+            self::assertSame(0, $empty->total);
+            self::assertSame([], $empty->items);
+        }
+        $locked = $this->queries->execute(new GetPagedWaybillsQuery(locked: true, from: '2026-01-31', to: '2026-01-31'));
+        self::assertSame(1, $locked->total);
+        self::assertSame($second->items[0]->id, $locked->items[0]->id);
     }
 
     public function test_saving_a_draft_after_the_driver_leaves_is_rejected_before_writing(): void
@@ -189,7 +258,12 @@ final class WaybillDriverAccessTest extends KernelTestCase
         $this->commands->execute(new LeaveVehicleCommand($this->vehicleId));
         $this->em->clear();
         try {
-            static::getContainer()->get(WaybillRepositoryInterface::class)->add($draft);
+            $repository = static::getContainer()->get(WaybillRepositoryInterface::class);
+            $this->em->getConnection()->transactional(function () use ($repository, $draft): bool {
+                $repository->add($draft);
+
+                return true;
+            });
             self::fail('Черновик без водителя не должен сохраняться.');
         } catch (AppException $exception) {
             self::assertStringContainsString('без водителя автомобиля', $exception->getMessage());
@@ -202,15 +276,128 @@ final class WaybillDriverAccessTest extends KernelTestCase
         $this->authenticateAs('first');
         $this->commands->execute(new EnterVehicleCommand($this->vehicleId));
         $this->em->clear();
-        $result = $this->queries->execute(new GetPagedVehiclesQuery(new VehicleFilter(driverOwnerId: 'second'), currentDriverOnly: true));
-        self::assertSame(1, $result->total);
-        self::assertSame($this->vehicleId, $result->items[0]->id);
+        $result = $this->queries->execute(new GetPagedVehiclesQuery(driverOwnerId: 'second', currentDriverOnly: true));
+        self::assertInstanceOf(GetPagedVehiclesResult::class, $result);
+        self::assertTrue($result->isSuccess());
+        self::assertSame(1, $result->getBody()->total);
+        self::assertSame($this->vehicleId, $result->getBody()->items[0]->id);
 
-        $notMatching = $this->queries->execute(new GetPagedVehiclesQuery(new VehicleFilter(search: 'Неизвестная модель', driverOwnerId: 'first'), currentDriverOnly: true));
-        self::assertSame(0, $notMatching->total);
+        $notMatching = $this->queries->execute(new GetPagedVehiclesQuery(search: 'Неизвестная модель', driverOwnerId: 'first', currentDriverOnly: true));
+        self::assertTrue($notMatching->isSuccess());
+        self::assertSame(0, $notMatching->getBody()->total);
         $this->authenticateAs('second', ['ROLE_ADMIN']);
-        $other = $this->queries->execute(new GetPagedVehiclesQuery(new VehicleFilter(driverOwnerId: 'first'), currentDriverOnly: true));
-        self::assertSame(0, $other->total);
+        $other = $this->queries->execute(new GetPagedVehiclesQuery(driverOwnerId: 'first', currentDriverOnly: true));
+        self::assertTrue($other->isSuccess());
+        self::assertSame(0, $other->getBody()->total);
+    }
+
+    public function test_vehicle_query_returns_only_the_current_drivers_vehicle_for_waybill_creation(): void
+    {
+        $query = new GetPagedVehiclesQuery(currentDriverOnly: true);
+        foreach (get_object_vars($query) as $value) {
+            self::assertFalse(is_object($value), 'Параметры запроса не должны содержать доменные объекты.');
+        }
+        $this->authenticateAs('first');
+        $withoutVehicle = $this->queries->execute($query);
+        self::assertInstanceOf(GetPagedVehiclesResult::class, $withoutVehicle);
+        self::assertInstanceOf(ServiceResultInterface::class, $withoutVehicle);
+        self::assertTrue($withoutVehicle->isSuccess());
+        self::assertSame(0, $withoutVehicle->getBody()->total);
+        self::assertSame([], $withoutVehicle->getBody()->items);
+        self::assertNull($withoutVehicle->getError());
+
+        $this->commands->execute(new EnterVehicleCommand($this->vehicleId));
+        $this->em->clear();
+        $withVehicle = $this->queries->execute($query);
+        self::assertTrue($withVehicle->isSuccess());
+        self::assertSame(1, $withVehicle->getBody()->total);
+        self::assertCount(1, $withVehicle->getBody()->items);
+        $item = $withVehicle->getBody()->items[0];
+        self::assertInstanceOf(VehicleListItem::class, $item);
+        self::assertSame($this->vehicleId, $item->id);
+        $fields = get_object_vars($item);
+        array_walk_recursive($fields, static function (mixed $value): void {
+            self::assertFalse(is_object($value), 'DTO автомобиля не должен содержать доменные объекты.');
+        });
+        self::assertNull($withVehicle->getError());
+
+        $this->authenticateAs('second', ['ROLE_ADMIN']);
+        $otherDriver = $this->queries->execute($query);
+        self::assertTrue($otherDriver->isSuccess());
+        self::assertSame(0, $otherDriver->getBody()->total);
+        self::assertSame([], $otherDriver->getBody()->items);
+
+        $this->authenticateAs('first');
+        $this->commands->execute(new LeaveVehicleCommand($this->vehicleId));
+        $this->authenticateAs('second');
+        $this->commands->execute(new EnterVehicleCommand($this->vehicleId));
+        $this->em->clear();
+        $newDriver = $this->queries->execute($query);
+        self::assertTrue($newDriver->isSuccess());
+        self::assertSame(1, $newDriver->getBody()->total);
+        self::assertSame($this->vehicleId, $newDriver->getBody()->items[0]->id);
+        $this->authenticateAs('first');
+        $previousDriver = $this->queries->execute($query);
+        self::assertTrue($previousDriver->isSuccess());
+        self::assertSame(0, $previousDriver->getBody()->total);
+        self::assertSame([], $previousDriver->getBody()->items);
+        self::assertSame(2, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM waybills_waybill'));
+    }
+
+    public function test_vehicle_query_preserves_search_pagination_and_available_driver_filter(): void
+    {
+        $free = new Vehicle(Uuid::v7(), 'Модель 2', new RegistrationNumber('b124cc77'), new \DateTimeImmutable('2026-01-01'), self::address('База'), 100, BigDecimal::of('30'));
+        $this->em->persist($free);
+        $this->em->flush();
+        $this->authenticateAs('first');
+        $this->commands->execute(new EnterVehicleCommand($this->vehicleId));
+        $this->em->clear();
+
+        $firstPage = $this->queries->execute(new GetPagedVehiclesQuery(search: 'модель', page: 1, limit: 1));
+        $secondPage = $this->queries->execute(new GetPagedVehiclesQuery(search: 'модель', page: 2, limit: 1));
+        self::assertTrue($firstPage->isSuccess());
+        self::assertTrue($secondPage->isSuccess());
+        self::assertSame(2, $firstPage->getBody()->total);
+        self::assertSame(2, $secondPage->getBody()->total);
+        self::assertSame($this->vehicleId, $firstPage->getBody()->items[0]->id);
+        self::assertSame($free->getId(), $secondPage->getBody()->items[0]->id);
+
+        $this->authenticateAs('second');
+        $available = $this->queries->execute(new GetPagedVehiclesQuery(availableToOwnerId: 'first', availableToCurrentDriver: true));
+        self::assertTrue($available->isSuccess());
+        self::assertSame(1, $available->getBody()->total);
+        self::assertSame($free->getId(), $available->getBody()->items[0]->id);
+    }
+
+    public function test_vehicle_query_returns_access_error_for_anonymous_driver(): void
+    {
+        static::getContainer()->get(TokenStorageInterface::class)->setToken(null);
+        $query = new GetPagedVehiclesQuery(currentDriverOnly: true);
+        $result = $this->queries->execute($query);
+        self::assertInstanceOf(GetPagedVehiclesResult::class, $result);
+        self::assertFalse($result->isSuccess());
+        self::assertNull($result->getBody());
+        self::assertInstanceOf(ServiceError::class, $result->getError());
+        self::assertSame(403, $result->getError()->code);
+        self::assertSame('Недостаточно прав для этого действия.', $result->getError()->message);
+        $direct = (static::getContainer()->get(GetPagedVehiclesQueryHandler::class))($query);
+        self::assertFalse($direct->isSuccess());
+        self::assertNull($direct->getBody());
+        self::assertSame($result->getError()->message, $direct->getError()->message);
+        self::assertSame($result->getError()->code, $direct->getError()->code);
+    }
+
+    public function test_vehicle_query_propagates_invalid_persisted_vehicle_data(): void
+    {
+        $this->authenticateAs('first');
+        $this->commands->execute(new EnterVehicleCommand($this->vehicleId));
+        $this->em->getConnection()->executeStatement('ALTER TABLE pg_temp.waybills_vehicle DROP CONSTRAINT waybills_vehicle_registration_number_check');
+        $this->em->getConnection()->executeStatement('UPDATE waybills_vehicle SET registration_number = ? WHERE id = ?', ['invalid', $this->vehicleId]);
+        $this->em->clear();
+
+        $this->expectException(AppException::class);
+        $this->expectExceptionMessage('Укажите госномер');
+        $this->queries->execute(new GetPagedVehiclesQuery(currentDriverOnly: true));
     }
 
     public function test_driver_cannot_add_an_unrelated_foreign_location_to_routes(): void
@@ -376,10 +563,10 @@ final class WaybillDriverAccessTest extends KernelTestCase
         self::assertSame(37.61, $updated->snapshot()->longitude);
     }
 
-    private function countVisibleWaybills(?string $driverOwnerId = null): int
+    private function countVisibleWaybills(): int
     {
-        $result = $this->queries->execute(new GetPagedWaybillsQuery(new WaybillFilter($driverOwnerId, $this->vehicleId, Pager::fromPage(1, 10))));
-        self::assertInstanceOf(PaginationResult::class, $result);
+        $result = $this->queries->execute(new GetPagedWaybillsQuery(vehicleId: $this->vehicleId));
+        self::assertInstanceOf(PagedWaybillsDTO::class, $result);
 
         return $result->total;
     }

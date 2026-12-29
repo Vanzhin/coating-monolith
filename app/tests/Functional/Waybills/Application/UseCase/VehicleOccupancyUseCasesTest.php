@@ -102,7 +102,12 @@ final class VehicleOccupancyUseCasesTest extends KernelTestCase
         $vehicle = $this->em->find(Vehicle::class, $this->firstVehicleId);
         self::assertInstanceOf(Vehicle::class, $vehicle);
         $sheet = Waybill::createDraft(Uuid::v7(), 1, $vehicle, new DateTimeInterval(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31')));
-        static::getContainer()->get(WaybillRepositoryInterface::class)->add($sheet);
+        $repository = static::getContainer()->get(WaybillRepositoryInterface::class);
+        $connection->transactional(function () use ($repository, $sheet): bool {
+            $repository->add($sheet);
+
+            return true;
+        });
         $draft = $connection->fetchAssociative('SELECT * FROM waybills_waybill WHERE id = ?', [$sheet->getId()]);
         self::assertTrue($vehicle->isDrivenBy('first'));
 

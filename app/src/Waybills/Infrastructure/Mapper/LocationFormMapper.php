@@ -5,30 +5,27 @@ declare(strict_types=1);
 namespace App\Waybills\Infrastructure\Mapper;
 
 use App\Shared\Infrastructure\Exception\AppException;
+use App\Waybills\Application\DTO\LocationViewDTO;
+use App\Waybills\Application\DTO\LocationViewDTOTransformer;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use Symfony\Component\Uid\Uuid;
 
 final class LocationFormMapper
 {
+    public function __construct(private readonly LocationViewDTOTransformer $transformer = new LocationViewDTOTransformer())
+    {
+    }
+
     /** @return array{id: ?string, title: string, address: string, searchAddress: string, searchDetails: string, country: string, city: ?string, cityType: ?string, streetType: ?string, street: string, house: string, enterprise: ?string, latitude: ?float, longitude: ?float} */
     public function present(Location $location): array
     {
-        $street = null === $location->streetType ? $location->street : $location->streetType->abbreviation().' '.$location->street;
-        $house = null === $location->streetType || '' === $location->house ? $location->house : 'д. '.$location->house;
-        $address = implode(', ', array_filter([$street, $house], static fn (string $value): bool => '' !== $value));
-        $details = implode(', ', array_filter([$location->city?->toString(), $location->country, $location->enterprise], static fn (?string $value): bool => null !== $value && '' !== $value));
+        return get_object_vars($this->view($location));
+    }
 
-        return [
-            'title' => $location->title(),
-            'address' => $location->toString(),
-            'searchAddress' => '' === $address ? $location->toString() : $address,
-            'searchDetails' => '' === $address ? ($location->enterprise ?? '') : $details,
-            ...$location->jsonSerialize(),
-            'city' => $location->city?->name,
-            'cityType' => $location->city?->type?->value,
-            'streetType' => $location->streetType?->value,
-        ];
+    public function view(Location $location): LocationViewDTO
+    {
+        return $this->transformer->fromLocation($location);
     }
 
     public function fromArray(mixed $data, ?string $enterprise = null): Location

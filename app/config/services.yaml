@@ -293,7 +293,7 @@ services:
     arguments:
       $writeOffTemplatePath: '%kernel.project_dir%/src/Compliance/Infrastructure/Resources/templates/writeoff_act.docx'
 
-  App\Waybills\Infrastructure\Controller\Waybill\WaybillController:
+  App\Waybills\Infrastructure\Controller\Waybill\DownloadAction:
     arguments:
       $waybillTemplatePath: '%kernel.project_dir%/src/Waybills/Infrastructure/Resources/templates/waybill.xlsx'
 
