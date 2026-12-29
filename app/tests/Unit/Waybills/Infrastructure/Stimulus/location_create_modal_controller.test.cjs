@@ -59,6 +59,70 @@ test('DaData selection opens the editor without creating or closing and preserve
     modal.shown = shown;
 });
 
+test('organization selection opens only its editor and submits manually corrected fields on confirmation', async () => {
+    const controller = modalController();
+    const other = modalController();
+    const shown = modal.shown;
+    controller.element = { dataset: { quickToken: 'token' } };
+    let created = null;
+    controller.openPicker({ createUrlValue: '/quick', addCreated(value) { created = value; } });
+    other.enterpriseTarget.value = 'Другое предприятие';
+    other.cityTarget.value = 'Другой город';
+    controller.enterpriseTarget.value = 'Старое предприятие';
+    let requests = 0;
+    let body;
+    context.fetch = async (_url, options) => {
+        requests++;
+        body = JSON.parse(options.body);
+        return { status: 201, json: async () => ({ data: { id: 'new' } }) };
+    };
+    const hidden = modal.hidden;
+
+    controller.selectLocation({ target: controller.searchInputTarget, detail: { source: 'dadata', enterprise: 'ООО Организация', country: 'Россия', city: 'Казань', cityType: 'city', street: 'Новая', house: '1', latitude: 0, longitude: 0 } });
+
+    assert.equal(requests, 0);
+    assert.equal(created, null);
+    assert.equal(modal.hidden, hidden);
+    assert.equal(controller.formPanelTarget.hidden, false);
+    assert.equal(controller.enterpriseTarget.value, 'ООО Организация');
+    assert.equal(controller.cityTarget.value, 'Казань');
+    assert.equal(controller.latitudeTarget.value, 0);
+    assert.equal(controller.longitudeTarget.value, 0);
+    assert.equal(other.enterpriseTarget.value, 'Другое предприятие');
+    assert.equal(other.cityTarget.value, 'Другой город');
+
+    controller.enterpriseTarget.value = 'Уточнённое название';
+    controller.houseTarget.value = '2';
+    controller.addressFields().manualInput({ target: controller.houseTarget });
+    await controller.submit();
+    assert.equal(requests, 1);
+    assert.equal(body.enterprise, 'Уточнённое название');
+    assert.equal(body.house, '2');
+    assert.equal(body.latitude, '');
+    assert.equal(body.longitude, '');
+    assert.equal(created.id, 'new');
+    modal.shown = shown;
+});
+
+test('ordinary address selection submits the previously entered enterprise after confirmation', async () => {
+    const controller = modalController();
+    const shown = modal.shown;
+    controller.element = { dataset: {} };
+    controller.openPicker({ createUrlValue: '/quick', addCreated() {} });
+    controller.enterpriseTarget.value = 'Введённое предприятие';
+    let body;
+    context.fetch = async (_url, options) => {
+        body = JSON.parse(options.body);
+        return { status: 422, json: async () => ({ message: 'Укажите дом' }) };
+    };
+    controller.selectLocation({ target: controller.searchInputTarget, detail: { source: 'dadata', country: 'Россия', city: 'Москва', cityType: 'city', street: 'Лесная' } });
+    assert.equal(body, undefined);
+    await controller.submit();
+    assert.equal(body.enterprise, 'Введённое предприятие');
+    assert.equal(body.city, 'Москва');
+    modal.shown = shown;
+});
+
 test('delayed picker focus does not return to the hidden search after choosing DaData', async () => {
     const controller = modalController();
     const shown = modal.shown;

@@ -4,12 +4,18 @@ declare(strict_types=1);
 
 namespace App\Tests\Functional\Waybills\Infrastructure\Repository;
 
+use App\Shared\Domain\Aggregate\Collection\StringCollection;
 use App\Shared\Domain\Aggregate\ValueObject\Email;
 use App\Shared\Domain\Repository\Pager;
 use App\Shared\Domain\Security\AuthUserInterface;
+use App\Shared\Domain\ValueObject\FullName;
 use App\Waybills\Application\UseCase\Query\GetPagedLocations\GetPagedLocationsQuery;
 use App\Waybills\Application\UseCase\Query\GetPagedLocations\GetPagedLocationsQueryHandler;
+use App\Waybills\Application\UseCase\Query\GetPagedLocations\GetPagedLocationsWithRoutesResult;
+use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
+use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
 use App\Waybills\Domain\Aggregate\Location\Location;
+use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location as Address;
 use App\Waybills\Domain\Aggregate\Route\Settlement;
 use App\Waybills\Domain\Aggregate\Route\SettlementType;
@@ -33,9 +39,12 @@ final class LocationSearchTest extends KernelTestCase
         self::bootKernel();
         $this->em = static::getContainer()->get(EntityManagerInterface::class);
         $this->repository = static::getContainer()->get(LocationRepositoryInterface::class);
+        self::assertSame('test_db', $this->em->getConnection()->getParams()['host'] ?? null);
+        self::assertSame('app_test', $this->em->getConnection()->getParams()['dbname'] ?? null);
         $this->em->getConnection()->beginTransaction();
         $this->em->getConnection()->executeStatement('CREATE EXTENSION IF NOT EXISTS pg_trgm');
         $this->em->getConnection()->executeStatement('CREATE TEMPORARY TABLE waybills_location (id UUID PRIMARY KEY, owner_id TEXT NOT NULL, country TEXT NOT NULL, city TEXT NOT NULL, city_type TEXT, street_type TEXT, street TEXT NOT NULL, house TEXT NOT NULL, enterprise TEXT, latitude DOUBLE PRECISION, longitude DOUBLE PRECISION, created_at TIMESTAMPTZ NOT NULL, updated_at TIMESTAMPTZ NOT NULL) ON COMMIT DROP');
+        $this->em->getConnection()->executeStatement('CREATE TEMPORARY TABLE waybills_driver_profile (id UUID PRIMARY KEY, owner_id TEXT NOT NULL UNIQUE, driver_details JSONB NOT NULL, route_settings JSONB NOT NULL) ON COMMIT DROP');
         $this->owner = (string) Uuid::v7();
     }
 
@@ -253,6 +262,75 @@ final class LocationSearchTest extends KernelTestCase
         $this->authenticateAs($otherOwner);
         $result = $handler(new GetPagedLocationsQuery(new LocationFilter($this->owner, 'Казань')));
         self::assertSame([$second->getId()], array_map(static fn (Location $item): string => $item->getId(), $result->items));
+    }
+
+    public function test_route_priority_is_scoped_stable_and_updated_before_pagination(): void
+    {
+        $otherOwner = (string) Uuid::v7();
+        $base = $this->add('Екатеринбург', 'Маршрутная', '0');
+        $normal = $this->add('Екатеринбург', 'Маршрутная', '1');
+        $exact = $this->add('Екатеринбург', 'Маршрутная', '2');
+        $fuzzy = $this->add('Екатеринбугр', 'Маршрутная', '3');
+        $other = $this->add('Екатеринбург', 'Маршрутная', '4', owner: $otherOwner);
+        $noId = new Address('Россия', new Settlement('Екатеринбург', SettlementType::City), 'Маршрутная', '1');
+        $profile = new DriverProfile(Uuid::v7(), $this->owner, new DriverDetails(FullName::of('Иванов', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), $base->snapshot(), new Destination($exact->snapshot(), 10), new Destination($fuzzy->snapshot(), 10), new Destination($other->snapshot(), 10), new Destination($noId, 10));
+        $this->em->persist($profile);
+        $this->em->persist(new DriverProfile(Uuid::v7(), $otherOwner, new DriverDetails(FullName::of('Другой', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), $other->snapshot(), new Destination($normal->snapshot(), 10)));
+        $this->em->flush();
+        $this->em->clear();
+        $this->authenticateAs($this->owner);
+        $handler = static::getContainer()->get(GetPagedLocationsQueryHandler::class);
+        $expected = [$exact->getId(), $fuzzy->getId(), $base->getId(), $normal->getId()];
+        $found = [];
+        for ($page = 1; $page <= 4; ++$page) {
+            $result = $handler(new GetPagedLocationsQuery(new LocationFilter($otherOwner, 'Екатеринбург Маршрутная', Pager::fromPage($page, 1)), true));
+            self::assertInstanceOf(GetPagedLocationsWithRoutesResult::class, $result);
+            self::assertSame(4, $result->total);
+            $found[] = $result->items[0]->getId();
+            self::assertSame($page <= 2, in_array($result->items[0]->getId(), $result->routeIds->getList(), true));
+        }
+        self::assertSame($expected, $found);
+        $ordinary = $handler(new GetPagedLocationsQuery(new LocationFilter(search: 'Екатеринбург Маршрутная', prioritizedIds: new StringCollection($fuzzy->getId()))));
+        self::assertSame([$base->getId(), $normal->getId(), $exact->getId(), $fuzzy->getId()], array_map(static fn (Location $item): string => $item->getId(), $ordinary->items));
+
+        $profile = $this->em->find(DriverProfile::class, $profile->getId());
+        $profile->replaceDestinations(new Destination($normal->snapshot(), 10));
+        $this->em->flush();
+        $this->em->clear();
+        $updated = $handler(new GetPagedLocationsQuery(new LocationFilter(search: 'Екатеринбург Маршрутная'), true));
+        self::assertSame([$normal->getId()], $updated->routeIds->getList());
+        self::assertSame($normal->getId(), $updated->items[0]->getId());
+
+        $this->authenticateAs($otherOwner);
+        $otherResult = $handler(new GetPagedLocationsQuery(new LocationFilter(search: 'Маршрутная'), true));
+        self::assertSame([$other->getId()], array_map(static fn (Location $item): string => $item->getId(), $otherResult->items));
+        self::assertNotContains($other->getId(), $otherResult->routeIds->getList());
+        $noProfileOwner = (string) Uuid::v7();
+        $noProfileLocation = $this->add('Казань', 'Маршрутная', '5', owner: $noProfileOwner);
+        $this->authenticateAs($noProfileOwner);
+        $withoutProfile = $handler(new GetPagedLocationsQuery(new LocationFilter(search: 'Маршрутная'), true));
+        self::assertSame([], $withoutProfile->routeIds->getList());
+        self::assertSame([$noProfileLocation->getId()], array_map(static fn (Location $item): string => $item->getId(), $withoutProfile->items));
+    }
+
+    public function test_priority_keeps_id_tie_breaker_across_pages(): void
+    {
+        $locations = [];
+        for ($i = 0; $i < 13; ++$i) {
+            $locations[] = $this->add('Казань', 'Одинаковая', '1', 'Предприятие '.$i);
+        }
+        $routeIds = array_map(static fn (Location $location): string => $location->getId(), array_slice($locations, 0, 6));
+        $otherIds = array_map(static fn (Location $location): string => $location->getId(), array_slice($locations, 6));
+        sort($routeIds);
+        sort($otherIds);
+        $this->em->clear();
+        $actual = [];
+        for ($page = 1; $page <= 3; ++$page) {
+            $result = $this->repository->findByFilter(new LocationFilter($this->owner, 'одинаковая', Pager::fromPage($page, 5), new StringCollection(...$routeIds)));
+            self::assertSame(13, $result->total);
+            array_push($actual, ...array_map(static fn (Location $item): string => $item->getId(), $result->items));
+        }
+        self::assertSame([...$routeIds, ...$otherIds], $actual);
     }
 
     private function add(string $city, string $street, string $house, ?string $enterprise = null, ?float $latitude = null, ?float $longitude = null, SettlementType $type = SettlementType::City, ?string $owner = null, ?StreetType $streetType = null): Location

@@ -78,7 +78,7 @@ export default class extends Controller {
     selectLocation(event) {
         if (!this._requester || this.searchPanelTarget.hidden || event.target !== this.searchInputTarget) return;
         if (event.detail?.source === 'dadata') {
-            this.addressFields().fill(event.detail, true);
+            this.addressFields().fillSuggestion(event.detail);
             this._showCreatePanel(true);
             const firstMissing = ['country', 'cityType', 'city', 'street', 'house']
                 .find(field => !this[`${field}Target`].value.trim());

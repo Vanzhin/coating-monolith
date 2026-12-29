@@ -5,7 +5,11 @@ declare(strict_types=1);
 namespace App\Shared\Infrastructure\DaData;
 
 use App\Shared\Application\DaData\DaDataServiceInterface;
+use App\Shared\Application\DaData\PartyBranchType;
+use App\Shared\Application\DaData\PartyStatus;
+use App\Shared\Application\DaData\PartySuggestOptions;
 use App\Shared\Application\DaData\SuggestAddressResult;
+use App\Shared\Application\DaData\SuggestPartyResult;
 use App\Shared\Application\Service\ServiceError;
 use App\Shared\Infrastructure\Http\RateLimiterUnavailableException;
 use Psr\Log\LoggerInterface;
@@ -15,18 +19,21 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
 
 final readonly class DaDataService implements DaDataServiceInterface
 {
+    private const int MAX_LOCATION_CONDITIONS = 10;
+
     public function __construct(
         private HttpClientInterface $client,
         private AddressSuggestionMapper $mapper,
         private bool $tokenConfigured,
         private LoggerInterface $logger,
+        private PartySuggestionMapper $partyMapper,
     ) {
     }
 
     public function suggestAddress(#[\SensitiveParameter] string $query, int $count = 10): SuggestAddressResult
     {
         try {
-            if (!$this->validAddressQuery($query, $count)) {
+            if (!$this->validQuery($query, $count)) {
                 return new SuggestAddressResult(new ServiceError('Некорректные параметры запроса к DaData.'));
             }
 
@@ -42,12 +49,77 @@ final readonly class DaDataService implements DaDataServiceInterface
         }
     }
 
-    private function validAddressQuery(#[\SensitiveParameter] string $query, int $count): bool
+    public function suggestParty(#[\SensitiveParameter] string $query, int $count = 10, #[\SensitiveParameter] ?PartySuggestOptions $options = null): SuggestPartyResult
+    {
+        try {
+            $options ??= new PartySuggestOptions();
+            if (!$this->validQuery($query, $count) || !$this->validPartyOptions($options)) {
+                return new SuggestPartyResult(new ServiceError('Некорректные параметры запроса к DaData.'));
+            }
+
+            $response = $this->postJson('suggest/party', $this->partyPayload($query, $count, $options));
+
+            return new SuggestPartyResult($response instanceof ServiceError ? $response : $this->partyMapper->map($response, $count));
+        } catch (\Throwable $e) {
+            return new SuggestPartyResult($this->internalError(__FUNCTION__, $e));
+        }
+    }
+
+    private function validQuery(#[\SensitiveParameter] string $query, int $count): bool
     {
         return $count >= 1 && $count <= 20
             && mb_check_encoding($query, 'UTF-8')
             && mb_strlen($query, 'UTF-8') <= 300
             && '' !== mb_trim($query, encoding: 'UTF-8');
+    }
+
+    private function validPartyOptions(#[\SensitiveParameter] PartySuggestOptions $options): bool
+    {
+        return $options->locations->count() <= self::MAX_LOCATION_CONDITIONS
+            && $options->locationsBoost->count() <= self::MAX_LOCATION_CONDITIONS
+            && $this->hasOnlyEnumValues($options->statuses, PartyStatus::class)
+            && $this->hasOnlyEnumValues($options->branchTypes, PartyBranchType::class);
+    }
+
+    /**
+     * @param array<array-key, mixed> $values
+     * @param class-string<\UnitEnum> $enumType
+     */
+    private function hasOnlyEnumValues(#[\SensitiveParameter] array $values, string $enumType): bool
+    {
+        foreach ($values as $value) {
+            if (!$value instanceof $enumType) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /** @return array<string, mixed> */
+    private function partyPayload(#[\SensitiveParameter] string $query, int $count, #[\SensitiveParameter] PartySuggestOptions $options): array
+    {
+        $payload = ['query' => $query, 'count' => $count];
+        if (null !== $options->type) {
+            $payload['type'] = $options->type->value;
+        }
+        if ([] !== $options->statuses) {
+            $payload['status'] = array_map(static fn (PartyStatus $status): string => $status->value, array_values($options->statuses));
+        }
+        if ([] !== $options->branchTypes) {
+            $payload['branch_type'] = array_map(static fn (PartyBranchType $type): string => $type->value, array_values($options->branchTypes));
+        }
+        if (0 < $options->okved->count()) {
+            $payload['okved'] = array_values($options->okved->getList());
+        }
+        if (0 < $options->locations->count()) {
+            $payload['locations'] = array_map(static fn (string $code): array => ['kladr_id' => $code], array_values($options->locations->getList()));
+        }
+        if (0 < $options->locationsBoost->count()) {
+            $payload['locations_boost'] = array_map(static fn (string $code): array => ['kladr_id' => $code], array_values($options->locationsBoost->getList()));
+        }
+
+        return $payload;
     }
 
     /** @param array<string, mixed> $payload */

@@ -32,6 +32,12 @@ function element(tagName) {
             this.children.push(child);
             return child;
         },
+        insertBefore(child, before) {
+            child.parentElement = this;
+            const index = this.children.indexOf(before);
+            this.children.splice(index < 0 ? this.children.length : index, 0, child);
+            return child;
+        },
         insertAdjacentElement(position, sibling) {
             const index = this.parentElement.children.indexOf(this);
             sibling.parentElement = this.parentElement;
@@ -75,13 +81,13 @@ const TypeaheadController = vm.runInNewContext(`${source}\nTypeaheadController;`
     fetch: (...args) => fetchImplementation(...args),
 });
 
-function connectedTypeahead(hiddenName, id, title) {
+function connectedTypeahead(hiddenName, id, title, ControllerClass = TypeaheadController) {
     const parent = element('div');
     const search = parent.appendChild(element('input'));
     const hidden = parent.appendChild(element('input'));
     hidden.type = 'hidden';
     hidden.name = hiddenName;
-    const controller = new TypeaheadController();
+    const controller = new ControllerClass();
     controller.element = search;
     controller.hiddenNameValue = hiddenName;
     controller.existingValue = { id, title };
@@ -543,4 +549,258 @@ test('short external queries do not request and selecting an external candidate 
     assert.equal(controller.element.value, 'Москва');
     assert.equal(controller.ensureSelection(), true);
     controller.disconnect();
+});
+
+function locationTypeahead(query = 'Москва') {
+    const controller = connectedTypeahead('locationId', '', '');
+    Object.assign(controller, {
+        secondaryEndpointValue: '/address/suggest', partyEndpointValue: '/party/suggest',
+        secondaryCsrfValue: 'csrf', secondarySourceValue: 'dadata', minLengthValue: 1,
+        verticalResultsValue: true, displayFieldValue: 'searchAddress',
+        allowCreateValue: true, createEventValue: true, createLabelValue: '+ Создать точку',
+    });
+    controller._show = () => controller._menu.classList.add('show');
+    controller._startLocationSearch(query);
+    clearTimeout(controller._debounce);
+    clearTimeout(controller._secondaryDebounce);
+    return controller;
+}
+
+test('location sources are independent in both orders, preserve rows and paginate before external rows', async () => {
+    for (const partyFirst of [true, false]) {
+        const controller = locationTypeahead();
+        const pending = { local: deferred(), address: deferred(), party: deferred() };
+        const calls = [];
+        fetchImplementation = (url, options) => {
+            calls.push({ url, options });
+            if (options.method === 'POST') return pending[url.includes('party') ? 'party' : 'address'].promise;
+            if (url.searchParams.get('page') === '2') return Promise.resolve(searchResponse('second'));
+            return pending.local.promise;
+        };
+        const local = controller._fetchLocationLocal('Москва', 1);
+        const address = controller._fetchLocationExternal('Москва', 'address');
+        const party = controller._fetchLocationExternal('Москва', 'party');
+        const results = name => Array.from({ length: 5 }, (_, i) => ({ source: 'dadata', label: `${name}${i}`, enterprise: name === 'party' ? '<Завод>' : '' }));
+        assert.equal(controller._locationLoading.hidden, false);
+        const finish = async (name, request) => { pending[name].resolve(secondaryResponse(results(name))); await request; };
+        if (partyFirst) await finish('party', party); else await finish('address', address);
+        assert.equal(controller._locationLoading.hidden, false);
+        const firstGroup = partyFirst ? controller._partyGroup : controller._secondaryGroup;
+        const selectedRow = firstGroup.children[0];
+        selectedRow.classList.add('active');
+        if (partyFirst) await finish('address', address); else await finish('party', party);
+        assert.equal(controller._locationLoading.hidden, false);
+        pending.local.resolve({ ok: true, async json() { return { items: [{ id: '1', title: 'local', isRoute: true }], hasMore: true }; } });
+        await local;
+        assert.equal(controller._locationLoading.hidden, true);
+        assert.equal(firstGroup.children[0], selectedRow);
+        assert.equal(selectedRow.classList.contains('active'), true);
+        assert.equal(controller._secondaryGroup.children.length, 5);
+        assert.equal(controller._partyGroup.children.length, 5);
+        assert.equal(controller._partyGroup.children[0].children[0].children[1].textContent, '<Завод>');
+        assert.match(controller._localGroup.children[0].children[1].className, /bi-star-fill/);
+        assert.equal(controller._localGroup.children[0].children[1].attributes['aria-label'], 'В моих маршрутах');
+        assert.equal(controller._menu.children[0], controller._localGroup);
+        await controller._fetchLocationLocal('Москва', 2);
+        assert.equal(controller._localGroup.children.length, 2);
+        assert.equal(calls.filter(call => call.options.method === 'POST').length, 2);
+        for (const call of calls.filter(call => call.options.method === 'POST')) {
+            assert.equal(call.options.headers['X-CSRF-Token'], 'csrf');
+            assert.equal(call.options.body, JSON.stringify({ query: 'Москва' }));
+        }
+        controller.disconnect();
+    }
+});
+
+test('location external failures and empty results are independent; only local true gets a star', async () => {
+    for (const emptySource of ['address', 'party']) {
+        const controller = locationTypeahead();
+        fetchImplementation = async url => url.includes(emptySource) ? secondaryResponse([]) : { ok: false };
+        await Promise.all([controller._fetchLocationExternal('Москва', 'address'), controller._fetchLocationExternal('Москва', 'party')]);
+        const emptyGroup = emptySource === 'address' ? controller._secondaryGroup : controller._partyGroup;
+        const errorGroup = emptySource === 'address' ? controller._partyGroup : controller._secondaryGroup;
+        assert.equal(emptyGroup.children.length, 0);
+        assert.match(errorGroup.children[0].textContent, /недоступен/);
+        controller.disconnect();
+    }
+    const controller = locationTypeahead();
+    const group = element('div');
+    controller._appendGroupedItem(group, { title: 'Не маршрут', isRoute: 'true' }, false, true);
+    controller._appendGroupedItem(group, { label: 'Адрес', isRoute: true }, true, true);
+    controller._appendGroupedItem(group, { label: 'Москва', country: 'Россия', enterprise: '<Завод>' }, true, true);
+    assert.equal(group.children[0].children.length, 1);
+    assert.equal(group.children[1].children.length, 1);
+    assert.equal(group.children[2].children[0].children[1].textContent, 'Россия, <Завод>');
+    assert.equal(group.children[2].title, 'Москва — Россия, <Завод>');
+    controller.disconnect();
+});
+
+test('empty DaData sources do not hide local results or leave a loader', async () => {
+    const controller = locationTypeahead();
+    fetchImplementation = async (url, options) => options.method === 'POST' ? secondaryResponse([]) : searchResponse('local');
+    await Promise.all([
+        controller._fetchLocationLocal('Москва', 1),
+        controller._fetchLocationExternal('Москва', 'address'),
+        controller._fetchLocationExternal('Москва', 'party'),
+    ]);
+    assert.equal(controller._localGroup.children[0].children[0].children[0].textContent, 'local');
+    assert.equal(controller._secondaryGroup.children.length, 0);
+    assert.equal(controller._partyGroup.children.length, 0);
+    assert.equal(controller._locationLoading.hidden, true);
+    controller.disconnect();
+});
+
+test('one location loader survives source failures and is isolated from stale searches', async () => {
+    const controller = locationTypeahead();
+    const old = deferred();
+    fetchImplementation = () => old.promise;
+    const request = controller._fetchLocationExternal('Москва', 'party');
+    assert.equal(controller._locationLoading.hidden, false);
+    controller.element.value = 'Новый';
+    controller._onInput();
+    const newLoader = controller._locationLoading;
+    assert.equal(newLoader.hidden, false);
+    old.resolve({ ok: false });
+    await request;
+    assert.equal(controller._locationLoading, newLoader);
+    assert.equal(newLoader.hidden, false);
+    controller.cancelSearch();
+    assert.equal(controller._locationPending.size, 0);
+    controller.disconnect();
+});
+
+test('location card markup is isolated from the existing grouped and ordinary typeaheads', () => {
+    const controller = groupedTypeahead();
+    const group = element('div');
+    controller._appendGroupedItem(group, { title: 'Точка', isRoute: true }, false);
+    controller._appendGroupedItem(group, { label: 'Адрес', enterprise: 'Организация' }, true);
+    assert.equal(group.children[0].className, 'dropdown-item typeahead-item rounded mb-1');
+    assert.equal(group.children[1].className, 'dropdown-item typeahead-item rounded mb-1');
+    assert.equal(group.children[0].children[0].textContent, 'Точка');
+    assert.equal(group.children[1].children[0].textContent, 'Адрес');
+    controller.disconnect();
+});
+
+test('all three stale responses are cancelled on selection and cannot replace it', async () => {
+    const controller = locationTypeahead();
+    const pending = [deferred(), deferred(), deferred()];
+    const signals = [];
+    fetchImplementation = (url, options) => { signals.push(options.signal); return pending[signals.length - 1].promise; };
+    const requests = [controller._fetchLocationLocal('Москва', 1), controller._fetchLocationExternal('Москва', 'address'), controller._fetchLocationExternal('Москва', 'party')];
+    controller._choose({ id: 'chosen', title: 'Выбрано' });
+    assert.ok(signals.every(signal => signal.aborted));
+    pending[0].resolve(searchResponse('old'));
+    pending[1].resolve(secondaryResponse([{ source: 'dadata', label: 'old address' }]));
+    pending[2].resolve(secondaryResponse([{ source: 'dadata', label: 'old party' }]));
+    await Promise.all(requests);
+    assert.equal(controller._hidden.value, 'chosen');
+    assert.equal(controller.element.value, 'Выбрано');
+    assert.equal(controller._menu.children.length, 0);
+    controller.disconnect();
+});
+
+test('location search keeps the 3 non-space threshold and empty input opens the menu without requests', () => {
+    const controller = locationTypeahead('а б');
+    assert.equal(controller._secondaryGroup.children[0].textContent, 'Введите не менее 3 символов');
+    assert.equal(controller._secondaryDebounce, undefined);
+    controller.element.value = '';
+    controller._onInput();
+    assert.equal(controller._menu.classList.contains('show'), true);
+    assert.equal(controller._localGroup.children[0].textContent, 'Ничего не найдено');
+    assert.equal(controller._secondaryGroup.children[0].textContent, 'Введите не менее 3 символов');
+    assert.equal(controller._secondaryDebounce, null);
+    controller.disconnect();
+});
+
+test('location page failure keeps existing results and retries the same page explicitly', async () => {
+    const controller = locationTypeahead();
+    const pages = [];
+    let secondAttempts = 0;
+    fetchImplementation = async url => {
+        const page = Number(url.searchParams.get('page'));
+        pages.push(page);
+        if (page === 1) return { ok: true, async json() { return { items: [{ id: '1', title: 'first' }], hasMore: true }; } };
+        if (++secondAttempts === 1) return { ok: false };
+        return searchResponse('second');
+    };
+    await controller._fetchLocationLocal('Москва', 1);
+    await controller._fetchLocationLocal('Москва', 2);
+    assert.equal(controller._localGroup.children[0].children[0].children[0].textContent, 'first');
+    assert.match(controller._localGroup.children[1].textContent, /Повторить/);
+    assert.equal(controller._groupHasMore, false);
+    controller._localGroup.children[1].dispatchEvent({ type: 'mousedown', preventDefault() {} });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(pages, [1, 2, 2]);
+    assert.equal(controller._localGroup.children.length, 2);
+    assert.equal(controller._localGroup.children[1].children[0].children[0].textContent, 'second');
+    assert.equal(controller._groupPage, 2);
+    controller.disconnect();
+});
+
+test('location first-page failure can be retried without repeating external searches', async () => {
+    const controller = locationTypeahead();
+    let calls = 0;
+    fetchImplementation = async (url, options) => {
+        assert.notEqual(options.method, 'POST');
+        assert.equal(url.searchParams.get('page'), '1');
+        return ++calls === 1 ? { ok: false } : searchResponse('first');
+    };
+    await controller._fetchLocationLocal('Москва', 1);
+    assert.match(controller._localGroup.children[0].textContent, /Повторить/);
+    controller._localGroup.children[0].dispatchEvent({ type: 'mousedown', preventDefault() {} });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(calls, 2);
+    assert.equal(controller._localGroup.children.length, 1);
+    assert.equal(controller._localGroup.children[0].children[0].children[0].textContent, 'first');
+    controller.disconnect();
+});
+
+test('location input starts local at 250ms and both external sources at 300ms', async () => {
+    const timers = [];
+    const ControllerClass = vm.runInNewContext(`${source}\nTypeaheadController;`, {
+        document, window, URL, Event, AbortController, CustomEvent: TestCustomEvent,
+        setTimeout: (callback, delay) => { const timer = { callback, delay }; timers.push(timer); return timer; },
+        clearTimeout: timer => { timer.cancelled = true; },
+        fetch: (...args) => fetchImplementation(...args),
+    });
+    const controller = connectedTypeahead('locationId', '', '', ControllerClass);
+    Object.assign(controller, { secondaryEndpointValue: '/address/suggest', partyEndpointValue: '/party/suggest', minLengthValue: 1 });
+    controller._show = () => controller._menu.classList.add('show');
+    const calls = [];
+    fetchImplementation = async (url, options) => {
+        calls.push(options.method === 'POST' ? String(url) : 'local');
+        return options.method === 'POST' ? secondaryResponse([]) : searchResponse('local');
+    };
+    controller.element.value = 'а б в';
+    controller._onInput();
+    assert.deepEqual(timers.map(timer => timer.delay), [250, 300]);
+    timers[0].callback();
+    assert.deepEqual(calls, ['local']);
+    timers[1].callback();
+    assert.deepEqual(calls, ['local', '/address/suggest', '/party/suggest']);
+    await new Promise(resolve => setImmediate(resolve));
+    controller.disconnect();
+});
+
+test('changing the query or closing invalidates all location sources even when abort is ignored', async () => {
+    for (const action of ['input', 'close', 'disconnect']) {
+        const controller = locationTypeahead();
+        const pending = [deferred(), deferred(), deferred()];
+        let index = 0;
+        fetchImplementation = () => pending[index++].promise;
+        const requests = [controller._fetchLocationLocal('Москва', 1), controller._fetchLocationExternal('Москва', 'address'), controller._fetchLocationExternal('Москва', 'party')];
+        if (action === 'input') {
+            controller.element.value = 'Новый';
+            controller._onInput();
+        } else if (action === 'close') controller.cancelSearch();
+        else controller.disconnect();
+        pending[0].resolve(searchResponse('old'));
+        pending[1].resolve(secondaryResponse([{ source: 'dadata', label: 'old address' }]));
+        pending[2].resolve(secondaryResponse([{ source: 'dadata', label: 'old party' }]));
+        await Promise.all(requests);
+        assert.equal(controller._menu.querySelectorAll('button.dropdown-item').some(button => button.children[0]?.textContent?.includes('old')), false);
+        if (action === 'input') assert.equal(controller._groupQuery, 'Новый');
+        else assert.equal(controller._menu.classList.contains('show'), action === 'disconnect');
+        if (action !== 'disconnect') controller.disconnect();
+    }
 });

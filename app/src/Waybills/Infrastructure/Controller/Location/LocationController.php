@@ -19,6 +19,7 @@ use App\Waybills\Application\UseCase\Command\UpdateLocation\UpdateLocationComman
 use App\Waybills\Application\UseCase\Command\UpdateLocation\UpdateLocationCommandResult;
 use App\Waybills\Application\UseCase\Query\GetEditableLocation\GetEditableLocationQuery;
 use App\Waybills\Application\UseCase\Query\GetPagedLocations\GetPagedLocationsQuery;
+use App\Waybills\Application\UseCase\Query\GetPagedLocations\GetPagedLocationsWithRoutesResult;
 use App\Waybills\Domain\Aggregate\Location\Location as CatalogLocation;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Repository\LocationFilter;
@@ -33,7 +34,7 @@ use Symfony\Component\Uid\Uuid;
 #[Route('/cabinet/waybill/locations')]
 final class LocationController extends AbstractController
 {
-    private const int PER_PAGE = 10;
+    private const int PER_PAGE = 5;
     private const string EDIT_TOKEN = 'waybill_location_edit';
     private const string QUICK_TOKEN = 'waybill_location_quick';
 
@@ -52,10 +53,12 @@ final class LocationController extends AbstractController
     public function suggest(Request $request): JsonResponse
     {
         $page = max(1, $request->query->getInt('page', 1));
-        $result = $this->queries->execute(new GetPagedLocationsQuery(new LocationFilter(search: $request->query->getString('q'), pager: Pager::fromPage($page, self::PER_PAGE))));
+        $result = $this->queries->execute(new GetPagedLocationsQuery(new LocationFilter(search: $request->query->getString('q'), pager: Pager::fromPage($page, self::PER_PAGE)), includeRoutes: true));
+        assert($result instanceof GetPagedLocationsWithRoutesResult);
+        $routeIds = array_fill_keys($result->routeIds->getList(), true);
 
         return new JsonResponse([
-            'items' => array_map(fn (CatalogLocation $location): array => $this->presentForSelection($location->snapshot(), $this->access->canEdit($location)), $result->items),
+            'items' => array_map(fn (CatalogLocation $location): array => [...$this->presentForSelection($location->snapshot(), $this->access->canEdit($location)), 'isRoute' => isset($routeIds[$location->getId()])], $result->items),
             'page' => $page,
             'hasMore' => $page * self::PER_PAGE < $result->total,
         ]);

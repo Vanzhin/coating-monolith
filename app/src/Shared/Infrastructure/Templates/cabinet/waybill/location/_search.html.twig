@@ -6,6 +6,7 @@
                data-controller="typeahead" {% if target|default('') %}data-{{ target }}-target="searchInput"{% endif %}
                data-typeahead-endpoint-value="{{ path('app_cabinet_waybill_location_suggest') }}"
                data-typeahead-secondary-endpoint-value="{{ path('app_cabinet_waybill_address_suggest') }}"
+               data-typeahead-party-endpoint-value="{{ path('app_cabinet_waybill_party_suggest') }}"
                data-typeahead-secondary-source-value="dadata"
                data-typeahead-secondary-csrf-value="{{ csrf_token('waybill_address_suggest') }}"
                data-typeahead-create-url-value="{{ path('app_cabinet_waybill_location_quick') }}"

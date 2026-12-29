@@ -8,6 +8,7 @@ use App\Shared\Application\DaData\AddressData;
 use App\Shared\Application\DaData\AddressPart;
 use App\Shared\Application\DaData\AddressSuggestionCollection;
 use App\Shared\Application\Service\ServiceError;
+use App\Shared\Infrastructure\DaData\AddressDataMapper;
 use App\Shared\Infrastructure\DaData\AddressSuggestionMapper;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -141,7 +142,7 @@ final class AddressSuggestionMapperTest extends TestCase
 
     public function test_invalid_second_item_or_too_many_items_invalidates_the_entire_response(): void
     {
-        $mapper = new AddressSuggestionMapper();
+        $mapper = new AddressSuggestionMapper(new AddressDataMapper());
         $error = new ServiceError('Некорректный формат ответа DaData.');
         self::assertEquals($error, $mapper->map(self::fixture('invalid'), 2));
         self::assertEquals($error, $mapper->map(self::fixture('partial'), 1));
@@ -150,7 +151,7 @@ final class AddressSuggestionMapperTest extends TestCase
     #[DataProvider('invalidResponses')]
     public function test_invalid_response_returns_a_safe_error(string $json): void
     {
-        $result = (new AddressSuggestionMapper())->map(self::decode($json), 10);
+        $result = (new AddressSuggestionMapper(new AddressDataMapper()))->map(self::decode($json), 10);
         self::assertEquals(new ServiceError('Некорректный формат ответа DaData.'), $result);
     }
 
@@ -187,7 +188,7 @@ final class AddressSuggestionMapperTest extends TestCase
 
     private function map(\stdClass $response, int $count = 10): AddressSuggestionCollection
     {
-        $result = (new AddressSuggestionMapper())->map($response, $count);
+        $result = (new AddressSuggestionMapper(new AddressDataMapper()))->map($response, $count);
         self::assertInstanceOf(AddressSuggestionCollection::class, $result);
 
         return $result;

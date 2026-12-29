@@ -5,13 +5,17 @@ declare(strict_types=1);
 namespace App\Waybills\Infrastructure\Controller\Location;
 
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Event\RequestEvent;
 use Symfony\Component\HttpKernel\Event\ResponseEvent;
 use Symfony\Component\HttpKernel\Profiler\Profiler;
 
 final readonly class AddressSuggestionPrivacyListener
 {
-    private const PATH = '/cabinet/waybill/locations/address/suggest';
+    private const PATHS = [
+        '/cabinet/waybill/locations/address/suggest',
+        '/cabinet/waybill/locations/party/suggest',
+    ];
 
     public function __construct(private ?Profiler $profiler = null)
     {
@@ -20,7 +24,7 @@ final readonly class AddressSuggestionPrivacyListener
     #[AsEventListener(event: 'kernel.request', priority: 256)]
     public function onRequest(RequestEvent $event): void
     {
-        if (self::PATH === $event->getRequest()->getPathInfo()) {
+        if ($this->isSuggestionRequest($event->getRequest())) {
             $this->profiler?->disable();
         }
     }
@@ -28,8 +32,13 @@ final readonly class AddressSuggestionPrivacyListener
     #[AsEventListener(event: 'kernel.response', priority: -256)]
     public function onResponse(ResponseEvent $event): void
     {
-        if (self::PATH === $event->getRequest()->getPathInfo()) {
+        if ($this->isSuggestionRequest($event->getRequest())) {
             $event->getResponse()->headers->set('Cache-Control', 'no-store');
         }
+    }
+
+    private function isSuggestionRequest(Request $request): bool
+    {
+        return in_array(rawurldecode($request->getPathInfo()), self::PATHS, true);
     }
 }

@@ -36,6 +36,7 @@ export default class extends Controller {
         pageSize: { type: Number, default: 10 },
         minLength: { type: Number, default: 3 },
         secondaryEndpoint: { type: String, default: '' },
+        partyEndpoint: { type: String, default: '' },
         secondaryCsrf: { type: String, default: '' },
         secondarySource: { type: String, default: '' },
         // Водопад: имя поля-родителя (напр. 'organizationId'), ключ параметра для поиска И создания
@@ -164,6 +165,10 @@ export default class extends Controller {
         this._emitChange(); // выбор сброшен — зависимые пикеры пересчитают доступность
 
         const q = this.element.value.trim();
+        if (this.partyEndpointValue) {
+            this._startLocationSearch(q);
+            return;
+        }
         if (this.secondaryEndpointValue) {
             this._startGrouped(q);
             return;
@@ -216,9 +221,169 @@ export default class extends Controller {
         this._secondaryDebounce = null;
         this._localAbort?.abort();
         this._secondaryAbort?.abort();
+        this._partyAbort?.abort();
         this._localAbort = null;
         this._secondaryAbort = null;
+        this._partyAbort = null;
         this._groupLoadingMore = false;
+        this._locationPending?.clear();
+    }
+
+    // Отдельные контейнеры сохраняют порядок источников, не пересоздавая уже показанные строки.
+    _startLocationSearch(q) {
+        if (this._debounce) clearTimeout(this._debounce);
+        this._debounce = null;
+        this._menu.replaceChildren();
+        this._activeIndex = -1;
+        this._groupQuery = q;
+        this._groupPage = 0;
+        this._groupHasMore = false;
+        this._locationRetry = null;
+        this._localItems = [];
+        this._localGroup = document.createElement('div');
+        this._secondaryGroup = document.createElement('div');
+        this._partyGroup = document.createElement('div');
+        this._menu.appendChild(this._localGroup);
+        this._menu.appendChild(this._secondaryGroup);
+        this._menu.appendChild(this._partyGroup);
+        this._locationPending = new Set();
+        this._locationLoading = document.createElement('div');
+        this._locationLoading.className = 'typeahead-location-loading';
+        this._locationLoading.setAttribute('role', 'status');
+        this._locationLoading.hidden = true;
+        const loadingTemplate = document.getElementById('typeahead-loading-template');
+        if (loadingTemplate) {
+            this._locationLoading.appendChild(loadingTemplate.content.cloneNode(true));
+            const spinner = this._locationLoading.querySelector('.spinner-border');
+            spinner?.removeAttribute('role');
+            spinner?.setAttribute('aria-hidden', 'true');
+            const label = this._locationLoading.querySelector('[aria-hidden="true"]:not(.spinner-border)');
+            if (label) {
+                label.removeAttribute('aria-hidden');
+                label.textContent = 'Ищем ещё варианты…';
+            }
+        } else {
+            this._locationLoading.textContent = 'Ищем ещё варианты…';
+        }
+        this._menu.appendChild(this._locationLoading);
+        if (this.allowCreateValue && (this.createUrlValue || this.createModalValue || this.createEventValue)) {
+            const create = document.createElement('button');
+            create.type = 'button';
+            create.className = 'dropdown-item typeahead-item typeahead-location-create';
+            create.textContent = this.createLabelValue || `+ Создать «${q}»`;
+            create.addEventListener('mousedown', e => { e.preventDefault(); this._create(q); });
+            this._menu.appendChild(create);
+        }
+        if (q.length >= this.minLengthValue) {
+            this._setLocationPending('local', true);
+            this._debounce = setTimeout(() => this._fetchLocationLocal(q, 1), 250);
+        } else {
+            this._groupMessage(this._localGroup, 'Ничего не найдено');
+        }
+        if (Array.from(q.replace(/\s/g, '')).length >= 3) {
+            this._setLocationPending('address', true);
+            this._setLocationPending('party', true);
+            this._secondaryDebounce = setTimeout(() => {
+                this._fetchLocationExternal(q, 'address');
+                this._fetchLocationExternal(q, 'party');
+            }, 300);
+        } else {
+            this._groupMessage(this._secondaryGroup, 'Введите не менее 3 символов');
+        }
+        this._show();
+    }
+
+    _setLocationPending(source, pending) {
+        if (pending) this._locationPending.add(source);
+        else this._locationPending.delete(source);
+        this._locationLoading.hidden = this._locationPending.size === 0;
+    }
+
+    async _fetchLocationLocal(q, page) {
+        const generation = this._groupGeneration;
+        const group = this._localGroup;
+        const controller = new AbortController();
+        this._localAbort = controller;
+        this._groupLoadingMore = true;
+        this._locationRetry?.remove();
+        this._locationRetry = null;
+        this._setLocationPending('local', true);
+        if (page === 1) group.replaceChildren();
+        const timeout = setTimeout(() => controller.abort(), 15000);
+        this._reposition();
+        try {
+            const url = new URL(this.endpointValue, window.location.origin);
+            url.searchParams.set('q', q);
+            url.searchParams.set('page', String(page));
+            if (this.parentFieldValue) url.searchParams.set(this.parentParamValue || 'parentId', this._parentValue());
+            const response = await fetch(url, { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' }, signal: controller.signal });
+            if (!response.ok || response.redirected) throw new Error('Search unavailable');
+            const json = await response.json();
+            const data = json.data ?? json;
+            const items = Array.isArray(data) ? data : data.items;
+            if (!Array.isArray(items)) throw new Error('Invalid response');
+            if (generation !== this._groupGeneration) return;
+            this._groupPage = page;
+            this._groupHasMore = data.hasMore === true;
+            this._localItems.push(...items);
+            items.forEach(item => this._appendGroupedItem(group, item, false, true));
+            if (!this._localItems.length) this._groupMessage(group, 'Точки не найдены');
+        } catch (error) {
+            if (generation !== this._groupGeneration) return;
+            this._groupHasMore = false;
+            if (page === 1) group.replaceChildren();
+            const retry = document.createElement('button');
+            retry.type = 'button';
+            retry.className = 'dropdown-item typeahead-item';
+            retry.textContent = 'Поиск точек временно недоступен. Повторить';
+            retry.addEventListener('mousedown', e => { e.preventDefault(); this._fetchLocationLocal(q, page); });
+            this._locationRetry = retry;
+            group.appendChild(retry);
+        } finally {
+            clearTimeout(timeout);
+            if (generation === this._groupGeneration) {
+                this._groupLoadingMore = false;
+                this._localAbort = null;
+                this._setLocationPending('local', false);
+                this._reposition();
+            }
+        }
+    }
+
+    async _fetchLocationExternal(q, source) {
+        const generation = this._groupGeneration;
+        const party = source === 'party';
+        const group = party ? this._partyGroup : this._secondaryGroup;
+        const abortField = party ? '_partyAbort' : '_secondaryAbort';
+        const label = party ? 'организаций' : 'адресов';
+        const controller = new AbortController();
+        this[abortField] = controller;
+        const timeout = setTimeout(() => controller.abort(), 15000);
+        this._setLocationPending(source, true);
+        this._reposition();
+        try {
+            const response = await fetch(party ? this.partyEndpointValue : this.secondaryEndpointValue, {
+                method: 'POST', credentials: 'same-origin', signal: controller.signal,
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-Token': this.secondaryCsrfValue },
+                body: JSON.stringify({ query: q }),
+            });
+            if (!response.ok || response.redirected || !response.headers.get('content-type')?.toLowerCase().includes('application/json')) throw new Error('Search unavailable');
+            const data = await response.json();
+            if (!Array.isArray(data.items) || data.items.some(item => !item || typeof item.label !== 'string' || (this.secondarySourceValue && item.source !== this.secondarySourceValue))) throw new Error('Invalid response');
+            if (generation !== this._groupGeneration) return;
+            group.replaceChildren();
+            data.items.forEach(item => this._appendGroupedItem(group, item, true, true));
+        } catch (error) {
+            if (generation !== this._groupGeneration) return;
+            this._groupMessage(group, `Поиск ${label} временно недоступен`);
+        } finally {
+            clearTimeout(timeout);
+            if (generation === this._groupGeneration) {
+                this[abortField] = null;
+                this._setLocationPending(source, false);
+                this._reposition();
+            }
+        }
     }
 
     _startGrouped(q) {
@@ -377,23 +542,46 @@ export default class extends Controller {
         }
     }
 
-    _appendGroupedItem(group, item, secondary) {
+    _appendGroupedItem(group, item, secondary, flat = false) {
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'dropdown-item typeahead-item rounded mb-1';
-        if (!secondary && this.verticalResultsValue) button.className += ' flex-column align-items-start gap-0';
+        if (flat) button.className += ' typeahead-location-item';
+        else if (!secondary && this.verticalResultsValue) button.className += ' flex-column align-items-start gap-0';
+        const content = flat ? document.createElement('span') : button;
+        if (flat) {
+            content.className = 'typeahead-location-content';
+            button.appendChild(content);
+        }
         const main = document.createElement('span');
-        main.className = !secondary && this.verticalResultsValue ? 'ta-main text-break' : 'ta-main';
+        const details = [];
+        main.className = (!secondary || flat) && this.verticalResultsValue ? 'ta-main text-break' : 'ta-main';
         const display = !secondary && this.displayFieldValue && item[this.displayFieldValue];
         main.textContent = secondary ? item.label : (display || item[this.mainFieldValue] || '');
-        button.appendChild(main);
+        content.appendChild(main);
+        if (flat && secondary && (item.enterprise || (item.country && !item.label.includes(item.country)))) {
+            const aux = document.createElement('span');
+            aux.className = 'ta-aux text-wrap text-break';
+            aux.textContent = [item.country && !item.label.includes(item.country) ? item.country : '', item.enterprise].filter(Boolean).join(', ');
+            content.appendChild(aux);
+            details.push(aux.textContent);
+        }
         if (!secondary) this.auxFieldsValue.forEach(a => {
             if (!item[a.field] || (a.requiresDisplay && !display)) return;
             const aux = document.createElement('span');
             aux.className = this.verticalResultsValue ? 'ta-aux text-wrap text-break' : 'ta-aux';
             aux.textContent = (a.label ? a.label + ' ' : '') + item[a.field];
-            button.appendChild(aux);
+            content.appendChild(aux);
+            details.push(aux.textContent);
         });
+        if (flat) button.title = [main.textContent, ...details].filter(Boolean).join(' — ');
+        if (flat && !secondary && item.isRoute === true) {
+            const star = document.createElement('i');
+            star.className = 'bi bi-star-fill typeahead-location-star';
+            star.setAttribute('role', 'img');
+            star.setAttribute('aria-label', 'В моих маршрутах');
+            button.appendChild(star);
+        }
         button.addEventListener('mousedown', e => { e.preventDefault(); this._choose(item); });
         group.appendChild(button);
     }
@@ -454,6 +642,13 @@ export default class extends Controller {
     }
 
     _onScroll() {
+        if (this.partyEndpointValue) {
+            const m = this._menu;
+            if (this._groupHasMore && !this._groupLoadingMore && m.scrollTop + m.clientHeight >= m.scrollHeight - 24) {
+                this._fetchLocationLocal(this._groupQuery, this._groupPage + 1);
+            }
+            return;
+        }
         if (!this._hasMore || this._loadingMore) return;
         const m = this._menu;
         if (m.scrollTop + m.clientHeight >= m.scrollHeight - 24) {
@@ -657,7 +852,7 @@ export default class extends Controller {
         const height = this._menu.getBoundingClientRect().height;
         const openAbove = height > below && above > below;
         const available = openAbove ? above : below;
-        this._menu.style.maxHeight = `${Math.floor(available)}px`;
+        this._menu.style.maxHeight = this.partyEndpointValue ? `min(18rem, ${Math.floor(available)}px)` : `${Math.floor(available)}px`;
         this._menu.style.top = `${Math.round(openAbove ? r.top - 4 - Math.min(height, available) : r.bottom + 4)}px`;
     }
 

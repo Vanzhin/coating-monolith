@@ -6,8 +6,10 @@ namespace App\Tests\Unit\Shared\Infrastructure\DaData;
 
 use App\Shared\Application\DaData\DaDataServiceInterface;
 use App\Shared\Application\DaData\SuggestAddressResult;
+use App\Shared\Infrastructure\DaData\AddressDataMapper;
 use App\Shared\Infrastructure\DaData\AddressSuggestionMapper;
 use App\Shared\Infrastructure\DaData\DaDataService;
+use App\Shared\Infrastructure\DaData\PartySuggestionMapper;
 use App\Shared\Infrastructure\Http\Audit\RequestSnapshotStore;
 use App\Shared\Infrastructure\Http\AuditedHttpClientFactory;
 use App\Shared\Infrastructure\Http\HttpHeaderRedactor;
@@ -250,9 +252,10 @@ final class DaDataServiceTest extends TestCase
 
         return new DaDataService(
             $factory->wrap($scoped, 'dadata', 'metadata_only'),
-            new AddressSuggestionMapper(),
+            new AddressSuggestionMapper(new AddressDataMapper()),
             $tokenConfigured,
             $logger ?? new NullLogger(),
+            new PartySuggestionMapper(new AddressDataMapper()),
         );
     }
 

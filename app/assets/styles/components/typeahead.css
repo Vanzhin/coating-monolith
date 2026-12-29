@@ -67,3 +67,96 @@
     white-space: nowrap;
     font-variant-numeric: tabular-nums;
 }
+
+/* Карточки поиска точек: те же тонированные поверхности, что у карточек путевого листа. */
+.typeahead-item.typeahead-location-item {
+    width: calc(100% - 1rem);
+    margin-left: .5rem;
+    margin-right: .5rem;
+    height: 78px;
+    padding: 10px 14px;
+    background: var(--sunken);
+}
+
+.typeahead-item.typeahead-location-item:hover {
+    background: var(--bs-dropdown-link-hover-bg);
+}
+
+.typeahead-item.typeahead-location-item.active,
+.typeahead-item.typeahead-location-item:active {
+    background: var(--bs-dropdown-link-active-bg);
+}
+
+.typeahead-location-content {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.typeahead-location-content .ta-main {
+    display: -webkit-box;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    font-size: 13px;
+    line-height: 1.35;
+    font-weight: 600;
+}
+
+.typeahead-location-content .ta-aux {
+    display: -webkit-box;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 1;
+    margin-top: 3px;
+    font-size: 12px;
+    line-height: 1.35;
+}
+
+.typeahead-location-loading {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 10px 14px;
+    background: var(--bs-dropdown-bg);
+    color: var(--bs-secondary-color);
+    font-size: 12px;
+}
+
+.typeahead-location-loading[hidden] {
+    display: none;
+}
+
+.typeahead-location-loading .spinner-border {
+    width: 14px;
+    height: 14px;
+    border-width: 2px;
+    color: var(--bs-primary);
+}
+
+.typeahead-location-star {
+    flex: none;
+    color: var(--bs-primary);
+}
+
+.typeahead-location-item.active .ta-aux,
+.typeahead-location-item.active .typeahead-location-star,
+.typeahead-location-item:active .ta-aux,
+.typeahead-location-item:active .typeahead-location-star {
+    color: inherit;
+}
+
+.typeahead-location-create {
+    color: var(--bs-primary);
+}
+
+.typeahead-location-create.active,
+.typeahead-location-create:active {
+    color: var(--bs-dropdown-link-active-color);
+}

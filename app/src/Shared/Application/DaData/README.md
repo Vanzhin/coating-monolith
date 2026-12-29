@@ -1,4 +1,4 @@
-# Адресные подсказки DaData
+# Подсказки DaData
 
 Внедрите `App\Shared\Application\DaData\DaDataServiceInterface` через конструктор потребителя. Symfony уже знает реализацию. Пользователь, сессия и входящий HTTP-запрос не нужны.
 
@@ -45,6 +45,43 @@ if ($details->isSuccess()) {
 Части адреса могут отсутствовать. `data->unmappedParts` перечисляет имена частей, которые не удалось перенести в DTO. Пустой список не гарантирует полноту адреса.
 
 `data->latitude` и `data->longitude` — необязательные числа `float`. Каждая координата разбирается независимо: отсутствующее, повреждённое, бесконечное или выходящее за допустимый диапазон значение становится `null`. Потребитель, которому нужна пара, должен проверить оба поля. Координаты могут относиться к улице, если дом ещё не выбран, и не подтверждают точное положение дома. `qc_geo` не передаётся.
+
+## Поиск предприятий
+
+`suggestParty()` возвращает самостоятельный результат `SuggestPartyResult`, а не точки маршрута. При успехе `getBody()` — `PartySuggestionCollection`; пустая коллекция означает, что совпадений нет. При ошибке `getBody()` равен `null`, а `getError()` содержит `ServiceError`. Правила длины строки и числа результатов такие же, как у `suggestAddress()`.
+
+```php
+use App\Shared\Application\DaData\PartyStatus;
+use App\Shared\Application\DaData\PartySuggestOptions;
+
+$result = $this->daData->suggestParty(
+    'славянка челябинск',
+    options: new PartySuggestOptions(statuses: [PartyStatus::Active]),
+);
+
+if ($result->isSuccess()) {
+    foreach ($result->getBody() as $party) {
+        $name = $party->value;                  // ?string
+        $address = $party->address?->value;     // ?string
+        $city = $party->address?->data?->city;  // ?AddressPart
+    }
+}
+```
+
+Каждый `PartySuggestion` содержит nullable `value`, `unrestrictedValue` и `address`. У `PartyAddress` nullable `value`, `unrestrictedValue` и `data` (`AddressData`); адрес и название могут отсутствовать или быть пустыми строками. Разбор координат и адресных полей общий с адресными подсказками. Сервис не решает, достаточно ли этих данных для конкретной формы. Адрес организации — справочный адрес DaData, не гарантия адреса склада или въезда; для ИП может быть указан только город.
+
+Без `PartySuggestOptions` фильтры не отправляются. Потребитель самостоятельно задаёт нужные поля:
+
+| Поле `PartySuggestOptions` | Тип | Параметр DaData |
+|---|---|---|
+| `type` | `?PartyType` (`Legal`, `Individual`) | `type` |
+| `statuses` | список `PartyStatus` | `status` |
+| `branchTypes` | список `PartyBranchType` | `branch_type` |
+| `okved` | `StringCollection` кодов ОКВЭД | `okved` |
+| `locations` | `StringCollection` кодов КЛАДР | `locations` |
+| `locationsBoost` | `StringCollection` кодов КЛАДР для приоритета | `locations_boost` |
+
+Пустые коллекции не отправляются. В каждом из `locations` и `locationsBoost` допускается до 10 кодов; они передаются как объекты `{"kladr_id": "…"}`. Некорректный запрос или превышение лимита возвращает ошибку до HTTP-запроса. Один вызов `suggestParty()` — одно обращение к DaData без учёта повторов; запрос не повторяется с изменёнными фильтрами.
 
 ## Как добавить операцию Suggestions
 

@@ -25,6 +25,10 @@ export default class extends Controller {
         }
     }
 
+    fillSuggestion(suggestion, notify = false) {
+        this.fill(suggestion, !suggestion.enterprise, notify);
+    }
+
     read() {
         return Object.fromEntries([...addressFields, ...coordinates]
             .filter((field) => this.hasTarget(field))
@@ -43,7 +47,8 @@ export default class extends Controller {
         if (candidate && this.hasLocationIdTarget) this.locationIdTarget.value = '';
         this._restoringSelection = true;
         try {
-            this.fill(location, candidate, true);
+            if (candidate) this.fillSuggestion(location, true);
+            else this.fill(location, false, true);
         } finally {
             this._restoringSelection = false;
         }
