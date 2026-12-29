@@ -13,6 +13,8 @@ use App\Waybills\Application\Service\AccessControl\LocationAccessControl;
 
 final readonly class SuggestLocationPartiesQueryHandler implements QueryHandlerInterface
 {
+    private const int MAX_SUGGESTIONS = 5;
+
     public function __construct(private LocationAccessControl $access, private DaDataServiceInterface $daData, private PartySuggestionMapper $mapper)
     {
     }
@@ -25,7 +27,7 @@ final readonly class SuggestLocationPartiesQueryHandler implements QueryHandlerI
         }
 
         try {
-            $result = $this->daData->suggestParty($query->query, 10, new PartySuggestOptions(statuses: [PartyStatus::Active]));
+            $result = $this->daData->suggestParty($query->query, self::MAX_SUGGESTIONS, new PartySuggestOptions(statuses: [PartyStatus::Active]));
             if (!$result->isSuccess()) {
                 return null;
             }
@@ -34,6 +36,9 @@ final readonly class SuggestLocationPartiesQueryHandler implements QueryHandlerI
                 $item = $this->mapper->map($suggestion);
                 if (null !== $item) {
                     $items[] = $item;
+                    if (self::MAX_SUGGESTIONS === count($items)) {
+                        break;
+                    }
                 }
             }
 

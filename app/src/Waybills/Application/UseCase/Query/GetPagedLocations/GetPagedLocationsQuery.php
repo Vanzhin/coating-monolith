@@ -9,7 +9,7 @@ use App\Waybills\Domain\Repository\LocationFilter;
 
 final readonly class GetPagedLocationsQuery extends Query
 {
-    public function __construct(public LocationFilter $filter)
+    public function __construct(public LocationFilter $filter, public bool $includeRoutes = false)
     {
     }
 }

@@ -192,7 +192,7 @@ final class WaybillControllerTest extends WebTestCase
     {
         $provider = $this->createMock(DaDataServiceInterface::class);
         $provider->expects(self::once())->method('suggestParty')
-            ->with('Завод', 10, self::callback(static fn (PartySuggestOptions $options): bool => [PartyStatus::Active] === $options->statuses))
+            ->with('Завод', 5, self::callback(static fn (PartySuggestOptions $options): bool => [PartyStatus::Active] === $options->statuses))
             ->willReturn(new SuggestPartyResult(new PartySuggestionCollection(
                 new PartySuggestion('ООО Завод', address: new PartyAddress('Тестоград, Примерная, 2', data: new AddressData(
                     country: 'Россия',
@@ -4253,7 +4253,7 @@ final class WaybillControllerTest extends WebTestCase
         self::assertSame(0, (int) $this->connection->fetchOne("SELECT COUNT(*) FROM pg_temp.waybills_location WHERE city = 'Текстовый запрос'"));
     }
 
-    public function test_location_suggest_searches_all_fields_and_loads_ten_items_per_page(): void
+    public function test_location_suggest_searches_all_fields_and_loads_five_items_per_page(): void
     {
         for ($house = 1; $house <= 11; ++$house) {
             $payload = [
@@ -4265,20 +4265,24 @@ final class WaybillControllerTest extends WebTestCase
         }
 
         $firstPage = $this->locationSuggestions('еКаТеР');
-        self::assertCount(10, $firstPage['items']);
+        self::assertCount(5, $firstPage['items']);
         self::assertSame(1, $firstPage['page']);
         self::assertTrue($firstPage['hasMore']);
 
         $secondPage = $this->locationSuggestions('еКаТеР', 2);
-        self::assertCount(1, $secondPage['items']);
+        self::assertCount(5, $secondPage['items']);
         self::assertSame(2, $secondPage['page']);
-        self::assertFalse($secondPage['hasMore']);
-        $ids = array_merge(array_column($firstPage['items'], 'id'), array_column($secondPage['items'], 'id'));
+        self::assertTrue($secondPage['hasMore']);
+        $thirdPage = $this->locationSuggestions('еКаТеР', 3);
+        self::assertCount(1, $thirdPage['items']);
+        self::assertSame(3, $thirdPage['page']);
+        self::assertFalse($thirdPage['hasMore']);
+        $ids = array_merge(array_column($firstPage['items'], 'id'), array_column($secondPage['items'], 'id'), array_column($thirdPage['items'], 'id'));
         self::assertCount(11, array_unique($ids));
 
         foreach (['рОсСи', 'иРбИтСк', 'НаСтА', 'city', '56.8', '60.6'] as $query) {
             $result = $this->locationSuggestions($query);
-            self::assertCount(10, $result['items'], $query);
+            self::assertCount(5, $result['items'], $query);
             self::assertTrue($result['hasMore'], $query);
         }
 

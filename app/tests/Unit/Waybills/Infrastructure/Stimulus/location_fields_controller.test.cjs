@@ -159,6 +159,40 @@ test('DaData fills an unlinked editable address, preserving enterprise and zero 
     assert.equal(controller.longitudeTarget.value, '');
 });
 
+test('DaData organization replaces enterprise and address without linking or affecting another form', () => {
+    const controller = locationFields({ locationId: 'old', enterprise: 'Ручное предприятие', latitude: '1', longitude: '2' });
+    const other = locationFields({ locationId: 'other', enterprise: 'Другая точка', latitude: '3', longitude: '4' });
+    const seen = input('старый адрес');
+    controller.linkedTarget = input('1'); controller.hasLinkedTarget = true;
+    controller.locationProofTarget = input('старое подтверждение'); controller.hasLocationProofTarget = true;
+    controller.manualDetailsTarget = { open: false }; controller.hasManualDetailsTarget = true;
+    controller.seenAddressInput = () => seen;
+
+    controller.select({ detail: { source: 'dadata', enterprise: 'ООО Организация', country: 'Россия', city: 'Казань', cityType: 'city', street: 'Новая', house: '1', latitude: 0, longitude: 0 } });
+
+    assert.equal(controller.locationIdTarget.value, '');
+    assert.equal(controller.linkedTarget.value, '0');
+    assert.equal(controller.locationProofTarget.value, '');
+    assert.equal(seen.value, '');
+    assert.equal(controller.enterpriseTarget.value, 'ООО Организация');
+    assert.equal(controller.cityTarget.value, 'Казань');
+    assert.equal(controller.latitudeTarget.value, 0);
+    assert.equal(controller.longitudeTarget.value, 0);
+    assert.equal(controller.manualDetailsTarget.open, true);
+    assert.equal(other.locationIdTarget.value, 'other');
+    assert.equal(other.enterpriseTarget.value, 'Другая точка');
+    assert.equal(other.latitudeTarget.value, '3');
+
+    controller.enterpriseTarget.value = 'Уточнённое название';
+    controller.refresh({ target: controller.enterpriseTarget });
+    assert.equal(controller.latitudeTarget.value, 0);
+    controller.houseTarget.value = '2';
+    controller.refresh({ target: controller.houseTarget });
+    assert.equal(controller.enterpriseTarget.value, 'Уточнённое название');
+    assert.equal(controller.latitudeTarget.value, '');
+    assert.equal(controller.longitudeTarget.value, '');
+});
+
 test('clear removes the complete destination and the visible typeahead value', () => {
     const controller = locationFields({ locationId: 'location-id', country: 'Россия', city: 'Москва', title: 'Россия, Москва' });
     controller.searchInputTarget.value = 'Россия, Москва';

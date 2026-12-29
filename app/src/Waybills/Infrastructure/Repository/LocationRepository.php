@@ -11,6 +11,7 @@ use App\Waybills\Domain\Aggregate\Route\StreetType;
 use App\Waybills\Domain\Repository\LocationFilter;
 use App\Waybills\Domain\Repository\LocationRepositoryInterface;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\LockMode;
 use Doctrine\Persistence\ManagerRegistry;
 
@@ -60,6 +61,7 @@ final class LocationRepository extends ServiceEntityRepository implements Locati
         if (null !== $filter->ownerId) {
             $builder->andWhere('owner_id = :ownerId')->setParameter('ownerId', $filter->ownerId);
         }
+        $scores = [];
         $search = trim($filter->search ?? '');
         if ('' !== $search) {
             if (strlen($search) > 4096) {
@@ -77,7 +79,6 @@ final class LocationRepository extends ServiceEntityRepository implements Locati
 
             $text = "concat_ws(' ', country, city, city_type, street_type, street, house, enterprise, latitude::text, longitude::text)";
             $fuzzyText = "concat_ws(' ', country, city, street, enterprise)";
-            $scores = [];
             $hasStreetType = false;
             foreach ($tokens as $index => $token) {
                 if (mb_strlen($token) > self::MAX_TOKEN_LENGTH) {
@@ -125,9 +126,6 @@ final class LocationRepository extends ServiceEntityRepository implements Locati
                 $builder->andWhere($condition);
                 $scores[] = "(CASE WHEN $exact THEN 0 ELSE 1 END)";
             }
-            if ([] !== $scores) {
-                $builder->orderBy(implode(' + ', $scores), 'ASC');
-            }
         }
 
         $countBuilder = clone $builder;
@@ -136,6 +134,13 @@ final class LocationRepository extends ServiceEntityRepository implements Locati
             return new PaginationResult([], 0);
         }
 
+        if (null !== $filter->prioritizedIds && 0 < $filter->prioritizedIds->count()) {
+            $builder->orderBy('CASE WHEN id IN (:prioritizedIds) THEN 0 ELSE 1 END', 'ASC')
+                ->setParameter('prioritizedIds', $filter->prioritizedIds->getList(), ArrayParameterType::STRING);
+        }
+        if ([] !== $scores) {
+            $builder->addOrderBy(implode(' + ', $scores), 'ASC');
+        }
         $builder->addOrderBy('city', 'ASC')->addOrderBy('street', 'ASC')->addOrderBy('house', 'ASC')->addOrderBy('id', 'ASC');
         if (null !== $filter->pager) {
             $builder->setFirstResult($filter->pager->getOffset())->setMaxResults($filter->pager->getLimit());

@@ -38,7 +38,7 @@ final class SuggestLocationPartiesQueryHandlerTest extends TestCase
     {
         $port = $this->createMock(DaDataServiceInterface::class);
         $port->expects(self::once())->method('suggestParty')
-            ->with(' ООО Тест 123 ', 10, self::equalTo(new PartySuggestOptions(statuses: [PartyStatus::Active])))
+            ->with(' ООО Тест 123 ', 5, self::equalTo(new PartySuggestOptions(statuses: [PartyStatus::Active])))
             ->willReturn(new SuggestPartyResult(new PartySuggestionCollection(
                 new PartySuggestion('Первое', address: new PartyAddress('Адрес 1')),
                 new PartySuggestion('Без адреса'),
@@ -64,6 +64,20 @@ final class SuggestLocationPartiesQueryHandlerTest extends TestCase
         $handler = $this->handler(true, $port);
         self::assertSame([], $handler(new SuggestLocationPartiesQuery('Тест')));
         self::assertNull($handler(new SuggestLocationPartiesQuery('Тест')));
+    }
+
+    public function test_provider_response_is_limited_to_five_usable_parties(): void
+    {
+        $suggestions = [new PartySuggestion('Без адреса')];
+        for ($i = 0; $i < 7; ++$i) {
+            $suggestions[] = new PartySuggestion('Предприятие '.$i, address: new PartyAddress('Адрес '.$i));
+        }
+        $port = $this->createMock(DaDataServiceInterface::class);
+        $port->expects(self::once())->method('suggestParty')
+            ->with('Тест', 5, self::equalTo(new PartySuggestOptions(statuses: [PartyStatus::Active])))
+            ->willReturn(new SuggestPartyResult(new PartySuggestionCollection(...$suggestions)));
+
+        self::assertCount(5, ($this->handler(true, $port))(new SuggestLocationPartiesQuery('Тест')));
     }
 
     public function test_provider_throwable_returns_unavailable(): void

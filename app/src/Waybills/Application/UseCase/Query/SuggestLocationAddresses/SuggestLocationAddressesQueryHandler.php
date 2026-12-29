@@ -11,6 +11,8 @@ use App\Waybills\Application\Service\AccessControl\LocationAccessControl;
 
 final readonly class SuggestLocationAddressesQueryHandler implements QueryHandlerInterface
 {
+    private const int MAX_SUGGESTIONS = 5;
+
     public function __construct(private LocationAccessControl $access, private DaDataServiceInterface $daData, private AddressSuggestionMapper $mapper)
     {
     }
@@ -23,13 +25,16 @@ final readonly class SuggestLocationAddressesQueryHandler implements QueryHandle
         }
 
         try {
-            $result = $this->daData->suggestAddress($query->query, 10);
+            $result = $this->daData->suggestAddress($query->query, self::MAX_SUGGESTIONS);
             if (!$result->isSuccess()) {
                 return null;
             }
             $items = [];
             foreach ($result->getBody() as $suggestion) {
                 $items[] = $this->mapper->map($suggestion);
+                if (self::MAX_SUGGESTIONS === count($items)) {
+                    break;
+                }
             }
 
             return $items;
