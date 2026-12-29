@@ -373,7 +373,6 @@ export default class extends Controller {
             if (generation !== this._groupGeneration) return;
             group.replaceChildren();
             data.items.forEach(item => this._appendGroupedItem(group, item, true, true));
-            if (!data.items.length) this._groupMessage(group, `Подсказки ${label} не найдены`);
         } catch (error) {
             if (generation !== this._groupGeneration) return;
             this._groupMessage(group, `Поиск ${label} временно недоступен`);

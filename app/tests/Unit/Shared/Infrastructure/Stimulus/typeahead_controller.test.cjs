@@ -613,11 +613,17 @@ test('location sources are independent in both orders, preserve rows and paginat
 });
 
 test('location external failures and empty results are independent; only local true gets a star', async () => {
+    for (const emptySource of ['address', 'party']) {
+        const controller = locationTypeahead();
+        fetchImplementation = async url => url.includes(emptySource) ? secondaryResponse([]) : { ok: false };
+        await Promise.all([controller._fetchLocationExternal('Москва', 'address'), controller._fetchLocationExternal('Москва', 'party')]);
+        const emptyGroup = emptySource === 'address' ? controller._secondaryGroup : controller._partyGroup;
+        const errorGroup = emptySource === 'address' ? controller._partyGroup : controller._secondaryGroup;
+        assert.equal(emptyGroup.children.length, 0);
+        assert.match(errorGroup.children[0].textContent, /недоступен/);
+        controller.disconnect();
+    }
     const controller = locationTypeahead();
-    fetchImplementation = async url => url.includes('party') ? { ok: false } : secondaryResponse([]);
-    await Promise.all([controller._fetchLocationExternal('Москва', 'address'), controller._fetchLocationExternal('Москва', 'party')]);
-    assert.match(controller._secondaryGroup.children[0].textContent, /не найдены/);
-    assert.match(controller._partyGroup.children[0].textContent, /недоступен/);
     const group = element('div');
     controller._appendGroupedItem(group, { title: 'Не маршрут', isRoute: 'true' }, false, true);
     controller._appendGroupedItem(group, { label: 'Адрес', isRoute: true }, true, true);
@@ -626,6 +632,21 @@ test('location external failures and empty results are independent; only local t
     assert.equal(group.children[1].children.length, 1);
     assert.equal(group.children[2].children[0].children[1].textContent, 'Россия, <Завод>');
     assert.equal(group.children[2].title, 'Москва — Россия, <Завод>');
+    controller.disconnect();
+});
+
+test('empty DaData sources do not hide local results or leave a loader', async () => {
+    const controller = locationTypeahead();
+    fetchImplementation = async (url, options) => options.method === 'POST' ? secondaryResponse([]) : searchResponse('local');
+    await Promise.all([
+        controller._fetchLocationLocal('Москва', 1),
+        controller._fetchLocationExternal('Москва', 'address'),
+        controller._fetchLocationExternal('Москва', 'party'),
+    ]);
+    assert.equal(controller._localGroup.children[0].children[0].children[0].textContent, 'local');
+    assert.equal(controller._secondaryGroup.children.length, 0);
+    assert.equal(controller._partyGroup.children.length, 0);
+    assert.equal(controller._locationLoading.hidden, true);
     controller.disconnect();
 });
 
