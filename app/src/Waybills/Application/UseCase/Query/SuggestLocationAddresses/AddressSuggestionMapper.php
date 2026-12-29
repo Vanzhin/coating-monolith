@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Waybills\Application\UseCase\Query\SuggestLocationAddresses;
 
+use App\Shared\Application\DaData\AddressData;
 use App\Shared\Application\DaData\AddressPart;
 use App\Shared\Application\DaData\AddressSuggestion;
 use App\Waybills\Domain\Aggregate\Route\SettlementType;
@@ -14,7 +15,13 @@ final class AddressSuggestionMapper
     /** @return array<string, string|float|null> */
     public function map(AddressSuggestion $suggestion): array
     {
-        $data = $suggestion->data;
+        return $this->mapAddress($suggestion->value, $suggestion->data);
+    }
+
+    /** @return array<string, string|float|null> */
+    public function mapAddress(string $label, ?AddressData $data): array
+    {
+        $data ??= new AddressData();
         $city = $data->settlement ?? $data->city;
         $house = $data->house->name ?? '';
         if ('' !== $house && null !== $data->block && '' !== $data->block->name) {
@@ -26,7 +33,7 @@ final class AddressSuggestionMapper
             && abs($data->latitude) <= 90 && abs($data->longitude) <= 180;
 
         return [
-            'source' => 'dadata', 'label' => $suggestion->value,
+            'source' => 'dadata', 'label' => $label,
             'country' => $data->country ?? '', 'city' => $city->name ?? '',
             'cityType' => $this->settlementType($city)->value ?? '',
             'streetType' => StreetType::fromLabel($this->type($data->street))->value ?? '',

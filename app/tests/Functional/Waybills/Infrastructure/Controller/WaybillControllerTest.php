@@ -5,8 +5,17 @@ declare(strict_types=1);
 namespace App\Tests\Functional\Waybills\Infrastructure\Controller;
 
 use App\Shared\Application\Command\CommandBusInterface;
+use App\Shared\Application\DaData\AddressData;
+use App\Shared\Application\DaData\AddressPart;
 use App\Shared\Application\DaData\DaDataServiceInterface;
+use App\Shared\Application\DaData\PartyAddress;
+use App\Shared\Application\DaData\PartyStatus;
+use App\Shared\Application\DaData\PartySuggestion;
+use App\Shared\Application\DaData\PartySuggestionCollection;
+use App\Shared\Application\DaData\PartySuggestOptions;
+use App\Shared\Application\DaData\SuggestPartyResult;
 use App\Shared\Application\Query\QueryBusInterface;
+use App\Shared\Application\Service\ServiceError;
 use App\Shared\Domain\Aggregate\ValueObject\PositiveNumber;
 use App\Shared\Domain\Audit\TrackedClassRepositoryInterface;
 use App\Shared\Domain\Security\AuthUserFetcherInterface;
@@ -177,6 +186,108 @@ final class WaybillControllerTest extends WebTestCase
         $this->submitApproval($crawler);
         self::assertResponseRedirects($showUrl);
         self::assertSame(1, (int) $this->connection->fetchOne('SELECT locked FROM pg_temp.waybills_waybill'));
+    }
+
+    public function test_party_suggestions_use_the_query_bus_and_do_not_create_locations(): void
+    {
+        $provider = $this->createMock(DaDataServiceInterface::class);
+        $provider->expects(self::once())->method('suggestParty')
+            ->with('Завод', 10, self::callback(static fn (PartySuggestOptions $options): bool => [PartyStatus::Active] === $options->statuses))
+            ->willReturn(new SuggestPartyResult(new PartySuggestionCollection(
+                new PartySuggestion('ООО Завод', address: new PartyAddress('Тестоград, Примерная, 2', data: new AddressData(
+                    country: 'Россия',
+                    city: new AddressPart('Тестоград', 'г'),
+                    street: new AddressPart('Примерная', 'ул'),
+                    house: new AddressPart('2', 'д'),
+                    latitude: 0.0,
+                    longitude: 0.0,
+                ))),
+                new PartySuggestion('Без адреса'),
+            )));
+        static::getContainer()->set(DaDataServiceInterface::class, $provider);
+        $before = (int) $this->connection->fetchOne('SELECT COUNT(*) FROM pg_temp.waybills_location');
+
+        $this->client->request('POST', '/cabinet/waybill/locations/party/suggest', server: [
+            'CONTENT_TYPE' => 'application/json', 'HTTP_X_CSRF_TOKEN' => $this->csrfToken('waybill_address_suggest'),
+        ], content: '{"query":"Завод"}');
+
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString('no-store', (string) $this->client->getResponse()->headers->get('Cache-Control'));
+        $body = json_decode((string) $this->client->getResponse()->getContent(), true, flags: JSON_THROW_ON_ERROR);
+        self::assertCount(1, $body['items']);
+        self::assertSame('dadata', $body['items'][0]['source']);
+        self::assertSame('Тестоград, Примерная, 2', $body['items'][0]['label']);
+        self::assertSame('ООО Завод', $body['items'][0]['enterprise']);
+        self::assertSame('Тестоград', $body['items'][0]['city']);
+        self::assertSame('city', $body['items'][0]['cityType']);
+        self::assertSame('street', $body['items'][0]['streetType']);
+        self::assertEquals(0.0, $body['items'][0]['latitude']);
+        self::assertEquals(0.0, $body['items'][0]['longitude']);
+        self::assertSame($before, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM pg_temp.waybills_location'));
+    }
+
+    public function test_party_suggestion_rejects_bad_csrf_and_input_before_calling_dadata(): void
+    {
+        $provider = $this->createMock(DaDataServiceInterface::class);
+        $provider->expects(self::never())->method('suggestParty');
+        static::getContainer()->set(DaDataServiceInterface::class, $provider);
+        $this->client->request('POST', '/cabinet/waybill/locations/party/suggest', server: [
+            'CONTENT_TYPE' => 'application/json', 'HTTP_X_CSRF_TOKEN' => 'invalid',
+        ], content: '{"query":"Завод"}');
+        self::assertResponseStatusCodeSame(403);
+        self::assertStringContainsString('no-store', (string) $this->client->getResponse()->headers->get('Cache-Control'));
+
+        $this->client->request('POST', '/cabinet/waybill/locations/party/suggest', server: [
+            'CONTENT_TYPE' => 'application/json', 'HTTP_X_CSRF_TOKEN' => $this->csrfToken('waybill_address_suggest'),
+        ], content: '{"query":" "}');
+        self::assertResponseStatusCodeSame(422);
+    }
+
+    public function test_party_suggestion_encoded_path_still_receives_privacy_protection(): void
+    {
+        $provider = $this->createMock(DaDataServiceInterface::class);
+        $provider->expects(self::never())->method('suggestParty');
+        static::getContainer()->set(DaDataServiceInterface::class, $provider);
+
+        $this->client->request('POST', '/cabinet/waybill/locations/party/%73uggest', server: [
+            'CONTENT_TYPE' => 'application/json', 'HTTP_X_CSRF_TOKEN' => 'invalid',
+        ], content: '{"query":"Завод"}');
+
+        self::assertResponseStatusCodeSame(403);
+        self::assertStringContainsString('no-store', (string) $this->client->getResponse()->headers->get('Cache-Control'));
+    }
+
+    public function test_party_suggestion_rejects_unauthorized_user_before_calling_dadata(): void
+    {
+        $provider = $this->createMock(DaDataServiceInterface::class);
+        $provider->expects(self::never())->method('suggestParty');
+        static::getContainer()->set(DaDataServiceInterface::class, $provider);
+        $user = new User(new Email('party-no-access@example.com'));
+        (new \ReflectionProperty($user, 'roles'))->setValue($user, ['ROLE_USER']);
+        (new \ReflectionProperty($user, 'isActive'))->setValue($user, true);
+        $this->connection->executeStatement("INSERT INTO pg_temp.user_user (ulid, email, password, roles, is_active) VALUES (?, ?, 'test', '[\"ROLE_USER\"]', true)", [$user->getUlid(), 'party-no-access@example.com']);
+        $this->client->loginUser($user);
+
+        $this->client->request('POST', '/cabinet/waybill/locations/party/suggest', server: [
+            'CONTENT_TYPE' => 'application/json', 'HTTP_X_CSRF_TOKEN' => $this->csrfToken('waybill_address_suggest'),
+        ], content: '{"query":"Завод"}');
+
+        self::assertResponseStatusCodeSame(403);
+    }
+
+    public function test_party_suggestion_provider_failure_is_not_an_empty_success(): void
+    {
+        $provider = $this->createMock(DaDataServiceInterface::class);
+        $provider->expects(self::once())->method('suggestParty')
+            ->willReturn(new SuggestPartyResult(new ServiceError('private provider error')));
+        static::getContainer()->set(DaDataServiceInterface::class, $provider);
+
+        $this->client->request('POST', '/cabinet/waybill/locations/party/suggest', server: [
+            'CONTENT_TYPE' => 'application/json', 'HTTP_X_CSRF_TOKEN' => $this->csrfToken('waybill_address_suggest'),
+        ], content: '{"query":"Завод"}');
+
+        self::assertResponseStatusCodeSame(503);
+        self::assertStringNotContainsString('private provider error', (string) $this->client->getResponse()->getContent());
     }
 
     public function test_route_point_can_be_added_from_the_sheet(): void
