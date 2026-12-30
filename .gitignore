@@ -17,3 +17,6 @@ tools/pubchem-cache.json
 # PHP CS Fixer configuration
 /.php-cs-fixer.cache
 /.php-cs-fixer.php
+
+# Локальные исходные и собранные дорожные данные Valhalla
+/.routing-data/

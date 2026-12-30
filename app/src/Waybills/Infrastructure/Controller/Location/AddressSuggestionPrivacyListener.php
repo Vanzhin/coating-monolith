@@ -15,6 +15,7 @@ final readonly class AddressSuggestionPrivacyListener
     private const PATHS = [
         '/cabinet/waybill/locations/address/suggest',
         '/cabinet/waybill/locations/party/suggest',
+        '/cabinet/route/build',
     ];
 
     public function __construct(private ?Profiler $profiler = null)

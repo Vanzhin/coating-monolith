@@ -59,6 +59,12 @@
                         <label class="wb-field-label" for="trip-distance-{{ index }}">Расстояние, км</label>
                         <input id="trip-distance-{{ index }}" name="trips[{{ index }}][distance]" value="{{ trip.distance|default('') }}" class="wb-field-control" type="number" min="1" step="1" data-action="input->waybill-form#recalculate">
                     </div></div>
+                    {% if not locked %}
+                        <div class="wb-hint" data-role="route-distance-hint" aria-live="polite" hidden></div>
+                        <div data-role="route-distance-options" hidden></div>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" data-role="route-distance-retry" data-action="click->waybill-route-distance#recalculate" hidden>Рассчитать расстояние</button>
+                        <template data-role="route-distance-option"><button type="button" class="btn btn-sm btn-outline-secondary" data-action="click->waybill-route-distance#choose"></button></template>
+                    {% endif %}
                 </div>
             </div>
             <p class="wb-hint wb-hint--error" id="trip-date-error-{{ index }}" data-role="trip-date-error" role="alert" hidden></p>

@@ -42,9 +42,13 @@ final readonly class AuditedHttpClientFactory
         string $auditHost = 'redacted.invalid',
         string $auditPath = '/',
         ?\Closure $limiter = null,
+        ?int $maxRetries = null,
     ): HttpClientInterface {
         if (!\in_array($auditMode, ['full', 'metadata_only'], true)) {
             throw new \InvalidArgumentException('Неизвестный режим аудита HTTP.');
+        }
+        if (null !== $maxRetries && $maxRetries < 0) {
+            throw new \InvalidArgumentException('Количество повторов HTTP не может быть отрицательным.');
         }
         $metadataOnly = 'metadata_only' === $auditMode;
         $genericStrategy = new GenericRetryStrategy(
@@ -72,7 +76,7 @@ final readonly class AuditedHttpClientFactory
         if (null !== $limiter) {
             $base = new RateLimitedHttpClient($base, $limiter);
         }
-        $retryable = new RetryableHttpClient($base, $strategy, $this->maxRetries, $retryLogger);
+        $retryable = new RetryableHttpClient($base, $strategy, $maxRetries ?? $this->maxRetries, $retryLogger);
         if (!$this->auditEnabled) {
             return $retryable;
         }

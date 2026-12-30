@@ -180,6 +180,51 @@ final class AuditedHttpClientFactoryTest extends TestCase
         $this->factory(new CollectingAuditBus())->wrap(new MockHttpClient(), 'test', 'metadata_typo');
     }
 
+    public function test_scope_can_disable_retries_without_changing_other_clients(): void
+    {
+        $bus = new CollectingAuditBus();
+        $factory = $this->factory($bus);
+        $routingTransport = new MockHttpClient(static fn () => new MockResponse('private', ['http_code' => 503]));
+        $dadataTransport = new MockHttpClient([
+            new MockResponse('', ['http_code' => 503]),
+            new MockResponse('ok'),
+        ]);
+        $routing = $factory->wrap($routingTransport, 'routing', 'metadata_only', 'routing.internal', '/route', maxRetries: 0);
+        $dadata = $factory->wrap($dadataTransport, 'dadata', 'metadata_only');
+
+        self::assertSame(503, $routing->request('POST', 'http://private.test/route')->getStatusCode());
+        self::assertSame('ok', $dadata->request('POST', 'https://example.test/')->getContent());
+        self::assertSame(1, $routingTransport->getRequestsCount());
+        self::assertSame(2, $dadataTransport->getRequestsCount());
+        self::assertCount(3, $bus->records);
+        self::assertSame('routing.internal', $bus->records[0]->record->host);
+        self::assertSame('/route', $bus->records[0]->record->path);
+        self::assertNull($bus->records[0]->record->responseBody);
+    }
+
+    public function test_negative_scope_retry_count_is_rejected(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->factory(new CollectingAuditBus())->wrap(new MockHttpClient(), 'routing', maxRetries: -1);
+    }
+
+    public function test_scope_retry_override_applies_to_network_errors_with_audit_disabled(): void
+    {
+        $bus = new CollectingAuditBus();
+        $transport = new MockHttpClient(static fn () => new MockResponse('', [
+            'error' => 'network error', 'primary_ip' => '',
+        ]));
+        $client = $this->factory($bus, enabled: false)->wrap($transport, 'routing', 'metadata_only', maxRetries: 1);
+
+        try {
+            $client->request('POST', 'http://example.test/route')->getContent();
+            self::fail('Ожидалась сетевая ошибка.');
+        } catch (TransportExceptionInterface) {
+            self::assertSame(2, $transport->getRequestsCount());
+            self::assertSame([], $bus->records);
+        }
+    }
+
     public function test_metadata_only_separates_overlapping_requests(): void
     {
         $bus = new CollectingAuditBus();

@@ -444,6 +444,25 @@ services:
   App\Shared\Application\DaData\DaDataServiceInterface:
     alias: App\Shared\Infrastructure\DaData\DaDataService
 
+  app.http_client.routing:
+    class: Symfony\Contracts\HttpClient\HttpClientInterface
+    factory: ['@App\Shared\Infrastructure\Http\AuditedHttpClientFactory', 'wrap']
+    arguments:
+      $base: '@routing'
+      $scope: 'routing'
+      $auditMode: 'metadata_only'
+      $auditHost: 'routing.internal'
+      $auditPath: '/route'
+      $maxRetries: 0
+
+  App\Shared\Infrastructure\Routing\ValhallaRouteBuilderService:
+    arguments:
+      $client: '@app.http_client.routing'
+      $enabled: '%env(bool:ROUTING_ENABLED)%'
+
+  App\Shared\Application\Routing\RouteBuilderServiceInterface:
+    alias: App\Shared\Infrastructure\Routing\ValhallaRouteBuilderService
+
   # Экстрактор параметров через NetAngels (порт InquiryParametersExtractor).
   App\Inquiries\Infrastructure\Api\NetAngels\NetAngelsExtractor:
     arguments:
