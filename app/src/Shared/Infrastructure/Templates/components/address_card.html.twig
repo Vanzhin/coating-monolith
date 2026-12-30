@@ -1,0 +1,12 @@
+<div class="address-card{% block address_card_class %}{% endblock %}"{% block address_card_attributes %}{% endblock %}>
+    {% block address_card_icon %}<span class="address-card__icon" aria-hidden="true"><i class="bi bi-geo-alt"></i></span>{% endblock %}
+    <span class="address-card__body">
+        {% block address_card_body %}
+            <strong class="address-card__title">{{ address_title|default('') }}</strong>
+            <small class="address-card__address">{{ address_text|default('') }}</small>
+            {% block address_card_meta %}{% endblock %}
+        {% endblock %}
+    </span>
+    {% block address_card_actions %}{% endblock %}
+    {% block address_card_extra %}{% endblock %}
+</div>

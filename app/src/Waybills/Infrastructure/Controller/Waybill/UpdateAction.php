@@ -144,6 +144,7 @@ final class UpdateAction extends AbstractController
             'tokenId' => 'waybill_edit_'.$id,
             'input' => $input, 'error' => $error, 'timezone' => date_default_timezone_get(), 'settlementTypes' => $formLocations->settlementTypes,
             'routeDestinations' => $routeContext['routeDestinations'],
+            'routeBase' => $routes->routeSettings?->base,
             'canEditRoutes' => $routeContext['canEditRoutes'],
             'locationProofs' => $formLocations->proofs,
             'locationPermissions' => $formLocations->permissions,

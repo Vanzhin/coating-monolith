@@ -69,18 +69,45 @@
             </div>
             <p class="wb-hint wb-hint--error" id="trip-date-error-{{ index }}" data-role="trip-date-error" role="alert" hidden></p>
             <div class="wb-trip-from" data-location-card="departure" data-location-card-id="{{ departureCardId }}">
-                <div class="wb-trip-to-head"><div class="wb-meta-k">Откуда</div>{% include 'cabinet/waybill/location/_card_actions.html.twig' with {location: departure, cardAction: 'route'} %}</div>
-                <div class="wb-meta-v" data-role="departure">{{ departureText }}</div>
-                {% include 'cabinet/waybill/location/_card_actions.html.twig' with {location: departure, cardAction: 'edit', cardSide: 'departure'} %}
+                {% embed 'components/address_card.html.twig' with {address_title: 'Откуда', address_text: departureText} %}
+                    {% block address_card_body %}
+                        <strong class="address-card__title">{{ address_title }}</strong>
+                        <small class="address-card__address wb-meta-v" data-role="departure">{{ address_text }}</small>
+                    {% endblock %}
+                    {% block address_card_actions %}
+                        {% if locked or not canEditRoutes|default(false) %}{% include 'cabinet/waybill/location/_card_actions.html.twig' with {location: departure, cardAction: 'route'} %}{% endif %}
+                        {% if not locked %}
+                            {% embed 'components/address_card_actions.html.twig' with {address_actions_dynamic: true} %}
+                                {% block address_card_action_items %}
+                                    {% if canEditRoutes|default(false) %}{% include 'cabinet/waybill/location/_card_actions.html.twig' with {location: departure, cardAction: 'route'} %}{% endif %}
+                                    {% include 'cabinet/waybill/location/_card_actions.html.twig' with {location: departure, cardAction: 'edit', cardSide: 'departure'} %}
+                                {% endblock %}
+                            {% endembed %}
+                            {% if departureCardId and locationPermissions[departureCardId]|default(false) %}<noscript><a class="btn btn-sm btn-outline-secondary" href="{{ path('app_cabinet_waybill_location_edit_page', {id: departureCardId}) }}" target="_blank" rel="noopener">Изменить точку в новой вкладке</a></noscript>{% endif %}
+                        {% endif %}
+                    {% endblock %}
+                {% endembed %}
             </div>
             <div class="wb-trip-arrow" aria-hidden="true"><i class="bi bi-arrow-down"></i></div>
             <div class="wb-trip-to" data-location-card="destination" data-location-card-id="{{ destinationCardId }}">
-                <div class="wb-trip-to-head">
-                    <div class="wb-meta-k">Куда</div>
-                    {% include 'cabinet/waybill/location/_card_actions.html.twig' with {location: trip, cardAction: 'route'} %}
-                </div>
-                <div class="wb-meta-v" data-role="destination">{{ destinationText ?: 'Новая поездка' }}</div>
-                {% include 'cabinet/waybill/location/_card_actions.html.twig' with {location: trip, cardAction: 'edit', cardSide: 'destination'} %}
+                {% embed 'components/address_card.html.twig' with {address_title: 'Куда', address_text: destinationText ?: 'Новая поездка'} %}
+                    {% block address_card_body %}
+                        <strong class="address-card__title">{{ address_title }}</strong>
+                        <small class="address-card__address wb-meta-v" data-role="destination">{{ address_text }}</small>
+                    {% endblock %}
+                    {% block address_card_actions %}
+                        {% if locked or not canEditRoutes|default(false) %}{% include 'cabinet/waybill/location/_card_actions.html.twig' with {location: trip, cardAction: 'route'} %}{% endif %}
+                        {% if not locked %}
+                            {% embed 'components/address_card_actions.html.twig' with {address_actions_dynamic: true} %}
+                                {% block address_card_action_items %}
+                                    {% if canEditRoutes|default(false) %}{% include 'cabinet/waybill/location/_card_actions.html.twig' with {location: trip, cardAction: 'route'} %}{% endif %}
+                                    {% include 'cabinet/waybill/location/_card_actions.html.twig' with {location: trip, cardAction: 'edit', cardSide: 'destination'} %}
+                                {% endblock %}
+                            {% endembed %}
+                            {% if destinationCardId and locationPermissions[destinationCardId]|default(false) %}<noscript><a class="btn btn-sm btn-outline-secondary" href="{{ path('app_cabinet_waybill_location_edit_page', {id: destinationCardId}) }}" target="_blank" rel="noopener">Изменить точку в новой вкладке</a></noscript>{% endif %}
+                        {% endif %}
+                    {% endblock %}
+                {% endembed %}
                 {% if not locked and linked and locationId %}<noscript><button type="submit" class="btn btn-sm btn-outline-secondary" name="manualTrip" value="{{ index }}" formnovalidate>Сменить на адрес вручную</button></noscript>{% endif %}
                 {% include 'cabinet/waybill/location/_fields.html.twig' with {name: 'trips[' ~ index ~ ']', location: trip, key: 'trip-' ~ index, idField: 'locationId', inputAction: 'input->waybill-form#refreshTripLocations', settlementTypes: settlementTypes, card: true, linked: linked, linkedField: 'trips[' ~ index ~ '][linked]', newLocation: index == '__i__', referenceOnly: not manualAddress, coordinatesReadonly: linked and locationId is not empty and not manualAddress} %}
             </div>

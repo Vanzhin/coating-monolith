@@ -51,7 +51,7 @@ final readonly class GetWaybillDriverRoutesQueryHandler implements QueryHandlerI
         ), $settings->destinations());
 
         return new GetWaybillDriverRoutesResult(
-            new WaybillRouteSettingsDTO($this->transformer->fromLocation($settings->base), $destinations),
+            new WaybillRouteSettingsDTO(null === $settings->base ? null : $this->transformer->fromLocation($settings->base), $destinations),
             $driver->getOwnerId() === $this->access->currentUserId(),
         );
     }

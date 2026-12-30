@@ -1,8 +1,9 @@
 <div class="modal fade wb-modal" id="routeDestinationModal" tabindex="-1" aria-labelledby="routeDestinationModalLabel" aria-hidden="true" data-route-destination-modal-target="modal"
      data-action="typeahead:create->route-destination-modal#createFromSearch hide.bs.modal->route-destination-modal#preventBusyHide">
     <div class="modal-dialog modal-lg modal-dialog-centered"><div class="modal-content">
-        <form method="post" action="{{ path('app_cabinet_waybills_profile_destination_add') }}" data-controller="location-fields" data-route-destination-modal-target="addressFields" data-action="submit->route-destination-modal#submit typeahead:selected->location-fields#select input->location-fields#refresh change->location-fields#refresh">
-            <div class="modal-header"><h5 class="modal-title" id="routeDestinationModalLabel" data-route-destination-modal-target="title">Новая точка</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button></div>
+        {% set base = routeBase|default(null) %}
+        <form method="post" action="{{ path('app_cabinet_waybills_profile_destination_add') }}" data-controller="location-fields route-destination-distance" data-route-destination-modal-target="addressFields" data-route-destination-distance-url-value="{{ path('app_cabinet_route_build') }}" data-route-destination-distance-base-value="{{ {id: base.id ?? '', latitude: base.latitude ?? null, longitude: base.longitude ?? null}|json_encode|e('html_attr') }}" data-action="submit->route-destination-modal#submit typeahead:selected->location-fields#select typeahead:selected->route-destination-distance#selected input->location-fields#refresh input->route-destination-distance#changed change->location-fields#refresh change->route-destination-distance#changed location-edit:saved@window->route-destination-distance#baseSaved">
+            <div class="modal-header"><h5 class="modal-title" id="routeDestinationModalLabel" data-route-destination-modal-target="title">Новый адрес</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button></div>
             <div class="modal-body">
                 <input type="hidden" name="_token" value="{{ csrf_token('waybills_route_destination') }}">
                 <input type="hidden" name="index" data-route-destination-modal-target="index">
@@ -19,15 +20,18 @@
                     <button type="button" class="btn btn-sm btn-warning" data-action="click->route-destination-modal#retryWithCurrent">Сохранить мои значения поверх актуальных (если направление не перемещено)</button>
                 </div>
                 <div class="row g-3" data-role="route-address-fields">
-                    {% include 'cabinet/waybill/location/_address_fields.html.twig' with {values: {country: 'Россия'}, idPrefix: 'route', targetController: 'route-destination-modal', styled: true, abbreviations: false, newLocation: true, settlementTypes: settlementTypes, coordinates: true} only %}
+                    {% include 'cabinet/waybill/location/_address_fields.html.twig' with {values: {country: 'Россия'}, idPrefix: 'route', targetController: 'route-destination-modal', styled: true, abbreviations: false, newLocation: true, settlementTypes: settlementTypes} only %}
                 </div>
-                <div class="row g-3">
-                    <div class="col-md-6" data-route-destination-modal-target="distanceField"><div class="wb-field"><div class="wb-field-body"><label class="wb-field-label" for="route-distance">Расстояние до базы, км</label><input id="route-distance" name="distance" class="wb-field-control" type="number" min="1" step="1" required data-route-destination-modal-target="distance"></div></div></div>
+                <div class="row g-3 mt-0">
+                    <div class="col-md-6" data-route-destination-modal-target="distanceField"><div class="wb-field"><div class="wb-field-body"><label class="wb-field-label" for="route-distance">Расстояние до базы, км</label><input id="route-distance" name="distance" class="wb-field-control" type="number" min="1" step="1" required data-route-destination-modal-target="distance" data-route-destination-distance-target="distance"></div></div><div class="wb-hint mt-1" role="status" data-route-destination-distance-target="hint" hidden></div><button type="button" class="btn btn-sm btn-outline-secondary mt-1" data-route-destination-distance-target="suggestion" data-action="route-destination-distance#choose" hidden></button></div>
+                </div>
+                <div class="row g-3" data-role="route-address-fields">
+                    {% include 'cabinet/waybill/location/_coordinates_fields.html.twig' with {values: {}, idPrefix: 'route', targetController: 'route-destination-modal', styled: true} only %}
                 </div>
             </div>
             <div class="modal-footer border-0 pt-0 d-flex gap-2">
                 <button type="button" class="btn btn-secondary flex-fill" data-bs-dismiss="modal">Отмена</button>
-                <button type="submit" class="btn btn-primary flex-fill" data-route-destination-modal-target="submit">Добавить точку</button>
+                <button type="submit" class="btn btn-primary flex-fill" data-route-destination-modal-target="submit">{% include 'components/_pending_button_content.html.twig' with {label: 'Добавить точку'} only %}</button>
             </div>
         </form>
     </div></div>

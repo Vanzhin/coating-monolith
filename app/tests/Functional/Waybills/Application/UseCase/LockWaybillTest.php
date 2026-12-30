@@ -83,10 +83,12 @@ final class LockWaybillTest extends KernelTestCase
         self::assertSame('test_db', $connection->getParams()['host'] ?? null);
         self::assertSame('app_test', $connection->getParams()['dbname'] ?? null);
         $connection->executeStatement('CREATE TEMPORARY TABLE audit_tracked_class (id UUID PRIMARY KEY, entity_class TEXT NOT NULL, fields JSON NOT NULL)');
+        $connection->executeStatement('SET search_path TO pg_temp');
         foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000003::class, Version20261121000004::class, Version20261121000005::class, Version20261121000006::class, Version20261121000007::class, Version20261121000008::class, Version20261121000009::class, Version20261121000010::class, Version20261122000000::class, Version20261122000001::class, Version20261130000000::class, Version20261208000000::class, Version20261210000000::class, Version20261212000000::class] as $migrationClass) {
             $this->applyTemporaryMigration($migrationClass);
         }
         $this->applyTemporaryMigration(\App\Shared\Infrastructure\Database\Migrations\Version20261224000000::class);
+        $this->applyTemporaryMigration(\App\Shared\Infrastructure\Database\Migrations\Version20261230000000::class);
         $this->bus = $container->get(CommandBusInterface::class);
         $this->vehicles = $container->get(VehicleRepositoryInterface::class);
         $this->waybills = $container->get(WaybillRepositoryInterface::class);
@@ -128,12 +130,13 @@ final class LockWaybillTest extends KernelTestCase
 
     public function test_lock_without_receipt_freezes_current_catalog_locations(): void
     {
-        $base = new CatalogLocation(Uuid::v7(), 'owner', new Location('Россия', new Settlement('База', SettlementType::City), 'Старая', '1'), new \DateTimeImmutable());
-        $destination = new CatalogLocation(Uuid::v7(), 'owner', new Location('Россия', new Settlement('Клиент', SettlementType::City), 'Старая', '1'), new \DateTimeImmutable());
+        $driver = $this->createDriver();
+        $base = new CatalogLocation(Uuid::v7(), $driver, new Location('Россия', new Settlement('База', SettlementType::City), 'Старая', '1'), new \DateTimeImmutable());
+        $destination = new CatalogLocation(Uuid::v7(), $driver, new Location('Россия', new Settlement('Клиент', SettlementType::City), 'Старая', '1'), new \DateTimeImmutable());
         $this->em->persist($base);
         $this->em->persist($destination);
         $this->em->flush();
-        [$sheet] = $this->createSheet($base->snapshot(), $destination->snapshot());
+        [$sheet] = $this->createSheet($base->snapshot(), $destination->snapshot(), $driver);
         $base->change(new Location('Россия', new Settlement('База', SettlementType::City), 'Новая база', '2'), new \DateTimeImmutable());
         $destination->change(new Location('Россия', new Settlement('Клиент', SettlementType::City), 'Новый клиент', '2'), new \DateTimeImmutable());
         $this->em->flush();
@@ -159,6 +162,28 @@ final class LockWaybillTest extends KernelTestCase
         self::assertSame('Новая база', $stored->trips()[0]->departure()->street);
         self::assertSame('Новый клиент', $stored->trips()[0]->destination->location->street);
         self::assertSame('Новая база', $stored->trips()[1]->destination->location->street);
+    }
+
+    public function test_manual_route_can_be_approved_without_base_and_stays_without_snapshot(): void
+    {
+        [$sheet, $vehicle] = $this->createSheet(withBase: false);
+        self::assertTrue($this->bus->execute(new ApproveWaybillCommand($sheet->getId(), 1))->approved);
+        $this->em->clear();
+
+        $stored = $this->waybills->findOneById($sheet->getId());
+        self::assertTrue($stored->isLocked());
+        self::assertNull($stored->base());
+        self::assertCount(2, $stored->trips());
+
+        $driver = $this->vehicles->findOneById($vehicle->getId())->driver();
+        $base = new CatalogLocation(Uuid::v7(), $driver, new Location('Россия', new Settlement('База', SettlementType::City), 'Новая', '1'), new \DateTimeImmutable());
+        $this->em->persist($base);
+        $this->em->flush();
+        $driver->changeBase($base);
+        $this->em->flush();
+        $this->em->clear();
+
+        self::assertNull($this->waybills->findOneById($sheet->getId())->base());
     }
 
     public function test_lock_rejects_stale_waybill_version(): void
@@ -298,14 +323,19 @@ final class LockWaybillTest extends KernelTestCase
     }
 
     /** @return array{Waybill, Vehicle} */
-    private function createSheet(?Location $base = null, ?Location $destination = null): array
+    private function createSheet(?Location $base = null, ?Location $destination = null, ?DriverProfile $driver = null, bool $withBase = true): array
     {
         $base ??= new Location('Россия', new Settlement('База', SettlementType::City), 'Транспортная', '1');
         $destination ??= new Location('Россия', new Settlement('Клиент', SettlementType::City), 'Транспортная', '1');
         $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), $base, 100000, BigDecimal::of(10));
-        $driver = new DriverProfile(Uuid::v7(), 'owner', new DriverDetails(FullName::of('Тестовый', 'водитель'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), $base);
+        $driver ??= $this->createDriver();
+        if ($withBase) {
+            $baseLocation = null === $base->id ? new CatalogLocation(Uuid::v7(), $driver, $base, new \DateTimeImmutable()) : $this->em->find(CatalogLocation::class, $base->id);
+            $this->em->persist($baseLocation);
+            $this->em->flush();
+            $driver->changeBase($baseLocation);
+        }
         $vehicle->enter($driver);
-        $this->em->persist($driver);
         $this->vehicles->add($vehicle);
         $day = new \DateTimeImmutable('2026-10-01');
         $first = new RouteLog(Uuid::v7(), $vehicle, null, $day, new Destination($destination, 15), RouteLogOrigin::Manual);
@@ -321,6 +351,15 @@ final class LockWaybillTest extends KernelTestCase
         return [$sheet, $vehicle];
     }
 
+    private function createDriver(): DriverProfile
+    {
+        $driver = new DriverProfile(Uuid::v7(), 'owner', new DriverDetails(FullName::of('Тестовый', 'водитель'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'));
+        $this->em->persist($driver);
+        $this->em->flush();
+
+        return $driver;
+    }
+
     /** @param class-string<AbstractMigration> $migrationClass */
     private function applyTemporaryMigration(string $migrationClass): void
     {
@@ -331,6 +370,7 @@ final class LockWaybillTest extends KernelTestCase
         try {
             foreach ($migration->getSql() as $query) {
                 $sql = str_replace('CREATE TABLE IF NOT EXISTS', 'CREATE TEMPORARY TABLE IF NOT EXISTS', $query->getStatement());
+                $sql = str_replace('CREATE TABLE waybills_driver_destination', 'CREATE TEMPORARY TABLE waybills_driver_destination', $sql);
                 $sql = str_replace('waybills_location_address_hash', 'pg_temp.waybills_location_address_hash', $sql);
                 $connection->executeStatement($sql, $query->getParameters(), $query->getTypes());
             }

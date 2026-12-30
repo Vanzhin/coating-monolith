@@ -579,7 +579,7 @@ export default class extends Controller {
             const star = document.createElement('i');
             star.className = 'bi bi-star-fill typeahead-location-star';
             star.setAttribute('role', 'img');
-            star.setAttribute('aria-label', 'В моих маршрутах');
+            star.setAttribute('aria-label', 'В моих адресах');
             button.appendChild(star);
         }
         button.addEventListener('mousedown', e => { e.preventDefault(); this._choose(item); });

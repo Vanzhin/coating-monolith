@@ -17,6 +17,7 @@ use App\Waybills\Application\Service\WaybillValues;
 use App\Waybills\Application\Service\WaybillValuesBuilder;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
+use App\Tests\Support\WaybillDriverFixture;
 use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
@@ -906,7 +907,7 @@ final class WaybillFormMapperTest extends TestCase
     {
         $base = $this->location('База');
         $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), $base, 100, BigDecimal::of('30.00000000000000000001'));
-        $vehicle->enter(new DriverProfile(Uuid::v7(), 'owner', new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), $base));
+        $vehicle->enter(WaybillDriverFixture::withBase(Uuid::v7(), 'owner', new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), $base));
         $from = new \DateTimeImmutable('2026-01-01 08:00:00.987654', new \DateTimeZone('Europe/Berlin'));
         $to = new \DateTimeImmutable('2026-01-31 18:00:00.123456', new \DateTimeZone('Europe/Berlin'));
 

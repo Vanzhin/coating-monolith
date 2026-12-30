@@ -10,6 +10,7 @@ use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
+use App\Tests\Support\WaybillDriverFixture;
 use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
@@ -353,7 +354,7 @@ final class WaybillTest extends TestCase
         if (null === $this->vehicle) {
             $base = $this->location('База');
             $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), $base, 100000, BigDecimal::of(10), new PositiveNumber(10));
-            $vehicle->enter(new DriverProfile(Uuid::v7(), 'owner', new DriverDetails(FullName::of('Иванов', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), $base));
+            $vehicle->enter(WaybillDriverFixture::withBase(Uuid::v7(), 'owner', new DriverDetails(FullName::of('Иванов', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), $base));
             $this->vehicle = $vehicle;
         }
 

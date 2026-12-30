@@ -10,7 +10,6 @@ use App\Waybills\Application\UseCase\Query\GetOwnDriverProfile\GetOwnDriverProfi
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
-use App\Waybills\Domain\Aggregate\Route\RouteSettings;
 
 final class DriverProfileFormMapper
 {
@@ -30,7 +29,7 @@ final class DriverProfileFormMapper
             'licenseNumber' => $profile->driverDetails?->licenseNumber->formatted() ?? '',
             'licenseIssuedAt' => $profile->driverDetails?->licenseIssuedAt->format('Y-m-d') ?? '',
             'snils' => $profile->driverDetails?->snils->formatted() ?? '',
-            'base' => null === $profile->routeSettings ? [
+            'base' => null === $profile->routeSettings?->base ? [
                 'id' => null, 'title' => Location::DEFAULT_COUNTRY, 'country' => Location::DEFAULT_COUNTRY,
                 'city' => null, 'cityType' => null, 'streetType' => null, 'street' => '', 'house' => '',
                 'enterprise' => null, 'latitude' => null, 'longitude' => null,
@@ -43,12 +42,8 @@ final class DriverProfileFormMapper
         ];
     }
 
-    /**
-     * @param array<string, mixed> $data
-     *
-     * @return array{DriverDetails, RouteSettings, bool, list<bool>}
-     */
-    public function toDomain(array $data, GetOwnDriverProfileQueryResult $profile): array
+    /** @param array<string, mixed> $data */
+    public function driverDetails(array $data, GetOwnDriverProfileQueryResult $profile): DriverDetails
     {
         $dateText = (string) ($data['licenseIssuedAt'] ?? '');
         $date = \DateTimeImmutable::createFromFormat('!Y-m-d', $dateText);
@@ -58,31 +53,12 @@ final class DriverProfileFormMapper
         if ($profile->driverDetails?->licenseIssuedAt->format('Y-m-d') === $dateText) {
             $date = $profile->driverDetails->licenseIssuedAt;
         }
-        $destinations = [];
-        $coordinatesProvided = [];
-        foreach ($data['destinations'] ?? [] as $row) {
-            $coordinatesProvided[] = $this->coordinatesProvided($row['location'] ?? []);
-            $location = is_array($row['location'] ?? null) ? $row['location'] : [];
-            if (array_key_exists('enterprise', $row)) {
-                $location['enterprise'] = null === $row['enterprise'] ? null : (string) $row['enterprise'];
-            }
-            $destinations[] = new Destination(
-                $this->location($location),
-                $this->integer($row['distance'] ?? ''),
-            );
-        }
-
-        return [
-            new DriverDetails(
-                FullName::of((string) ($data['lastName'] ?? ''), (string) ($data['firstName'] ?? ''), isset($data['middleName']) ? (string) $data['middleName'] : null),
-                (string) ($data['licenseNumber'] ?? ''),
-                $date,
-                (string) ($data['snils'] ?? ''),
-            ),
-            new RouteSettings($this->location($data['base'] ?? []), ...$destinations),
-            $this->coordinatesProvided($data['base'] ?? []),
-            $coordinatesProvided,
-        ];
+        return new DriverDetails(
+            FullName::of((string) ($data['lastName'] ?? ''), (string) ($data['firstName'] ?? ''), isset($data['middleName']) ? (string) $data['middleName'] : null),
+            (string) ($data['licenseNumber'] ?? ''),
+            $date,
+            (string) ($data['snils'] ?? ''),
+        );
     }
 
     public function coordinatesProvided(mixed $data): bool
@@ -90,20 +66,4 @@ final class DriverProfileFormMapper
         return is_array($data) && (array_key_exists('latitude', $data) || array_key_exists('longitude', $data));
     }
 
-    private function location(mixed $data): Location
-    {
-        return $this->locationMapper->fromArray($data);
-    }
-
-    private function integer(mixed $value): int
-    {
-        if (is_string($value)) {
-            $value = trim($value);
-        }
-        if ((!is_string($value) && !is_int($value)) || false === filter_var($value, FILTER_VALIDATE_INT)) {
-            throw new AppException('Укажите целое число километров для расстояния.');
-        }
-
-        return (int) $value;
-    }
 }

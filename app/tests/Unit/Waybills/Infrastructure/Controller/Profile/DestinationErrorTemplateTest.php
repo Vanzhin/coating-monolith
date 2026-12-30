@@ -24,7 +24,7 @@ final class DestinationErrorTemplateTest extends TestCase
         ]));
         $twig->addFunction(new TwigFunction('csrf_token', static fn (): string => 'token'));
         $twig->addFunction(new TwigFunction('path', static fn (): string => '/destinations'));
-        $html = $twig->render('page', ['error' => 'Точка уже есть в «Моих маршрутах».', 'data' => [], 'settlementTypes' => []]);
+        $html = $twig->render('page', ['error' => 'Точка уже есть в «Моих адресах».', 'data' => [], 'settlementTypes' => []]);
         $alert = (new Crawler($html))->filter('#destination-error[role="alert"]');
         self::assertCount(1, $alert);
         self::assertStringContainsString('Точка уже есть', $alert->text());

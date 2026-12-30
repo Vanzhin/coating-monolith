@@ -10,6 +10,7 @@ use App\Shared\Domain\Repository\PaginationResult;
 use App\Shared\Domain\Security\AuthUserFetcherInterface;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Shared\Infrastructure\Exception\ForbiddenException;
+use App\Tests\Support\WaybillDriverFixture;
 use App\Waybills\Application\Service\AccessControl\LocationAccessControl;
 use App\Waybills\Application\Service\LocationCatalog;
 use App\Waybills\Application\Service\LocationSnapshotConflictException;
@@ -20,6 +21,7 @@ use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\RouteSettings;
 use App\Waybills\Domain\Aggregate\Route\StreetType;
 use App\Waybills\Domain\Repository\LocationRepositoryInterface;
+use App\Waybills\Domain\Repository\DriverProfileRepositoryInterface;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
 use Symfony\Component\Uid\Uuid;
@@ -64,8 +66,9 @@ final class LocationCatalogTest extends TestCase
     {
         $repository = $this->createMock(LocationRepositoryInterface::class);
         $address = $this->validAddress();
-        $entry = new CatalogLocation(Uuid::v7(), 'owner', $address, new \DateTimeImmutable());
+        $entry = new CatalogLocation(Uuid::v7(), WaybillDriverFixture::forOwner('owner'), $address, new \DateTimeImmutable());
         $repository->method('findByFilter')->willReturn(new PaginationResult([$entry], 1));
+        $repository->method('findOneById')->willReturn($entry);
         $repository->expects(self::never())->method('add');
 
         self::assertSame($entry->getId(), (string) $this->catalog($repository)->resolve($address)->id);
@@ -73,7 +76,7 @@ final class LocationCatalogTest extends TestCase
 
     public function test_address_preparation_uses_virtual_coordinates_but_keeps_database_snapshot(): void
     {
-        $entry = new CatalogLocation(Uuid::v7(), 'owner', $this->validAddress(), new \DateTimeImmutable());
+        $entry = new CatalogLocation(Uuid::v7(), WaybillDriverFixture::forOwner('owner'), $this->validAddress(), new \DateTimeImmutable());
         $before = $entry->snapshot();
         $after = Location::fromArray([...$before->jsonSerialize(), 'latitude' => 0.0, 'longitude' => 0.0]);
         $repository = $this->createMock(LocationRepositoryInterface::class);
@@ -108,7 +111,7 @@ final class LocationCatalogTest extends TestCase
 
     public function test_address_preparation_does_not_infer_ambiguous_coordinates_including_planned_points(): void
     {
-        $entry = new CatalogLocation(Uuid::v7(), 'owner', $this->validAddress(), new \DateTimeImmutable());
+        $entry = new CatalogLocation(Uuid::v7(), WaybillDriverFixture::forOwner('owner'), $this->validAddress(), new \DateTimeImmutable());
         $planned = Location::fromArray([...$this->validAddress()->jsonSerialize(), 'id' => (string) Uuid::v7(), 'latitude' => 1.0, 'longitude' => 2.0]);
         $repository = $this->createMock(LocationRepositoryInterface::class);
         $repository->method('findByFilter')->willReturn(new PaginationResult([$entry], 1));
@@ -126,7 +129,7 @@ final class LocationCatalogTest extends TestCase
         $base = $this->validAddress()->jsonSerialize();
         $street = Location::fromArray([...$base, 'streetType' => StreetType::Street->value]);
         $avenue = Location::fromArray([...$base, 'streetType' => StreetType::Avenue->value]);
-        $entry = new CatalogLocation(Uuid::v7(), 'owner', $street, new \DateTimeImmutable());
+        $entry = new CatalogLocation(Uuid::v7(), WaybillDriverFixture::forOwner('owner'), $street, new \DateTimeImmutable());
         $repository->method('findByFilter')->willReturn(new PaginationResult([$entry], 1));
         $repository->expects(self::once())->method('add')->with(self::callback(static fn (CatalogLocation $location): bool => StreetType::Avenue === $location->snapshot()->streetType));
 
@@ -177,7 +180,7 @@ final class LocationCatalogTest extends TestCase
 
     public function test_coordinates_are_updated_in_place_and_can_be_cleared(): void
     {
-        $entry = new CatalogLocation(Uuid::v7(), 'owner', $this->validAddress(), new \DateTimeImmutable());
+        $entry = new CatalogLocation(Uuid::v7(), WaybillDriverFixture::forOwner('owner'), $this->validAddress(), new \DateTimeImmutable());
         $repository = $this->createMock(LocationRepositoryInterface::class);
         $repository->method('findOneById')->willReturn($entry);
         $repository->expects(self::exactly(2))->method('add')->with($entry);
@@ -199,7 +202,7 @@ final class LocationCatalogTest extends TestCase
 
     public function test_shared_update_locks_and_rejects_stale_proof(): void
     {
-        $entry = new CatalogLocation(Uuid::v7(), 'owner', $this->validAddress(), new \DateTimeImmutable());
+        $entry = new CatalogLocation(Uuid::v7(), WaybillDriverFixture::forOwner('owner'), $this->validAddress(), new \DateTimeImmutable());
         $repository = $this->createMock(LocationRepositoryInterface::class);
         $repository->expects(self::once())->method('findOneById')->with($entry->getId(), true)->willReturn($entry);
         $repository->expects(self::never())->method('add');
@@ -212,7 +215,7 @@ final class LocationCatalogTest extends TestCase
     public function test_shared_update_restores_omitted_fields_from_locked_entry_even_when_address_changes(): void
     {
         $address = Location::fromArray([...$this->validAddress()->jsonSerialize(), 'streetType' => 'lane', 'latitude' => 55.0, 'longitude' => 37.0]);
-        $entry = new CatalogLocation(Uuid::v7(), 'owner', $address, new \DateTimeImmutable());
+        $entry = new CatalogLocation(Uuid::v7(), WaybillDriverFixture::forOwner('owner'), $address, new \DateTimeImmutable());
         $current = $entry->snapshot();
         $data = $current->jsonSerialize();
         unset($data['streetType'], $data['latitude'], $data['longitude']);
@@ -232,7 +235,7 @@ final class LocationCatalogTest extends TestCase
     public function test_old_profile_form_does_not_clear_omitted_fields(): void
     {
         $address = Location::fromArray([...$this->validAddress()->jsonSerialize(), 'streetType' => 'lane', 'latitude' => 55.0, 'longitude' => 37.0]);
-        $entry = new CatalogLocation(Uuid::v7(), 'owner', $address, new \DateTimeImmutable());
+        $entry = new CatalogLocation(Uuid::v7(), WaybillDriverFixture::forOwner('owner'), $address, new \DateTimeImmutable());
         $current = $entry->snapshot();
         $data = $current->jsonSerialize();
         unset($data['streetType'], $data['latitude'], $data['longitude']);
@@ -247,7 +250,7 @@ final class LocationCatalogTest extends TestCase
     public function test_shared_update_explicitly_clears_street_type_and_coordinates(): void
     {
         $address = Location::fromArray([...$this->validAddress()->jsonSerialize(), 'streetType' => 'lane', 'latitude' => 55.0, 'longitude' => 37.0]);
-        $entry = new CatalogLocation(Uuid::v7(), 'owner', $address, new \DateTimeImmutable());
+        $entry = new CatalogLocation(Uuid::v7(), WaybillDriverFixture::forOwner('owner'), $address, new \DateTimeImmutable());
         $current = $entry->snapshot();
         $edited = Location::fromArray([...$current->jsonSerialize(), 'streetType' => null, 'latitude' => null, 'longitude' => null]);
         $repository = $this->createMock(LocationRepositoryInterface::class);
@@ -262,7 +265,7 @@ final class LocationCatalogTest extends TestCase
 
     public function test_shared_update_rejects_another_owners_location(): void
     {
-        $entry = new CatalogLocation(Uuid::v7(), 'another-owner', $this->validAddress(), new \DateTimeImmutable());
+        $entry = new CatalogLocation(Uuid::v7(), WaybillDriverFixture::forOwner('another-owner'), $this->validAddress(), new \DateTimeImmutable());
         $repository = $this->createMock(LocationRepositoryInterface::class);
         $repository->method('findOneById')->willReturn($entry);
         $repository->expects(self::never())->method('add');
@@ -275,7 +278,7 @@ final class LocationCatalogTest extends TestCase
 
     public function test_profile_coordinate_change_requires_proof(): void
     {
-        $entry = new CatalogLocation(Uuid::v7(), 'owner', $this->validAddress(), new \DateTimeImmutable());
+        $entry = new CatalogLocation(Uuid::v7(), WaybillDriverFixture::forOwner('owner'), $this->validAddress(), new \DateTimeImmutable());
         $repository = $this->createMock(LocationRepositoryInterface::class);
         $repository->method('findOneById')->willReturn($entry);
         $repository->expects(self::never())->method('add');
@@ -288,7 +291,7 @@ final class LocationCatalogTest extends TestCase
 
     public function test_linked_foreign_location_coordinates_cannot_be_edited(): void
     {
-        $entry = new CatalogLocation(Uuid::v7(), 'another-owner', $this->validAddress(), new \DateTimeImmutable());
+        $entry = new CatalogLocation(Uuid::v7(), WaybillDriverFixture::forOwner('another-owner'), $this->validAddress(), new \DateTimeImmutable());
         $repository = $this->createMock(LocationRepositoryInterface::class);
         $repository->method('findOneById')->willReturn($entry);
         $repository->expects(self::never())->method('add');
@@ -301,7 +304,7 @@ final class LocationCatalogTest extends TestCase
 
     public function test_repeated_identical_location_changes_are_applied_once(): void
     {
-        $entry = new CatalogLocation(Uuid::v7(), 'owner', $this->validAddress(), new \DateTimeImmutable());
+        $entry = new CatalogLocation(Uuid::v7(), WaybillDriverFixture::forOwner('owner'), $this->validAddress(), new \DateTimeImmutable());
         $repository = $this->createMock(LocationRepositoryInterface::class);
         $repository->method('findOneById')->willReturn($entry);
         $repository->expects(self::once())->method('add');
@@ -319,7 +322,7 @@ final class LocationCatalogTest extends TestCase
     public function test_a_single_changed_row_updates_all_repeated_references(): void
     {
         foreach ([true, false] as $changeFirst) {
-            $entry = new CatalogLocation(Uuid::v7(), 'owner', $this->validAddress(), new \DateTimeImmutable());
+            $entry = new CatalogLocation(Uuid::v7(), WaybillDriverFixture::forOwner('owner'), $this->validAddress(), new \DateTimeImmutable());
             $repository = $this->createMock(LocationRepositoryInterface::class);
             $repository->method('findOneById')->willReturn($entry);
             $repository->expects(self::once())->method('add');
@@ -345,7 +348,7 @@ final class LocationCatalogTest extends TestCase
     public function test_missing_coordinate_fields_are_restored_under_the_settings_lock(): void
     {
         $address = Location::fromArray([...$this->validAddress()->jsonSerialize(), 'latitude' => 56.8, 'longitude' => 60.6]);
-        $entry = new CatalogLocation(Uuid::v7(), 'owner', $address, new \DateTimeImmutable());
+        $entry = new CatalogLocation(Uuid::v7(), WaybillDriverFixture::forOwner('owner'), $address, new \DateTimeImmutable());
         $repository = $this->createMock(LocationRepositoryInterface::class);
         $repository->method('findOneById')->willReturn($entry);
         $repository->expects(self::never())->method('add');
@@ -359,7 +362,7 @@ final class LocationCatalogTest extends TestCase
 
     public function test_repeated_conflicting_location_changes_are_rejected_before_mutation(): void
     {
-        $entry = new CatalogLocation(Uuid::v7(), 'owner', $this->validAddress(), new \DateTimeImmutable());
+        $entry = new CatalogLocation(Uuid::v7(), WaybillDriverFixture::forOwner('owner'), $this->validAddress(), new \DateTimeImmutable());
         $repository = $this->createMock(LocationRepositoryInterface::class);
         $repository->method('findOneById')->willReturn($entry);
         $repository->expects(self::never())->method('add');
@@ -375,7 +378,7 @@ final class LocationCatalogTest extends TestCase
 
     private function legacyEntry(): CatalogLocation
     {
-        $entry = new CatalogLocation(Uuid::v7(), 'owner', $this->validAddress(), new \DateTimeImmutable());
+        $entry = new CatalogLocation(Uuid::v7(), WaybillDriverFixture::forOwner('owner'), $this->validAddress(), new \DateTimeImmutable());
         (new \ReflectionProperty(CatalogLocation::class, 'street'))->setValue($entry, 'вцкуа34а');
 
         return $entry;
@@ -393,6 +396,9 @@ final class LocationCatalogTest extends TestCase
         $user = $this->createStub(AuthUserFetcherInterface::class);
         $user->method('getAuthUserId')->willReturn('owner');
 
-        return new LocationCatalog($repository, new LocationAccessControl(new AccessGuard(new AuthChecker($checker)), $user), $this->createStub(LocationSnapshotSigner::class));
+        $profiles = $this->createStub(DriverProfileRepositoryInterface::class);
+        $profiles->method('findByFilter')->willReturn(new PaginationResult([WaybillDriverFixture::forOwner('owner')], 1));
+
+        return new LocationCatalog($repository, new LocationAccessControl(new AccessGuard(new AuthChecker($checker)), $user), $this->createStub(LocationSnapshotSigner::class), $profiles);
     }
 }

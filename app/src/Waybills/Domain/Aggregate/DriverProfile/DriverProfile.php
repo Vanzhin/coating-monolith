@@ -5,31 +5,33 @@ declare(strict_types=1);
 namespace App\Waybills\Domain\Aggregate\DriverProfile;
 
 use App\Shared\Domain\Aggregate\Aggregate;
+use App\Shared\Domain\Aggregate\ValueObject\PositiveNumber;
 use App\Shared\Infrastructure\Exception\AppException;
+use App\Waybills\Domain\Aggregate\Location\Location as CatalogLocation;
 use App\Waybills\Domain\Aggregate\Route\Destination;
+use App\Waybills\Domain\Aggregate\Route\DestinationSelectionOutdatedException;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\RouteSettings;
+use Doctrine\Common\Collections\ArrayCollection;
+use Doctrine\Common\Collections\Collection;
 use Symfony\Component\Uid\Uuid;
 
 class DriverProfile extends Aggregate
 {
-    private RouteSettings $routeSettings;
+    private ?CatalogLocation $baseLocation = null;
+
+    /** @var Collection<int, CatalogLocation> */
+    private Collection $locations;
 
     public function __construct(
         private Uuid $id,
         private readonly string $ownerId,
         private DriverDetails $driverDetails,
-        Location $base,
-        Destination ...$destinations,
     ) {
         if ('' === trim($ownerId)) {
             throw new AppException('Укажите владельца карточки водителя.');
         }
-        $base = $base->validated();
-        foreach ($destinations as $index => $destination) {
-            $destinations[$index] = new Destination($destination->location->validated(), $destination->distance);
-        }
-        $this->routeSettings = new RouteSettings($base, ...$destinations);
+        $this->locations = new ArrayCollection();
     }
 
     public function changeDriverDetails(DriverDetails $driverDetails): void
@@ -37,69 +39,51 @@ class DriverProfile extends Aggregate
         $this->driverDetails = $driverDetails;
     }
 
-    public function changeBase(Location $base): void
+    public function registerLocation(CatalogLocation $location): void
     {
-        $this->changeRouteSettings($base, ...$this->routeSettings->destinations());
-    }
-
-    public function replaceDestinations(Destination ...$destinations): void
-    {
-        $this->changeRouteSettings($this->routeSettings->base, ...$destinations);
-    }
-
-    public function changeRouteSettings(Location $base, Destination ...$destinations): void
-    {
-        $base = $this->unchangedOrValidated($base, $this->routeSettings->base);
-        $previous = array_map(static fn (Destination $destination): Location => $destination->location, $this->routeSettings->destinations());
-        foreach ($destinations as $destinationIndex => $destination) {
-            $address = $destination->location;
-            $matched = false;
-            foreach ($previous as $index => $original) {
-                if (!$address->isReference() && $address->hasSameIdentity($original) && $address->equals($original)) {
-                    unset($previous[$index]);
-                    $matched = true;
-                    break;
-                }
-            }
-            if (!$matched) {
-                $destinations[$destinationIndex] = new Destination($address->validated(), $destination->distance);
-            }
-        }
-        $this->routeSettings = new RouteSettings($base, ...$destinations);
-    }
-
-    /** Существующие точки изменяются отдельно от настроек маршрута. */
-    public static function routeWithLocationReferences(RouteSettings $settings): RouteSettings
-    {
-        $reference = static fn (Location $location): Location => null === $location->id ? $location : Location::reference($location->id);
-
-        return new RouteSettings(
-            $reference($settings->base),
-            ...array_map(static fn (Destination $destination): Destination => new Destination($reference($destination->location), $destination->distance), $settings->destinations()),
-        );
-    }
-
-    public static function assertNewDestination(RouteSettings $settings, Destination $destination): void
-    {
-        foreach ($settings->destinations() as $existing) {
-            if ($existing->location->samePlace($destination->location)) {
-                throw new AppException('Точка уже есть в «Моих маршрутах».');
-            }
+        $this->assertOwnLocation($location);
+        if (!$this->locations->contains($location)) {
+            $this->locations->add($location);
         }
     }
 
-    private function unchangedOrValidated(Location $address, Location ...$previous): Location
+    public function changeBase(CatalogLocation $base): void
     {
-        if ($address->isReference()) {
-            return $address->validated();
-        }
-        foreach ($previous as $original) {
-            if ($address->hasSameIdentity($original) && $address->equals($original)) {
-                return $address;
+        $this->assertOwnLocation($base);
+        foreach ($this->getDestinations() as $destination) {
+            if ($base->snapshot()->samePlace($destination->location)) {
+                throw new AppException('Направление не может совпадать с базовой точкой.');
             }
         }
+        $this->baseLocation = $base;
+    }
 
-        return $address->validated();
+    public function addDestination(CatalogLocation $location, PositiveNumber $distance): void
+    {
+        $this->assertOwnLocation($location);
+        $location->addDestination($distance);
+    }
+
+    public function changeDestination(Uuid $originalLocationId, CatalogLocation $location, PositiveNumber $distance): void
+    {
+        [, $original] = $this->destinationByLocation($originalLocationId);
+        $this->assertOwnLocation($location);
+        if ($original->locationId() === $location->getId()) {
+            $original->changeDistance($distance);
+
+            return;
+        }
+
+        $location->addDestination($distance, $original);
+        $original->remove();
+    }
+
+    public function removeDestination(Uuid $locationId): int
+    {
+        [$index, $destination] = $this->destinationByLocation($locationId);
+        $destination->remove();
+
+        return $index;
     }
 
     public function isOwnedBy(string $ownerId): bool
@@ -122,19 +106,68 @@ class DriverProfile extends Aggregate
         return $this->driverDetails;
     }
 
-    public function getBase(): Location
+    public function getBase(): ?Location
     {
-        return $this->routeSettings->base;
+        return $this->baseLocation?->snapshot();
     }
 
     public function getRouteSettings(): RouteSettings
     {
-        return $this->routeSettings;
+        return new RouteSettings($this->getBase(), ...$this->getDestinations());
     }
 
     /** @return list<Destination> */
     public function getDestinations(): array
     {
-        return $this->routeSettings->destinations();
+        return array_map(static fn (DriverDestination $destination): Destination => $destination->toDestination(), $this->destinationRecords());
+    }
+
+    private function assertOwnLocation(CatalogLocation $location): void
+    {
+        if (!$location->belongsTo($this)) {
+            throw new AppException('Адрес принадлежит другому профилю водителя.');
+        }
+    }
+
+    public function assertCanAddDestination(CatalogLocation $location, ?DriverDestination $replaced = null): void
+    {
+        $this->assertOwnLocation($location);
+        $address = $location->snapshot();
+        if ($this->getBase()?->samePlace($address)) {
+            throw new AppException('Направление не может совпадать с базовой точкой.');
+        }
+        foreach ($this->destinationRecords() as $destination) {
+            if ($destination !== $replaced && $destination->toDestination()->location->samePlace($address)) {
+                throw new AppException('Точка уже есть в «Моих адресах».');
+            }
+        }
+    }
+
+    /** @return array{int, DriverDestination} */
+    private function destinationByLocation(Uuid $locationId): array
+    {
+        $matches = [];
+        foreach ($this->destinationRecords() as $index => $destination) {
+            if ($destination->locationId() === (string) $locationId) {
+                $matches[] = [$index, $destination];
+            }
+        }
+        if (1 !== count($matches)) {
+            throw new DestinationSelectionOutdatedException();
+        }
+
+        return $matches[0];
+    }
+
+    /** @return list<DriverDestination> */
+    private function destinationRecords(): array
+    {
+        $destinations = [];
+        foreach ($this->locations as $location) {
+            array_push($destinations, ...$location->destinations());
+        }
+        usort($destinations, static fn (DriverDestination $first, DriverDestination $second): int => strcmp($first->getId(), $second->getId()));
+
+        return $destinations;
     }
 }

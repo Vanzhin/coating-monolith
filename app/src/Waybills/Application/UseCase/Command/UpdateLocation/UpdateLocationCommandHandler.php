@@ -6,21 +6,13 @@ namespace App\Waybills\Application\UseCase\Command\UpdateLocation;
 
 use App\Shared\Application\Command\CommandHandlerInterface;
 use App\Shared\Infrastructure\Exception\AppException;
-use App\Waybills\Application\Service\AccessControl\LocationAccessControl;
 use App\Waybills\Application\Service\LocationCatalog;
-use App\Waybills\Application\Service\LocationSnapshotSigner;
 use App\Waybills\Domain\Repository\LocationRepositoryInterface;
 
 final readonly class UpdateLocationCommandHandler implements CommandHandlerInterface
 {
-    private LocationCatalog $locations;
-    private LocationRepositoryInterface $repository;
-
-    public function __construct(LocationRepositoryInterface $locations, LocationAccessControl $access, LocationSnapshotSigner $signer, ?LocationCatalog $catalog = null)
+    public function __construct(private LocationRepositoryInterface $repository, private LocationCatalog $locations)
     {
-        // Старые вызывающие коды создают хендлер напрямую; Symfony внедряет общий сервис.
-        $this->locations = $catalog ?? new LocationCatalog($locations, $access, $signer);
-        $this->repository = $locations;
     }
 
     public function __invoke(UpdateLocationCommand $command): UpdateLocationCommandResult

@@ -9,7 +9,8 @@ const source = fs.readFileSync(path.resolve(__dirname, '../../../../../assets/co
     .replace(/import \{[^}]+\} from '\.\.\/location_address\.js';/, fs.readFileSync(path.resolve(__dirname, '../../../../../assets/location_address.js'), 'utf8').replaceAll('export ', ''))
     .replace("import { updateLocationCard } from '../location_card.js';", 'function updateLocationCard() {}')
     .replace('export default class extends Controller', 'class LocationFieldsController extends Controller');
-const LocationFieldsController = vm.runInNewContext(`${source}\nLocationFieldsController;`, { Event });
+let fetchImplementation;
+const LocationFieldsController = vm.runInNewContext(`${source}\nLocationFieldsController;`, { Event, fetch: (...args) => fetchImplementation(...args) });
 const fields = ['country', 'city', 'cityType', 'streetType', 'street', 'house', 'enterprise', 'latitude', 'longitude'];
 
 function input(value = '') {
@@ -31,6 +32,94 @@ function locationFields(values = {}, card = true) {
     controller.hasManualIndicatorTarget = true;
     return controller;
 }
+
+function coordinatesFixture(values = {}) {
+    const controller = locationFields({ country: 'Россия', city: 'Нижний Тагил', cityType: 'city', streetType: 'street', street: 'Шевченко', house: '10 а', ...values }, false);
+    controller.coordinatesDetailsTarget = { dataset: { addressSuggestUrl: '/suggest', addressSuggestToken: 'csrf' }, open: false };
+    controller.hasCoordinatesDetailsTarget = true;
+    controller.coordinatesErrorTarget = { hidden: true, textContent: '' };
+    controller.hasCoordinatesErrorTarget = true;
+    controller.latitudeTarget.focus = () => {};
+    controller.cityTypeTarget.selectedOptions = [{ dataset: { abbreviation: 'г.' } }];
+    controller.streetTypeTarget.selectedOptions = [{ dataset: { abbreviation: 'ул.' } }];
+    return controller;
+}
+
+test('сохранение находит координаты по полному совпадающему адресу', async () => {
+    const controller = coordinatesFixture();
+    let request;
+    fetchImplementation = async (url, options) => {
+        request = { url, options };
+        return { ok: true, json: async () => ({ items: [{ country: 'Россия', city: 'Нижний Тагил', cityType: 'city', streetType: 'street', street: 'Шевченко', house: '10а', latitude: 57.9, longitude: 59.9 }] }) };
+    };
+
+    assert.equal(await controller.ensureCoordinates(), true);
+    assert.equal(request.url, '/suggest');
+    assert.equal(request.options.headers['X-CSRF-Token'], 'csrf');
+    assert.equal(JSON.parse(request.options.body).query, 'Россия, г. Нижний Тагил, ул. Шевченко, д. 10 а');
+    assert.equal(controller.latitudeTarget.value, '57.9');
+    assert.equal(controller.longitudeTarget.value, '59.9');
+    assert.deepEqual(controller.latitudeTarget.events, ['input']);
+});
+
+test('ручные координаты сохраняются без запроса, включая нулевые', async () => {
+    const controller = coordinatesFixture({ latitude: '0', longitude: '0' });
+    fetchImplementation = async () => { throw new Error('запрос не должен выполняться'); };
+    assert.equal(await controller.ensureCoordinates(), true);
+    assert.equal(controller.coordinatesDetailsTarget.open, false);
+});
+
+test('дом и помещения с одинаковыми координатами считаются одной точкой', async () => {
+    const controller = coordinatesFixture();
+    const house = { country: 'Россия', city: 'Нижний Тагил', cityType: 'city', streetType: 'street', street: 'Шевченко', house: '10 а', latitude: 57.9, longitude: 59.9 };
+    fetchImplementation = async () => ({ ok: true, json: async () => ({ items: [house, { ...house, label: 'помещение 1', latitude: '57.9', longitude: '59.9' }, { ...house, label: 'квартира 1' }] }) });
+
+    assert.equal(await controller.ensureCoordinates(), true);
+    assert.equal(controller.latitudeTarget.value, '57.9');
+    assert.equal(controller.longitudeTarget.value, '59.9');
+});
+
+test('неоднозначный адрес, другой дом и недоступная DaData требуют ручного ввода', async () => {
+    const candidate = { country: 'Россия', city: 'Нижний Тагил', cityType: 'city', streetType: 'street', street: 'Шевченко', house: '10 а', latitude: 57.9, longitude: 59.9 };
+    for (const fetchResult of [
+        async () => ({ ok: true, json: async () => ({ items: [candidate, { ...candidate, latitude: 58.1 }] }) }),
+        async () => ({ ok: true, json: async () => ({ items: [{ ...candidate, house: '11' }] }) }),
+        async () => ({ ok: false }),
+        async () => ({ ok: true, json: async () => ({ items: [{ ...candidate, latitude: null }] }) }),
+        async () => ({ ok: true, json: async () => ({ items: [candidate, { ...candidate, longitude: null }] }) }),
+    ]) {
+        fetchImplementation = fetchResult;
+        const controller = coordinatesFixture();
+        assert.equal(await controller.ensureCoordinates(), false);
+        assert.equal(controller.coordinatesDetailsTarget.open, true);
+        assert.equal(controller.coordinatesErrorTarget.hidden, false);
+        assert.equal(controller.latitudeTarget.value, '');
+    }
+});
+
+test('неполные и некорректные ручные координаты не проходят проверку', async () => {
+    for (const values of [{ latitude: '57', longitude: '' }, { latitude: '91', longitude: '59' }, { latitude: 'не число', longitude: '59' }]) {
+        const controller = coordinatesFixture(values);
+        assert.equal(await controller.ensureCoordinates(), false);
+        assert.equal(controller.coordinatesDetailsTarget.open, true);
+        assert.equal(controller.coordinatesErrorTarget.hidden, false);
+    }
+});
+
+test('запоздалый ответ не заменяет ручной ввод или изменённый адрес', async () => {
+    for (const [changedField, fireEvent] of [['latitude', true], ['house', true], ['house', false]]) {
+        const controller = coordinatesFixture();
+        let resolve;
+        fetchImplementation = () => new Promise((done) => { resolve = done; });
+        const pending = controller.ensureCoordinates();
+        controller[`${changedField}Target`].value = changedField === 'house' ? '12' : '55';
+        if (fireEvent) controller.manualInput({ target: controller[`${changedField}Target`] });
+        resolve({ ok: true, json: async () => ({ items: [{ country: 'Россия', city: 'Нижний Тагил', cityType: 'city', streetType: 'street', street: 'Шевченко', house: '10 а', latitude: 57.9, longitude: 59.9 }] }) });
+        assert.equal(await pending, false);
+        assert.equal(controller[`${changedField}Target`].value, changedField === 'house' ? '12' : '55');
+        assert.equal(controller.longitudeTarget.value, '');
+    }
+});
 
 test('shared address fields fill, read and clear coordinates without affecting another component', () => {
     const first = locationFields({ enterprise: 'Склад' }, false);

@@ -27,6 +27,7 @@ final class WaybillRouteFiller
         WaybillPeriod ...$excludedPeriods,
     ): WaybillRouteFillResult {
         try {
+            $base = $settings->baseForAutomaticRouting();
             $remaining = $odometer->distance() - $fixedRoute->distance();
             if ($remaining < 0) {
                 throw new AppException('Пробег неизменяемых поездок превышает заданный диапазон одометра.');
@@ -35,11 +36,7 @@ final class WaybillRouteFiller
                 return WaybillRouteFillResult::success($fixedRoute);
             }
 
-            if ([] === $settings->destinations()) {
-                throw new AppException('Выберите хотя бы одно направление для автоматических поездок.');
-            }
-
-            $windows = $this->baseWindows($fixedRoute, $settings->base);
+            $windows = $this->baseWindows($fixedRoute, $base);
             if ([] === $windows) {
                 throw new AppException('Нет доступных участков нахождения на базе.');
             }
@@ -51,7 +48,7 @@ final class WaybillRouteFiller
 
             $solution = (new WaybillRouteCombinationFinder())->find($remaining, count($availableDates), ...$settings->destinations());
 
-            return WaybillRouteFillResult::success($this->buildRoute($fixedRoute, $solution, $availableDates, $settings->base), $solution->usedDirections());
+            return WaybillRouteFillResult::success($this->buildRoute($fixedRoute, $solution, $availableDates, $base), $solution->usedDirections());
         } catch (AppException $exception) {
             return WaybillRouteFillResult::failure($exception->getMessage());
         }

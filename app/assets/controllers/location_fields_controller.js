@@ -1,12 +1,12 @@
 import { Controller } from '@hotwired/stimulus';
 import { updateLocationCard } from '../location_card.js';
-import { coordinateParts, clearCoordinatesOnAddressChange } from '../location_address.js';
+import { addressParts, coordinateParts, clearCoordinatesOnAddressChange } from '../location_address.js';
 
 const addressFields = ['country', 'city', 'cityType', 'streetType', 'street', 'house', 'enterprise'];
 const coordinates = coordinateParts;
 
 export default class extends Controller {
-    static targets = [...addressFields, ...coordinates, 'locationId', 'linked', 'locationProof', 'searchInput', 'clearButton', 'selectedIndicator', 'manualDetails', 'manualIndicator', 'fallbackDetails', 'referenceFields'];
+    static targets = [...addressFields, ...coordinates, 'locationId', 'linked', 'locationProof', 'searchInput', 'clearButton', 'selectedIndicator', 'manualDetails', 'manualIndicator', 'fallbackDetails', 'referenceFields', 'coordinatesDetails', 'coordinatesError'];
     static values = { card: Boolean };
 
     connect() {
@@ -16,6 +16,7 @@ export default class extends Controller {
     }
 
     fill(values, preserveEnterprise = false, notify = false) {
+        this.coordinatesRevision = (this.coordinatesRevision || 0) + 1;
         for (const field of [...addressFields, ...coordinates]) {
             if (preserveEnterprise && field === 'enterprise') continue;
             if (!this.hasTarget(field)) continue;
@@ -36,7 +37,107 @@ export default class extends Controller {
     }
 
     manualInput(event) {
+        this.coordinatesInputChanged(event.target);
         clearCoordinatesOnAddressChange(this, event.target);
+    }
+
+    coordinatesInputChanged(target) {
+        if (![...addressParts, ...coordinates].some((field) => this.hasTarget(field) && this[`${field}Target`] === target)) return;
+        this.coordinatesRevision = (this.coordinatesRevision || 0) + 1;
+        if (this.hasCoordinatesErrorTarget) this.coordinatesErrorTarget.hidden = true;
+    }
+
+    /** Проверка общей точки перед явным сохранением; поиск не изменяет адрес. */
+    async ensureCoordinates() {
+        const values = this.read();
+        const lat = String(values.latitude ?? '').trim();
+        const lon = String(values.longitude ?? '').trim();
+        if (lat || lon) {
+            if (this.validCoordinates(lat, lon)) return true;
+            this.showCoordinatesError('Укажите корректные широту и долготу.');
+            return false;
+        }
+
+        const details = this.hasCoordinatesDetailsTarget ? this.coordinatesDetailsTarget : null;
+        const url = details?.dataset.addressSuggestUrl;
+        const token = details?.dataset.addressSuggestToken;
+        const query = this.coordinateAddressQuery(values);
+        if (!url || !token || !query) {
+            this.showCoordinatesError('Не удалось определить координаты. Укажите широту и долготу вручную.');
+            return false;
+        }
+
+        const revision = this.coordinatesRevision || 0;
+        const unchanged = () => {
+            if (revision !== (this.coordinatesRevision || 0) || this.element?.isConnected === false) return false;
+            const current = this.read();
+            return [...addressParts, ...coordinates].every((field) => String(values[field] ?? '') === String(current[field] ?? ''));
+        };
+        try {
+            const response = await fetch(url, {
+                method: 'POST', credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-Token': token },
+                body: JSON.stringify({ query }),
+            });
+            if (!response.ok) throw new Error('address unavailable');
+            const data = await response.json();
+            if (!unchanged()) return false;
+            const candidates = Array.isArray(data.items) ? data.items.filter((item) => this.matchesCoordinateAddress(values, item)) : [];
+            const coordinatePairs = new Set(candidates
+                .filter((candidate) => this.validCoordinates(candidate.latitude, candidate.longitude))
+                .map((candidate) => JSON.stringify([Number(candidate.latitude), Number(candidate.longitude)])));
+            if (candidates.length === 0 || candidates.some((candidate) => !this.validCoordinates(candidate.latitude, candidate.longitude)) || coordinatePairs.size !== 1) {
+                this.showCoordinatesError('Не удалось определить координаты по адресу. Укажите широту и долготу вручную.');
+                return false;
+            }
+            for (const field of coordinates) {
+                this[`${field}Target`].value = String(candidates[0][field]);
+                this[`${field}Target`].dispatchEvent(new Event('input', { bubbles: true }));
+            }
+            if (this.hasCoordinatesErrorTarget) this.coordinatesErrorTarget.hidden = true;
+            return true;
+        } catch {
+            if (unchanged()) {
+                this.showCoordinatesError('Не удалось определить координаты по адресу. Укажите широту и долготу вручную.');
+            }
+            return false;
+        }
+    }
+
+    validCoordinates(latitude, longitude) {
+        if (latitude == null || longitude == null || String(latitude).trim() === '' || String(longitude).trim() === '') return false;
+        const decimal = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
+        const latText = String(latitude).trim();
+        const lonText = String(longitude).trim();
+        if (!decimal.test(latText) || !decimal.test(lonText)) return false;
+        const lat = Number(latText);
+        const lon = Number(lonText);
+        return Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
+    }
+
+    coordinateAddressQuery(values) {
+        if (['country', 'city', 'street', 'house'].some((field) => !String(values[field] ?? '').trim())) return '';
+        const abbreviation = (field) => this[`${field}Target`]?.selectedOptions?.[0]?.dataset?.abbreviation ?? '';
+        return [values.country, [abbreviation('cityType'), values.city].filter(Boolean).join(' '), [abbreviation('streetType'), values.street].filter(Boolean).join(' '), `д. ${values.house}`].join(', ');
+    }
+
+    matchesCoordinateAddress(values, item) {
+        if (!item || typeof item !== 'object') return false;
+        const normalize = (value) => String(value ?? '').normalize('NFKC').toLocaleLowerCase('ru').replaceAll('ё', 'е').trim().replace(/\s+/gu, ' ');
+        return ['country', 'city', 'street', 'house'].every((field) => {
+            const expected = normalize(values[field]);
+            const actual = normalize(item[field]);
+            return expected !== '' && (field === 'house' ? expected.replace(/\s/gu, '') === actual.replace(/\s/gu, '') : expected === actual);
+        }) && ['cityType', 'streetType'].every((field) => !values[field] || values[field] === item[field]);
+    }
+
+    showCoordinatesError(message) {
+        if (this.hasCoordinatesDetailsTarget) this.coordinatesDetailsTarget.open = true;
+        if (this.hasCoordinatesErrorTarget) {
+            this.coordinatesErrorTarget.textContent = message;
+            this.coordinatesErrorTarget.hidden = false;
+        }
+        this.latitudeTarget?.focus();
     }
 
     select(event) {
@@ -114,6 +215,7 @@ export default class extends Controller {
     }
 
     refresh(event) {
+        if (event && !this._restoringSelection) this.coordinatesInputChanged(event.target);
         if (event && !this._restoringSelection && this.isAddressField(event.target)) {
             clearCoordinatesOnAddressChange(this, event.target);
             this.searchController()?.acceptManualInput();

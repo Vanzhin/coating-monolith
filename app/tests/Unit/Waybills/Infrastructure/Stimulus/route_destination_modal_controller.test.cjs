@@ -8,6 +8,7 @@ const addressFields = require('./location_fields_fixture.cjs');
 const source = fs.readFileSync(path.resolve(__dirname, '../../../../../assets/controllers/route_destination_modal_controller.js'), 'utf8')
     .replace("import { Controller } from '@hotwired/stimulus';", 'class Controller {}')
     .replace("import { conflictValues } from '../location_conflict.js';", fs.readFileSync(path.resolve(__dirname, '../../../../../assets/location_conflict.js'), 'utf8').replaceAll('export ', ''))
+    .replace("import { withPending } from '../pending';", 'async function withPending(_element, action) { return action(); }')
     .replace(/import \{[^}]+\} from '\.\.\/location_address\.js';/, fs.readFileSync(path.resolve(__dirname, '../../../../../assets/location_address.js'), 'utf8').replaceAll('export ', ''))
     .replace("import { showToast } from '../flash_toast.js';", 'function showToast(message, type) { toasts.push({ message, type }); }')
     .replace("import { updateLocationRouteState } from '../location_card.js';", fs.readFileSync(path.resolve(__dirname, '../../../../../assets/location_card.js'), 'utf8').replaceAll('export function ', 'function '))
@@ -32,7 +33,7 @@ test('карточки базы и направления показывают �
     const address = { textContent: '' };
     const title = { textContent: '' };
     const distance = { textContent: '' };
-    const card = { dataset: {}, querySelector: (selector) => ({ '.wb-route-title': title, '.wb-route-addr': address, '.wb-route-km': distance })[selector] };
+    const card = { dataset: {}, querySelector: (selector) => ({ '.address-card__title': title, '.address-card__address': address, '.wb-route-km': distance })[selector] };
     const row = { dataset: {}, hidden: false };
     controller.draftInput = (_, field) => ({ value: values[field] || '', name: 'destinations[0][distance]' });
     controller.hasBaseCardTarget = controller.hasBaseFieldsTarget = controller.hasDraftCardsTarget = true;
@@ -107,12 +108,12 @@ test('кнопки правки базы и направлений учитыв�
 
 test('профиль отделяет выбор и расстояние от адреса сохранённой точки и сохраняет ручной ввод новой', () => {
     const controller = modal();
-    const search = { hidden: false }, hint = { hidden: false }, fields = { hidden: false };
+    const search = { hidden: false }, hint = { hidden: false }, fields = { hidden: false }, coordinates = { hidden: false };
     const id = { value: 'existing' };
     const row = { dataset: { draftKey: '1' } };
     controller.element = { dataset: { locationPermissions: '{}' } };
     controller.draftValue = true;
-    controller.modalTarget.querySelectorAll = () => [search, hint, fields];
+    controller.modalTarget.querySelectorAll = selector => selector.startsWith('.row') ? [fields, coordinates] : [search, hint, fields, coordinates];
     controller.modalTarget.querySelector = selector => selector.startsWith('.row') ? fields : null;
     controller.modalTarget.contains = () => true;
     controller.draftFieldsTargets = [row];
@@ -121,6 +122,7 @@ test('профиль отделяет выбор и расстояние от а
     const card = { dataset: { draftKey: '1' }, classList: { contains: () => false } };
     controller.editDraft({ target: { closest: () => null }, currentTarget: { closest: () => card } });
     assert.equal(fields.hidden, true);
+    assert.equal(coordinates.hidden, true);
     assert.equal(search.hidden, false);
     assert.equal(controller.distanceTarget.value, '12');
     controller.editBase({ type: 'click' });
@@ -130,6 +132,7 @@ test('профиль отделяет выбор и расстояние от а
     assert.equal(controller.canEditProfileLocation('chosen'), false);
     controller.profileSelection({ target: {}, detail: { source: 'dadata' } });
     assert.equal(fields.hidden, false);
+    assert.equal(coordinates.hidden, false);
     id.value = '';
     controller.editDraft({ target: { closest: () => null }, currentTarget: { closest: () => card } });
     assert.equal(fields.hidden, false);
@@ -284,7 +287,7 @@ function modal(values = {}) {
         controller[`has${field.charAt(0).toUpperCase() + field.slice(1)}Target`] = true;
     }
     controller.cityTypeTarget.dataset = { defaultCityType: 'city' };
-    controller.titleTarget = { textContent: 'Новая точка' };
+    controller.titleTarget = { textContent: 'Новый адрес' };
     controller.hasTitleTarget = true;
     controller.submitTarget = { textContent: 'Добавить точку' };
     controller.hasSubmitTarget = true;
@@ -309,10 +312,51 @@ test('создание: поля сбрасываются, заголовок и
     assert.equal(controller.cityTarget.value, '');
     assert.equal(controller.distanceTarget.value, '');
     assert.equal(controller.indexTarget.value, '');
-    assert.equal(controller.titleTarget.textContent, 'Новая точка');
+    assert.equal(controller.titleTarget.textContent, 'Новый адрес');
     assert.equal(controller.submitTarget.textContent, 'Добавить точку');
     assert.equal(controller.selectedTarget.hidden, true);
     assert.deepEqual(shown, [controller.modalTarget]);
+});
+
+test('новый адрес проверяет координаты до сохранения и блокирует повторную отправку', async () => {
+    const controller = modal();
+    let finish;
+    let checks = 0;
+    let sends = 0;
+    controller.modalTarget.querySelector = () => null;
+    controller.addressFields().ensureCoordinates = () => { checks++; return new Promise(resolve => { finish = resolve; }); };
+    controller.send = async () => { sends++; };
+    const event = { preventDefault() {}, currentTarget: {} };
+    const first = controller.submit(event);
+    await controller.submit(event);
+    let hidePrevented = false;
+    controller.preventBusyHide({ target: controller.modalTarget, preventDefault() { hidePrevented = true; } });
+    assert.equal(checks, 1);
+    assert.equal(sends, 0);
+    assert.equal(hidePrevented, true);
+    finish(true);
+    await first;
+    assert.equal(sends, 1);
+    assert.equal(controller.checkingCoordinates, false);
+});
+
+test('ошибка координат не отправляет адрес, а существующая точка сохраняет расстояние без поиска', async () => {
+    const controller = modal();
+    let id = '';
+    let checks = 0;
+    let sends = 0;
+    controller.modalTarget.querySelector = (selector) => selector === 'input[name="id"]' ? { value: id } : null;
+    controller.addressFields().ensureCoordinates = async () => { checks++; return false; };
+    controller.send = async () => { sends++; };
+    const event = { preventDefault() {}, currentTarget: {} };
+    await controller.submit(event);
+    assert.equal(checks, 1);
+    assert.equal(sends, 0);
+    assert.equal(controller.checkingCoordinates, false);
+    id = 'existing';
+    await controller.submit(event);
+    assert.equal(checks, 1);
+    assert.equal(sends, 1);
 });
 
 test('редактирование сохраняет отсутствие типа населённого пункта', () => {
@@ -479,7 +523,7 @@ test('location-edit:saved обновляет карточки направлен
         const button = { dataset: { routeId: id, routeDistance: '31' } };
         return { dataset: { routeId: id, routeDistance: '31' }, title, address, button,
             querySelectorAll: () => [button],
-            querySelector: (selector) => selector === '.wb-route-title' ? title : selector === '.wb-route-addr' ? address : null };
+            querySelector: (selector) => selector === '.address-card__title' ? title : selector === '.address-card__address' ? address : null };
     };
     const row = makeRow('same'), other = makeRow('other');
     const box = { checked: true, setAttribute(name, value) { this[name] = value; } };
@@ -488,9 +532,9 @@ test('location-edit:saved обновляет карточки направлен
     controller.hasListTarget = true;
     controller.listTarget = { querySelectorAll: () => [row, other] };
     controller.element = { querySelector: () => ({ querySelectorAll: () => [selection] }) };
-    controller.locationSaved({ detail: { location: { id: 'same', country: 'Россия', city: 'Омск', street: 'Мира', streetType: 'avenue', house: '1', latitude: 0, approvalProof: 'new-proof' } } });
+    controller.locationSaved({ detail: { location: { id: 'same', title: 'Омск', address: 'Россия, г. Омск, просп. Мира, д. 1', country: 'Россия', city: 'Омск', street: 'Мира', streetType: 'avenue', house: '1', latitude: 0, approvalProof: 'new-proof' } } });
     assert.equal(row.title.textContent, 'Омск');
-    assert.match(row.address.textContent, /просп\. Мира/);
+    assert.equal(row.address.textContent, 'Россия, г. Омск, просп. Мира, д. 1');
     assert.equal(row.dataset.routeLatitude, 0);
     assert.equal(row.button.dataset.routeProof, 'new-proof');
     assert.equal(row.button.dataset.routeDistance, '31');
@@ -522,7 +566,7 @@ test('серверный список синхронизирует избран�
     const { controller, inputs } = setupSend();
     function card(id) {
         const elements = { 'route-add': {}, 'route-remove': { dataset: {} } };
-        return { dataset: { locationCardId: id }, elements, querySelector: (selector) => elements[selector.match(/"(.+)"/)[1]] };
+        return { dataset: { locationCardId: id }, elements, querySelector: (selector) => elements[selector.match(/"(.+)"/)?.[1]] };
     }
     const departure = card('base');
     const destination = card('new');

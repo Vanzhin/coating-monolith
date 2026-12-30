@@ -92,7 +92,7 @@
                                 <i class="bi bi-calendar-x" aria-hidden="true"></i> Без поездок <span class="wb-entry-count" data-waybill-form-target="absenceCount">{{ input.absences|length }}</span>
                             </button>
                             <button type="button" class="wb-entry-tab" data-bs-toggle="tab" data-bs-target="#sec-routes" role="tab" aria-selected="false">
-                                <i class="bi bi-geo-alt" aria-hidden="true"></i> Мои маршруты <span class="wb-entry-count" data-route-destination-modal-target="count">{{ routeDestinations|length }}</span>
+                                <i class="bi bi-geo-alt" aria-hidden="true"></i> Мои адреса <span class="wb-entry-count" data-route-destination-modal-target="count">{{ routeDestinations|length }}</span>
                             </button>
                         </div>
                         <fieldset class="wb-form-fields" {% if locked %}disabled{% endif %}>
@@ -144,7 +144,7 @@
                             </div>
                             <div id="sec-routes" class="tab-pane fade" role="tabpanel">
                                 <div class="wb-sec-head">
-                                    <h2 class="wb-sec-title">Мои маршруты</h2>
+                                    <h2 class="wb-sec-title">Мои адреса</h2>
                                     {% if canEditRoutes and not locked %}<button type="button" class="wb-add" data-action="route-destination-modal#create"><i class="bi bi-plus-lg"></i> Добавить точку</button>{% endif %}
                                 </div>
                                 <div data-route-destination-modal-target="list">

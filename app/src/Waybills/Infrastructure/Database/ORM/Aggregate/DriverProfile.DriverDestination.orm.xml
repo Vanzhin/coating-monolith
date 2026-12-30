@@ -1,0 +1,11 @@
+<doctrine-mapping xmlns="http://doctrine-project.org/schemas/orm/doctrine-mapping"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  xsi:schemaLocation="http://doctrine-project.org/schemas/orm/doctrine-mapping https://www.doctrine-project.org/schemas/orm/doctrine-mapping.xsd">
+    <entity name="App\Waybills\Domain\Aggregate\DriverProfile\DriverDestination" table="waybills_driver_destination">
+        <id name="id" type="uuid"><generator strategy="NONE"/></id>
+        <field name="distance" type="positive_number" column-definition="INTEGER NOT NULL"/>
+        <many-to-one field="location" target-entity="App\Waybills\Domain\Aggregate\Location\Location" inversed-by="destinations" fetch="EAGER">
+            <join-column name="location_id" referenced-column-name="id" nullable="false"/>
+        </many-to-one>
+    </entity>
+</doctrine-mapping>

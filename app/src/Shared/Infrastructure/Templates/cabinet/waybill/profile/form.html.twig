@@ -3,20 +3,31 @@
 {% block title %}{{ parent() }} | Карточка водителя{% endblock %}
 
 {% block content %}
-    <div class="wb-list wb-form-screen" data-controller="route-destination-modal location-edit" data-action="location-edit:saved->route-destination-modal#locationSaved typeahead:selected->route-destination-modal#profileSelection" data-location-permissions="{{ locationPermissions|default({})|json_encode|e('html_attr') }}" data-location-update-url-template="{{ path('app_cabinet_waybill_location_update', {id: '00000000-0000-0000-0000-000000000000'}) }}" data-route-destination-modal-draft-value="true">
+    <div class="wb-list wb-form-screen" data-controller="route-destination-modal location-edit" data-location-permissions="{{ locationPermissions|default({})|json_encode|e('html_attr') }}" data-location-update-url-template="{{ path('app_cabinet_waybill_location_update', {id: '00000000-0000-0000-0000-000000000000'}) }}" data-destinations-url="{{ path('app_cabinet_waybills_profile_destination_list') }}">
         <div class="wb-heading">
             <div>
                 <div class="wb-headingline">
                     <h1 class="wb-h1">{{ profile.id ? 'Карточка водителя' : 'Новая карточка водителя' }}</h1>
                     {% if profile.id %}<span class="wb-tag">Сохранена</span>{% endif %}
                 </div>
-                <p class="wb-minor"><i class="bi bi-person-vcard" aria-hidden="true"></i>Данные водителя, базовая точка и направления</p>
+                <p class="wb-minor"><i class="bi bi-person-vcard" aria-hidden="true"></i>Данные водителя, базовый адрес и направления</p>
             </div>
         </div>
+        <nav class="wb-tabs mb-3" aria-label="Разделы карточки водителя">
+            <a class="wb-tab{{ tab == 'driver' ? ' is-active' }}" href="{{ path('app_cabinet_waybills_profile_edit', {tab: 'driver'}) }}"{% if tab == 'driver' %} aria-current="page"{% endif %}>Водитель</a>
+            {% if profile.id %}
+                <a class="wb-tab{{ tab == 'base' ? ' is-active' }}" href="{{ path('app_cabinet_waybills_profile_edit', {tab: 'base'}) }}"{% if tab == 'base' %} aria-current="page"{% endif %}>Базовый адрес</a>
+                <a class="wb-tab{{ tab == 'destinations' ? ' is-active' }}" href="{{ path('app_cabinet_waybills_profile_edit', {tab: 'destinations'}) }}"{% if tab == 'destinations' %} aria-current="page"{% endif %}>Направления</a>
+            {% else %}
+                <span class="wb-tab text-body-secondary" aria-disabled="true">Базовый адрес</span>
+                <span class="wb-tab text-body-secondary" aria-disabled="true">Направления</span>
+            {% endif %}
+        </nav>
+        {% if error %}<div class="form-alert alert alert-danger" role="alert"><i class="bi bi-exclamation-octagon" aria-hidden="true"></i><div><div class="form-alert-title">Проверьте данные</div><div>{{ error }}</div></div></div>{% endif %}
+        {% if tab == 'driver' %}
             <form id="driver-profile-form" method="post" class="wb-sheet-form" novalidate>
                 <input type="hidden" name="_token" value="{{ csrf_token('waybills_driver_profile') }}">
                 <input type="hidden" name="profileId" value="{{ data.profileId|default(profile.id|default('')) }}">
-                {% if error %}<div class="form-alert alert alert-danger" role="alert"><i class="bi bi-exclamation-octagon" aria-hidden="true"></i><div><div class="form-alert-title">Проверьте данные</div><div>{{ error }}</div></div></div>{% endif %}
                 <section id="driver-details" class="wb-card fsec" data-form-scrollspy-target="section">
                     <div class="wb-sec-head">
                         <span class="wb-sec-tile"><i class="bi bi-person-vcard" aria-hidden="true"></i></span>
@@ -63,48 +74,90 @@
                         </div>
                     </div>
                 </section>
+            </form>
+            <div class="form-savebar">
+                <a href="{{ path('app_cabinet_waybills_profile') }}" class="btn btn-outline-secondary">Отмена</a>
+                <button type="submit" form="driver-profile-form" class="btn btn-primary">Сохранить</button>
+            </div>
+        {% elseif tab == 'base' %}
                 <section id="driver-route" class="wb-card fsec" data-form-scrollspy-target="section">
                     <div class="wb-sec-head">
                         <span class="wb-sec-tile"><i class="bi bi-geo-alt" aria-hidden="true"></i></span>
-                        <h2 class="wb-sec-title">Базовая точка</h2>
+                        <h2 class="wb-sec-title">Базовый адрес</h2>
                     </div>
-                    <div data-route-destination-modal-target="baseCard" hidden>
-                        <div class="wb-route-row" role="button" tabindex="0" data-action="click->route-destination-modal#editBase keydown.enter->route-destination-modal#editBase keydown.space->route-destination-modal#editBase">
-                            <span class="wb-route-icon" aria-hidden="true"><i class="bi bi-geo-alt"></i></span>
-                            <span class="wb-route-body"><strong class="wb-route-title"></strong><small class="wb-route-addr"></small></span>
-                            <button type="button" class="btn btn-sm btn-outline-secondary" data-profile-base-point data-action="click->route-destination-modal#editProfileLocation:stop" hidden>Изменить точку</button>
-                            <button type="button" class="btn btn-sm btn-link text-body-secondary p-1" aria-label="Редактировать базовую точку"><i class="bi bi-pencil"></i></button>
-                        </div>
+                    {% if not editingBase %}
+                    <div data-route-destination-modal-target="list">
+                        {% embed 'components/address_card.html.twig' with {address_title: data.base.title, address_text: data.base.address} %}
+                            {% block address_card_class %} wb-route-row{% endblock %}
+                            {% block address_card_attributes %}
+                                data-route-id="{{ data.base.id }}" data-route-proof="{{ data.base.locationProof|default('') }}"
+                                data-route-country="{{ data.base.country }}" data-route-city-type="{{ data.base.cityType ?? '' }}" data-route-city="{{ data.base.city ?? '' }}"
+                                data-route-street-type="{{ data.base.streetType ?? '' }}" data-route-street="{{ data.base.street }}" data-route-house="{{ data.base.house }}"
+                                data-route-enterprise="{{ data.base.enterprise ?? '' }}" data-route-latitude="{{ data.base.latitude ?? '' }}" data-route-longitude="{{ data.base.longitude ?? '' }}"
+                            {% endblock %}
+                            {% block address_card_actions %}
+                                {% embed 'components/address_card_actions.html.twig' %}
+                                    {% block address_card_action_items %}
+                                        <a class="btn btn-sm btn-outline-secondary address-card__action" href="{{ path('app_cabinet_waybills_profile_edit', {tab: 'base', change: 1}) }}" title="Сменить базовый адрес" aria-label="Сменить базовый адрес"><i class="bi bi-arrow-repeat" aria-hidden="true"></i><span class="address-card__action-label">Сменить базовый адрес</span></a>
+                                        {% if locationPermissions[data.base.id]|default(false) %}
+                                            <button type="button" class="btn btn-sm btn-outline-secondary address-card__action" title="Изменить адрес" aria-label="Изменить адрес" data-action="click->route-destination-modal#editLocation"><i class="bi bi-pencil" aria-hidden="true"></i><span class="address-card__action-label">Изменить адрес</span></button>
+                                        {% endif %}
+                                    {% endblock %}
+                                {% endembed %}
+                                <noscript><a href="{{ path('app_cabinet_waybills_profile_edit', {tab: 'base', change: 1}) }}">Сменить базовый адрес</a>{% if locationPermissions[data.base.id]|default(false) %} <a href="{{ path('app_cabinet_waybill_location_edit_page', {id: data.base.id}) }}">Изменить адрес</a>{% endif %}</noscript>
+                            {% endblock %}
+                        {% endembed %}
                     </div>
-                    <div class="row g-2" data-route-destination-modal-target="baseFields">{% if data.base.id|default('') %}<noscript>{% if locationPermissions[data.base.id]|default(false) %}<a href="{{ path('app_cabinet_waybill_location_edit_page', {id: data.base.id}) }}" target="_blank" rel="noopener">Изменить точку в новой вкладке</a>{% endif %} <button type="submit" name="action" value="change-base" formnovalidate>Сменить точку</button></noscript>{% endif %}{% include 'cabinet/waybill/location/_fields.html.twig' with {name: 'base', location: data.base, key: 'driver-base', settlementTypes: settlementTypes, styled: true, referenceOnly: true, proofName: 'base[locationProof]', proofValue: data.base.locationProof|default(''), newLocation: newBaseLocation|default(false)} %}</div>
+                    {% else %}
+                    <form method="post" action="{{ path('app_cabinet_waybills_profile_edit', {tab: 'base'}) }}">
+                        <input type="hidden" name="_token" value="{{ csrf_token('waybills_driver_profile') }}">
+                        <div class="row g-2">{% include 'cabinet/waybill/location/_fields.html.twig' with {name: 'base', location: data.base, key: 'driver-base', settlementTypes: settlementTypes, styled: true, referenceOnly: true, proofName: 'base[locationProof]', proofValue: data.base.locationProof|default(''), newLocation: not data.base.id|default('')} %}</div>
+                        <div class="mt-3"><button type="submit" class="btn btn-primary">Сохранить базовый адрес</button>{% if profile.routeSettings.base %} <a class="btn btn-outline-secondary" href="{{ path('app_cabinet_waybills_profile_edit', {tab: 'base'}) }}">Отмена</a>{% endif %}</div>
+                    </form>
+                    {% endif %}
                 </section>
+        {% else %}
                 <section id="driver-destinations" class="wb-card fsec" data-form-scrollspy-target="section">
                     <div class="wb-sec-head">
                         <span class="wb-sec-tile"><i class="bi bi-signpost-split" aria-hidden="true"></i></span>
                         <h2 class="wb-sec-title">Направления</h2>
-                        <span class="wb-sec-count">{{ data.destinations|default([])|length }}</span>
-                        <button class="wb-add" type="submit" name="action" value="add" formnovalidate data-action="click->route-destination-modal#openDraft"><i class="bi bi-plus-lg" aria-hidden="true"></i> Добавить направление</button>
+                        <span class="wb-sec-count" data-route-destination-modal-target="count">{{ routeDestinations|length }}</span>
+                        <button class="wb-add" type="button" data-action="route-destination-modal#create"><i class="bi bi-plus-lg" aria-hidden="true"></i> Добавить направление</button>
                     </div>
-                    <div data-route-destination-modal-target="draftCards" hidden></div>
-                    {% for key, destination in data.destinations|default([]) %}
-                        {% include 'cabinet/waybill/profile/_destination_fields.html.twig' with {key: key, label: loop.index, destination: destination, settlementTypes: settlementTypes, locationPermissions: locationPermissions} only %}
-                    {% endfor %}
-                    <div class="wb-empty{% if data.destinations|default([]) is not empty %} d-none{% endif %}">
-                        <i class="bi bi-signpost wb-empty-ic" aria-hidden="true"></i>
-                        <div class="wb-empty-title">Направления не добавлены</div>
-                        <div class="wb-empty-text">Добавьте частые адреса, чтобы быстрее заполнять поездки.</div>
+                    <div data-route-destination-modal-target="list">
+                        {% include 'cabinet/waybill/sheet/_route_destinations.html.twig' with {routeDestinations: routeDestinations, locationProofs: locationProofs, locationPermissions: locationPermissions, canEditRoutes: true, locked: false} only %}
                     </div>
+                    <noscript>
+                        <form method="post" action="{{ path('app_cabinet_waybills_profile_destination_add') }}" class="mt-3">
+                            <input type="hidden" name="_token" value="{{ csrf_token('waybills_route_destination') }}">
+                            <input type="hidden" name="action" value="save_destination">
+                            <div class="row g-2">{% include 'cabinet/waybill/location/_address_fields.html.twig' with {values: {country: 'Россия'}, idPrefix: 'new-destination', targetController: 'location-fields', styled: true, newLocation: true, coordinates: true, settlementTypes: settlementTypes} only %}</div>
+                            <label for="destination-distance">Расстояние, км</label><input id="destination-distance" type="number" name="distance" min="1" step="1" required>
+                            <button type="submit" class="btn btn-primary">Добавить направление</button>
+                        </form>
+                        {% for destination in routeDestinations %}
+                            <form method="post" action="{{ path('app_cabinet_waybills_profile_destination_add') }}" class="mt-2">
+                                <input type="hidden" name="_token" value="{{ csrf_token('waybills_route_destination') }}"><input type="hidden" name="action" value="save_destination">
+                                <input type="hidden" name="index" value="{{ loop.index0 }}"><input type="hidden" name="id" value="{{ destination.location.id }}"><input type="hidden" name="originalLocationId" value="{{ destination.location.id }}">
+                                <label for="destination-distance-{{ loop.index0 }}">{{ destination.location.address }}</label>
+                                <input id="destination-distance-{{ loop.index0 }}" type="number" name="distance" min="1" step="1" value="{{ destination.distance }}" required>
+                                <button type="submit" class="btn btn-sm btn-outline-secondary">Сохранить расстояние</button>
+                            </form>
+                            <form method="post" action="{{ path('app_cabinet_waybills_profile_destination_delete', {index: loop.index0}) }}" class="mt-2">
+                                <input type="hidden" name="_token" value="{{ csrf_token('delete') }}"><input type="hidden" name="locationId" value="{{ destination.location.id }}">
+                                <span>{{ destination.location.address }}</span> <button type="submit" class="btn btn-sm btn-outline-danger">Удалить</button>
+                            </form>
+                        {% endfor %}
+                    </noscript>
                 </section>
-            </form>
-            <template data-route-destination-modal-target="draftFieldsTemplate">{% include 'cabinet/waybill/profile/_destination_fields.html.twig' with {key: '__INDEX__', label: '__INDEX__', destination: {location: {country: 'Россия'}, distance: ''}, settlementTypes: settlementTypes} only %}</template>
-            <template data-route-destination-modal-target="draftCardTemplate"><div class="wb-route-row" role="button" tabindex="0" data-action="click->route-destination-modal#editDraft keydown.enter->route-destination-modal#editDraft keydown.space->route-destination-modal#editDraft">{% include 'cabinet/waybill/location/_route_card.html.twig' with {routeTitle: '', address: '', distance: ''} only %}<div class="dropdown wb-route-menu"><button type="button" class="btn btn-sm btn-link text-body-secondary p-1" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Действия с точкой"><i class="bi bi-three-dots-vertical"></i></button><ul class="dropdown-menu dropdown-menu-end"><li><button type="button" class="dropdown-item" data-profile-destination-point data-action="click->route-destination-modal#editProfileLocation:stop" hidden><i class="bi bi-pencil me-2"></i>Изменить точку</button></li><li><button type="button" class="dropdown-item" data-action="click->route-destination-modal#editDraft"><i class="bi bi-pencil me-2"></i>Выбрать точку или изменить расстояние</button></li><li><button type="button" class="dropdown-item text-danger" data-bs-toggle="modal" data-bs-target="#deleteModal" data-bs-title="направление" data-draft-destination-delete><i class="bi bi-trash me-2"></i>Удалить</button></li></ul></div></div></template>
-            {% include 'cabinet/waybill/location/_route_destination_modal.html.twig' %}
-            {% include 'cabinet/waybill/location/_edit_modal.html.twig' with {settlementTypes: settlementTypes, editToken: csrf_token('waybill_location_edit')} %}
+        {% endif %}
+        {% if tab == 'destinations' %}
+            {% include 'cabinet/waybill/location/_route_destination_modal.html.twig' with {routeBase: data.base} %}
             {% include 'components/delete_modal.html.twig' %}
+        {% endif %}
+        {% if tab != 'driver' %}
+            {% include 'cabinet/waybill/location/_edit_modal.html.twig' with {settlementTypes: settlementTypes, editToken: csrf_token('waybill_location_edit')} %}
             {% include 'cabinet/waybill/location/_create_modal.html.twig' with {settlementTypes: settlementTypes} %}
-        <div class="form-savebar">
-            <a href="{{ path('app_cabinet_waybills_profile') }}" class="btn btn-outline-secondary">Отмена</a>
-            <button type="submit" form="driver-profile-form" class="btn btn-primary">Сохранить</button>
-        </div>
+        {% endif %}
     </div>
 {% endblock %}

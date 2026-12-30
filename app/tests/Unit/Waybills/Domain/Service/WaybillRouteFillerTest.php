@@ -389,16 +389,24 @@ final class WaybillRouteFillerTest extends TestCase
         self::assertStringContainsString('Нет доступных рабочих дат', $this->assertFailure($result));
     }
 
-    public function test_zero_remainder_returns_fixed_route_without_directions(): void
+    public function test_directions_are_required_even_when_remainder_is_zero(): void
     {
         $settings = $this->settings();
         $route = $this->route($this->vehicle());
 
         $zeroResult = $this->fill($settings, $route, 1000);
-        self::assertSame($route, $this->assertFilled($zeroResult));
+        self::assertSame('Выберите хотя бы одно направление для автоматических поездок.', $this->assertFailure($zeroResult));
 
         $positiveResult = $this->fill($settings, $route, 1020);
         self::assertSame('Выберите хотя бы одно направление для автоматических поездок.', $this->assertFailure($positiveResult));
+    }
+
+    public function test_base_is_required_for_automatic_routing(): void
+    {
+        $settings = new RouteSettings(null, new Destination($this->location('Направление'), 10));
+        $result = $this->fill($settings, $this->route($this->vehicle()), 1020);
+
+        self::assertSame('Для автоподбора укажите базовый адрес водителя.', $this->assertFailure($result));
     }
 
     public function test_empty_pool_is_checked_before_base_windows(): void

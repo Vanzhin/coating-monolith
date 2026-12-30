@@ -599,7 +599,7 @@ test('location sources are independent in both orders, preserve rows and paginat
         assert.equal(controller._partyGroup.children.length, 5);
         assert.equal(controller._partyGroup.children[0].children[0].children[1].textContent, '<Завод>');
         assert.match(controller._localGroup.children[0].children[1].className, /bi-star-fill/);
-        assert.equal(controller._localGroup.children[0].children[1].attributes['aria-label'], 'В моих маршрутах');
+        assert.equal(controller._localGroup.children[0].children[1].attributes['aria-label'], 'В моих адресах');
         assert.equal(controller._menu.children[0], controller._localGroup);
         await controller._fetchLocationLocal('Москва', 2);
         assert.equal(controller._localGroup.children.length, 2);

@@ -31,17 +31,14 @@ final class DriverProfileFormMapperTest extends TestCase
         $data['licenseNumber'] = '1234567890';
         $data['licenseIssuedAt'] = '2020-01-01';
         $data['snils'] = '11223344595';
-        $data['base'] = ['city' => 'Москва'];
-        [$details, $route] = $mapper->toDomain($data, $profile);
-        self::assertSame('Россия', $route->base->country);
+        $details = $mapper->driverDetails($data, $profile);
+        self::assertSame('Водитель Иван Иванович', $details->fullName->fullString());
+        $locationMapper = new LocationFormMapper();
+        self::assertSame('Россия', $locationMapper->fromArray(['city' => 'Москва'])->country);
 
-        $data['base'] = ['country' => '', 'city' => 'Минск'];
-        [$details, $route] = $mapper->toDomain($data, $profile);
-        self::assertSame('', $route->base->country);
+        self::assertSame('', $locationMapper->fromArray(['country' => '', 'city' => 'Минск'])->country);
 
-        $data['base']['country'] = 'Беларусь';
-        [$details, $route] = $mapper->toDomain($data, $profile);
-        self::assertSame('Беларусь', $route->base->country);
+        self::assertSame('Беларусь', $locationMapper->fromArray(['country' => 'Беларусь', 'city' => 'Минск'])->country);
     }
 
     public function test_profile_round_trip_preserves_date_and_route(): void
@@ -70,68 +67,46 @@ final class DriverProfileFormMapperTest extends TestCase
         $data['destinations'][0]['location']['streetType'] = 'lane';
         $data['destinations'][0]['location']['latitude'] = '55.5';
         $data['destinations'][0]['location']['longitude'] = '37.5';
-        [$details, $route] = $mapper->toDomain($data, $profile);
+        $details = $mapper->driverDetails($data, $profile);
+        $locationMapper = new LocationFormMapper();
+        $base = $locationMapper->fromArray($data['base']);
+        $destination = $locationMapper->fromArray($data['destinations'][0]['location'], $data['destinations'][0]['enterprise']);
         self::assertSame($date, $details->licenseIssuedAt);
         self::assertSame('Водитель Иван', $details->fullName->fullString());
         self::assertArrayNotHasKey('vehicleId', $data);
-        self::assertSame('Россия, Москва, ул. Лесная, д. 1', $route->base->toString());
-        self::assertSame('Россия, Москва, пер. Складская, д. 2', $route->destinations()[0]->location->toString());
-        self::assertSame(0.0, $route->base->latitude);
-        self::assertSame(0.0, $route->base->longitude);
-        self::assertSame(55.5, $route->destinations()[0]->location->latitude);
-        self::assertSame(37.5, $route->destinations()[0]->location->longitude);
-        self::assertSame('Москва', $route->base->city?->name);
-        self::assertSame('2', $route->destinations()[0]->location->house);
-        self::assertSame(10, $route->destinations()[0]->distance);
-        self::assertSame('  Склад  ', $route->destinations()[0]->enterprise);
-        $data['destinations'][0]['enterprise'] = '  ';
-        [, $route] = $mapper->toDomain($data, $profile);
-        self::assertSame('  ', $route->destinations()[0]->enterprise);
-        $data['destinations'][0]['distance'] = 'not a number';
-        $this->expectException(AppException::class);
-        $mapper->toDomain($data, $profile);
+        self::assertSame('Россия, Москва, ул. Лесная, д. 1', $base->toString());
+        self::assertSame('Россия, Москва, пер. Складская, д. 2', $destination->toString());
+        self::assertSame(0.0, $base->latitude);
+        self::assertSame(0.0, $base->longitude);
+        self::assertSame(55.5, $destination->latitude);
+        self::assertSame(37.5, $destination->longitude);
+        self::assertSame('Москва', $base->city?->name);
+        self::assertSame('2', $destination->house);
+        self::assertSame('  Склад  ', $destination->enterprise);
     }
 
-    public function test_fractional_distance_is_rejected_without_rounding(): void
+    public function test_invalid_driver_license_date_is_rejected(): void
     {
         $mapper = new DriverProfileFormMapper(new LocationFormMapper());
         $profile = new GetOwnDriverProfileQueryResult(null, null, null);
-        $data = [
-            'licenseIssuedAt' => '2020-01-01',
-            'destinations' => [['distance' => '10,5']],
-        ];
+        $data = ['licenseIssuedAt' => '2020-02-31'];
 
         $this->expectException(AppException::class);
-        $this->expectExceptionMessage('целое число километров');
-        $mapper->toDomain($data, $profile);
+        $this->expectExceptionMessage('дату выдачи удостоверения');
+        $mapper->driverDetails($data, $profile);
     }
 
-    public function test_destination_enterprise_distinguishes_missing_null_and_nested_value(): void
+    public function test_location_enterprise_distinguishes_missing_null_and_value(): void
     {
-        $mapper = new DriverProfileFormMapper(new LocationFormMapper());
-        $profile = new GetOwnDriverProfileQueryResult(null, null, null);
-        $data = [
-            'lastName' => 'Водитель', 'firstName' => 'Иван', 'licenseNumber' => '1234567890',
-            'licenseIssuedAt' => '2020-01-01', 'snils' => '11223344595',
-            'base' => ['city' => 'Другая'],
-            'destinations' => [['location' => [], 'distance' => '10']],
-        ];
+        $mapper = new LocationFormMapper();
         $current = Location::fromArray(['country' => 'Россия', 'city' => ['name' => 'Москва', 'type' => 'city'], 'street' => 'Лесная', 'house' => '1', 'enterprise' => 'Склад']);
 
-        [, $route] = $mapper->toDomain($data, $profile);
-        self::assertSame('Склад', $route->destinations()[0]->location->withOmittedFieldsFrom($current)->enterprise);
+        self::assertSame('Склад', $mapper->fromArray([])->withOmittedFieldsFrom($current)->enterprise);
 
-        $data['destinations'][0]['enterprise'] = null;
-        $data['destinations'][0]['location']['enterprise'] = 'Вложенное';
-        [, $route] = $mapper->toDomain($data, $profile);
-        self::assertNull($route->destinations()[0]->location->withOmittedFieldsFrom($current)->enterprise);
+        self::assertNull($mapper->fromArray(['enterprise' => null])->withOmittedFieldsFrom($current)->enterprise);
 
-        unset($data['destinations'][0]['enterprise']);
-        [, $route] = $mapper->toDomain($data, $profile);
-        self::assertSame('Вложенное', $route->destinations()[0]->location->withOmittedFieldsFrom($current)->enterprise);
+        self::assertSame('Вложенное', $mapper->fromArray(['enterprise' => 'Вложенное'])->withOmittedFieldsFrom($current)->enterprise);
 
-        $data['destinations'][0]['enterprise'] = '';
-        [, $route] = $mapper->toDomain($data, $profile);
-        self::assertNull($route->destinations()[0]->location->withOmittedFieldsFrom($current)->enterprise);
+        self::assertNull($mapper->fromArray(['enterprise' => ''])->withOmittedFieldsFrom($current)->enterprise);
     }
 }

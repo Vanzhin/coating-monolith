@@ -67,6 +67,7 @@ final readonly class PreviewWaybillRouteQueryHandler implements QueryHandlerInte
         $driver = $vehicle->driver()
             ?? throw new AppException('Для автоматического заполнения укажите водителя автомобиля.');
         $settings = $this->locations->actualizeSettings($driver->getRouteSettings());
+        $settings->baseForAutomaticRouting();
         $odometerEnd = $source->odometerEnd
             ?? throw new AppException('Для автоматического заполнения укажите конечный одометр.');
 

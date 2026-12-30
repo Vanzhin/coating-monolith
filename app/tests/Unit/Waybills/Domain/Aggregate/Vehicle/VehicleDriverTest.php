@@ -8,6 +8,7 @@ use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
+use App\Tests\Support\WaybillDriverFixture;
 use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
@@ -119,7 +120,7 @@ final class VehicleDriverTest extends TestCase
 
     private function driver(Vehicle $vehicle): DriverProfile
     {
-        return new DriverProfile(
+        return WaybillDriverFixture::withBase(
             Uuid::v7(), 'owner',
             new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'),
             $this->location('База'),

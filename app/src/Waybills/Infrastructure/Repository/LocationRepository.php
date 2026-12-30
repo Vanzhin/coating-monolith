@@ -36,7 +36,7 @@ final class LocationRepository extends ServiceEntityRepository implements Locati
     public function findOneById(string $id, bool $forUpdate = false): ?Location
     {
         if (!$forUpdate) {
-            return $this->findOneBy(['id' => $id]);
+            return $this->find($id);
         }
 
         $location = $this->findOneBy(['id' => $id]);
@@ -47,8 +47,9 @@ final class LocationRepository extends ServiceEntityRepository implements Locati
             if ([] !== $unitOfWork->getEntityChangeSet($location)) {
                 throw new \LogicException('Нельзя перечитать точку с несохранёнными изменениями.');
             }
-            // Doctrine не может refresh readonly UUID в уже загруженной сущности.
-            $em->detach($location);
+            $em->refresh($location, LockMode::PESSIMISTIC_WRITE);
+
+            return $location;
         }
 
         return $this->find($id, LockMode::PESSIMISTIC_WRITE);
@@ -57,9 +58,10 @@ final class LocationRepository extends ServiceEntityRepository implements Locati
     public function findByFilter(LocationFilter $filter): PaginationResult
     {
         $builder = $this->getEntityManager()->getConnection()->createQueryBuilder();
-        $builder->select('id')->from('waybills_location');
+        $builder->select('location.id')->from('waybills_location', 'location');
         if (null !== $filter->ownerId) {
-            $builder->andWhere('owner_id = :ownerId')->setParameter('ownerId', $filter->ownerId);
+            $builder->innerJoin('location', 'waybills_driver_profile', 'profile', 'profile.id = location.profile_id')
+                ->andWhere('profile.owner_id = :ownerId')->setParameter('ownerId', $filter->ownerId);
         }
         $scores = [];
         $search = trim($filter->search ?? '');
@@ -135,13 +137,13 @@ final class LocationRepository extends ServiceEntityRepository implements Locati
         }
 
         if (null !== $filter->prioritizedIds && 0 < $filter->prioritizedIds->count()) {
-            $builder->orderBy('CASE WHEN id IN (:prioritizedIds) THEN 0 ELSE 1 END', 'ASC')
+            $builder->orderBy('CASE WHEN location.id IN (:prioritizedIds) THEN 0 ELSE 1 END', 'ASC')
                 ->setParameter('prioritizedIds', $filter->prioritizedIds->getList(), ArrayParameterType::STRING);
         }
         if ([] !== $scores) {
             $builder->addOrderBy(implode(' + ', $scores), 'ASC');
         }
-        $builder->addOrderBy('city', 'ASC')->addOrderBy('street', 'ASC')->addOrderBy('house', 'ASC')->addOrderBy('id', 'ASC');
+        $builder->addOrderBy('city', 'ASC')->addOrderBy('street', 'ASC')->addOrderBy('house', 'ASC')->addOrderBy('location.id', 'ASC');
         if (null !== $filter->pager) {
             $builder->setFirstResult($filter->pager->getOffset())->setMaxResults($filter->pager->getLimit());
         }

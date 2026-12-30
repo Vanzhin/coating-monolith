@@ -16,6 +16,7 @@ use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Settlement;
 use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Domain\Repository\LocationRepositoryInterface;
+use App\Waybills\Domain\Repository\DriverProfileRepositoryInterface;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
 
@@ -28,7 +29,7 @@ final class FillWaybillRoutePreviewTest extends TestCase
         $checker = $this->createStub(AuthorizationCheckerInterface::class);
         $user = $this->createStub(AuthUserFetcherInterface::class);
         $signer = $this->createStub(LocationSnapshotSigner::class);
-        $catalog = new LocationCatalog($repository, new LocationAccessControl(new AccessGuard(new AuthChecker($checker)), $user), $signer);
+        $catalog = new LocationCatalog($repository, new LocationAccessControl(new AccessGuard(new AuthChecker($checker)), $user), $signer, $this->createStub(DriverProfileRepositoryInterface::class));
         $address = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Лесная', '1', latitude: 0.0, longitude: 0.0);
         $trip = new TripInput(null, new \DateTimeImmutable('2026-01-10'), new Destination($address, 10));
 

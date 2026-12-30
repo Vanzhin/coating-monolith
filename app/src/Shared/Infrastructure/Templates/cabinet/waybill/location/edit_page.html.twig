@@ -1,15 +1,15 @@
 {% extends '/cabinet/waybill/base.html.twig' %}
 
-{% block title %}{{ parent() }} | Редактирование точки{% endblock %}
+{% block title %}{{ parent() }} | Редактирование адреса{% endblock %}
 
 {% block content %}
     <div class="wb-list wb-form-screen">
-        <h1 class="wb-h1">Редактирование точки маршрута</h1>
-        <p class="wb-hint">Точка сохраняется отдельно от листа. Открытая форма листа может устареть и потребовать повторной проверки.</p>
+        <h1 class="wb-h1">Редактирование адреса</h1>
+        <p class="wb-hint">Адрес сохраняется отдельно от листа. Открытая форма листа может устареть и потребовать повторной проверки.</p>
         {% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
         {% if review %}
             <div class="wb-card mb-3">
-                <h2 class="wb-sec-title">Точка изменилась: актуальные значения</h2>
+                <h2 class="wb-sec-title">Адрес изменился: актуальные значения</h2>
                 <div id="location-review-current">{% include 'cabinet/waybill/location/_conflict_values.html.twig' with {values: review.current} only %}</div>
                 <h2 class="wb-sec-title mt-3">Будет сохранено после объединения</h2>
                 <div id="location-review-result">{% include 'cabinet/waybill/location/_conflict_values.html.twig' with {values: review.result} only %}</div>
@@ -32,7 +32,7 @@
             <div class="row g-3" data-controller="location-fields" data-action="input->location-fields#manualInput change->location-fields#manualInput">
                 {% include 'cabinet/waybill/location/_address_fields.html.twig' with {values: data, idPrefix: 'location-page', namePrefix: 'location', targetController: 'location-fields', styled: true, settlementTypes: settlementTypes, coordinates: true} only %}
             </div>
-            <button type="submit" class="btn btn-primary mt-3">Сохранить точку</button>
+            <button type="submit" class="btn btn-primary mt-3">Сохранить адрес</button>
         </form>
     </div>
 {% endblock %}

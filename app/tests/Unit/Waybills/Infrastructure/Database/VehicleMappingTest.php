@@ -33,7 +33,8 @@ final class VehicleMappingTest extends KernelTestCase
         self::bootKernel();
         $configuration = static::getContainer()->get(EntityManagerInterface::class)->getConfiguration();
         $connection = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
-        $connection->executeStatement('CREATE TABLE waybills_driver_profile (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL UNIQUE, driver_details TEXT NOT NULL, route_settings TEXT NOT NULL)');
+        $connection->executeStatement('CREATE TABLE waybills_driver_profile (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL UNIQUE, driver_details TEXT NOT NULL, base_location_id TEXT DEFAULT NULL)');
+        $connection->executeStatement('CREATE TABLE waybills_location (id TEXT PRIMARY KEY, profile_id TEXT NOT NULL, country TEXT NOT NULL, city TEXT NOT NULL, city_type TEXT, street TEXT NOT NULL, street_type TEXT, house TEXT NOT NULL, enterprise TEXT, latitude REAL, longitude REAL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)');
         // SQLite NUMERIC converts decimal strings to floats. TEXT preserves them as PostgreSQL NUMERIC does through PDO.
         $connection->executeStatement('CREATE TABLE waybills_vehicle (id TEXT PRIMARY KEY, model TEXT NOT NULL, vehicle_type TEXT DEFAULT NULL, registration_number TEXT NOT NULL UNIQUE, fuel_types TEXT NOT NULL, default_fuel_type TEXT NOT NULL, initial_at TEXT NOT NULL, initial_location TEXT NOT NULL, current_location TEXT NOT NULL, initial_odometer INTEGER NOT NULL, initial_fuel_remaining TEXT NOT NULL, current_odometer INTEGER NOT NULL, fuel_remaining TEXT NOT NULL, consumption_rate TEXT DEFAULT NULL, driver_id TEXT DEFAULT NULL UNIQUE REFERENCES waybills_driver_profile(id))');
         $this->em = new EntityManager($connection, $configuration);
@@ -105,7 +106,6 @@ final class VehicleMappingTest extends KernelTestCase
         return new DriverProfile(
             Uuid::v7(), 'owner',
             new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'),
-            new Location('Россия', new Settlement('Москва', SettlementType::City), 'База', '1'),
         );
     }
 

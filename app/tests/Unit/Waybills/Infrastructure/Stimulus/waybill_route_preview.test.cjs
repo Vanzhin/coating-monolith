@@ -6,7 +6,7 @@ const vm = require('node:vm');
 
 const source = fs.readFileSync(path.resolve(__dirname, '../../../../../assets/controllers/waybill_form_controller.js'), 'utf8')
     .replace("import { Controller } from '@hotwired/stimulus';", 'class Controller {}')
-    .replace("import { updateLocationCard } from '../location_card.js';", 'function updateLocationCard() {}')
+    .replace("import { updateLocationCard, refreshLocationCardActions } from '../location_card.js';", 'function updateLocationCard() {} function refreshLocationCardActions() {}')
     .replace("import { formatStreet } from '../location_address.js';", 'function formatStreet() {}')
     .replace("import { showToast } from '../flash_toast.js';", 'function showToast(message) { globalThis.toast = message; }')
     .replace('export default class WaybillFormController extends Controller', 'class WaybillFormController extends Controller');

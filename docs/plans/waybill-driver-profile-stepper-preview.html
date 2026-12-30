@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Профиль водителя — макет шагов</title>
+  <link rel="stylesheet" href="../../app/assets/styles/tokens.css">
+  <link rel="stylesheet" href="../../app/assets/styles/bootstrap-icons.css">
+  <link rel="stylesheet" href="../../app/assets/styles/components/waybill.css">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 14px/1.5 system-ui, sans-serif; color: var(--bs-body-color, #212529); background: var(--bs-body-bg, #fff); }
+    main { max-width: 860px; margin: auto; padding: 28px 20px 60px; }
+    h1 { font-size: 22px; margin: 0 0 6px; }
+    .intro, .caption { color: var(--wb-sec); }
+    .example { margin-top: 32px; }
+    .example > h2 { font-size: 15px; margin: 0 0 10px; }
+    .screen { border: 1px solid var(--wb-border); border-radius: var(--wb-radius); padding: 20px; }
+    .screen h3 { margin: 0; font-size: 20px; }
+    .caption { margin: 3px 0 20px; }
+    .stepper { display: flex; padding: 0; margin: 0 0 20px; list-style: none; }
+    .step { display: flex; align-items: center; flex: 1 1 0; min-width: 0; color: var(--wb-sec); font-size: 13px; font-weight: 600; }
+    .step:not(:last-child)::after { content: ''; height: 1px; flex: 1; min-width: 12px; margin: 0 12px; background: var(--wb-border); }
+    .step-label { display: flex; align-items: center; gap: 8px; }
+    .step-number { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border: 1px solid var(--wb-border); border-radius: 50%; background: var(--wb-bg); }
+    .step.current { color: var(--wb-primary); }
+    .step.current .step-number { color: white; border-color: var(--wb-primary); background: var(--wb-primary); }
+    .step.done .step-number { color: var(--wb-ok); border-color: var(--wb-ok); background: var(--wb-ok-soft); }
+    .step.disabled { opacity: .55; }
+    .fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .field-value { color: var(--wb-faint); font-size: 14px; }
+    .preview-actions { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
+    .preview-button { border: 0; border-radius: var(--wb-radius-sm); background: var(--wb-primary); color: #fff; padding: 10px 15px; font: inherit; font-weight: 600; }
+    .hint { color: var(--wb-sec); margin: 0; font-size: 13px; }
+    .empty { padding: 18px; text-align: center; color: var(--wb-sec); }
+    .empty strong { display: block; color: var(--wb-text); }
+    @media (max-width: 600px) {
+      main { padding: 20px 12px 40px; }
+      .screen { padding: 14px; }
+      .stepper { gap: 4px; }
+      .step { display: block; text-align: center; font-size: 11px; }
+      .step:not(:last-child)::after { display: none; }
+      .step-label { flex-direction: column; gap: 4px; }
+      .fields { grid-template-columns: 1fr; }
+      .preview-actions { align-items: flex-start; flex-direction: column; }
+    }
+  </style>
+</head>
+<body class="wb-module">
+<main>
+  <h1>Карточка водителя: раздельное сохранение</h1>
+  <p class="intro">Макет показывает три состояния одной формы на компьютере и телефоне. Кнопки здесь ничего не сохраняют.</p>
+
+  <section class="example">
+    <h2>1. Профиль ещё не сохранён</h2>
+    <div class="screen">
+      <h3>Новая карточка водителя</h3>
+      <p class="caption">Сначала сохраните данные водителя</p>
+      <ol class="stepper" aria-label="Шаги настройки">
+        <li class="step current" aria-current="step"><span class="step-label"><span class="step-number">1</span><span>Водитель</span></span></li>
+        <li class="step disabled"><span class="step-label"><span class="step-number">2</span><span>Базовый адрес</span></span></li>
+        <li class="step disabled"><span class="step-label"><span class="step-number">3</span><span>Направления</span></span></li>
+      </ol>
+      <div class="wb-card">
+        <div class="wb-sec-head"><span class="wb-sec-tile"><i class="bi bi-person-vcard" aria-hidden="true"></i></span><h4 class="wb-sec-title">Водитель</h4></div>
+        <div class="fields">
+          <div class="wb-field"><div class="wb-field-body"><span class="wb-field-label">Фамилия</span><span class="field-value">Например, Иванов</span></div></div>
+          <div class="wb-field"><div class="wb-field-body"><span class="wb-field-label">Имя</span><span class="field-value">Например, Иван</span></div></div>
+          <div class="wb-field"><div class="wb-field-body"><span class="wb-field-label">Отчество</span><span class="field-value">Необязательно</span></div></div>
+          <div class="wb-field"><div class="wb-field-body"><span class="wb-field-label">Водительское удостоверение</span><span class="field-value">99 12 123456</span></div></div>
+          <div class="wb-field"><div class="wb-field-body"><span class="wb-field-label">Дата выдачи</span><span class="field-value">дд.мм.гггг</span></div></div>
+          <div class="wb-field"><div class="wb-field-body"><span class="wb-field-label">СНИЛС</span><span class="field-value">000-000-000 00</span></div></div>
+        </div>
+      </div>
+      <div class="preview-actions"><button class="preview-button" type="button">Сохранить водителя</button><p class="hint">Адреса и направления станут доступны после сохранения.</p></div>
+    </div>
+  </section>
+
+  <section class="example">
+    <h2>2. Профиль сохранён, база ещё не добавлена</h2>
+    <div class="screen">
+      <h3>Карточка водителя</h3>
+      <p class="caption">Профиль сохранён. Можно вернуться к нему позже.</p>
+      <ol class="stepper" aria-label="Шаги настройки">
+        <li class="step done"><span class="step-label"><span class="step-number"><i class="bi bi-check-lg" aria-label="Сохранено"></i></span><span>Водитель</span></span></li>
+        <li class="step current" aria-current="step"><span class="step-label"><span class="step-number">2</span><span>Базовый адрес</span></span></li>
+        <li class="step"><span class="step-label"><span class="step-number">3</span><span>Направления</span></span></li>
+      </ol>
+      <div class="wb-card">
+        <div class="wb-sec-head"><span class="wb-sec-tile"><i class="bi bi-geo-alt" aria-hidden="true"></i></span><h4 class="wb-sec-title">Базовый адрес</h4></div>
+        <div class="empty"><strong>Базовый адрес не указан</strong><span>Выберите существующий адрес или создайте новый.</span></div>
+      </div>
+      <div class="preview-actions"><button class="preview-button" type="button">Добавить базовый адрес</button><p class="hint">Адрес сохраняется отдельно от данных водителя.</p></div>
+    </div>
+  </section>
+
+  <section class="example">
+    <h2>3. Профиль сохранён, направления ещё не добавлены</h2>
+    <div class="screen">
+      <h3>Карточка водителя</h3>
+      <p class="caption">Направления можно добавить сейчас или позже.</p>
+      <ol class="stepper" aria-label="Шаги настройки">
+        <li class="step done"><span class="step-label"><span class="step-number"><i class="bi bi-check-lg" aria-label="Сохранено"></i></span><span>Водитель</span></span></li>
+        <li class="step"><span class="step-label"><span class="step-number">2</span><span>Базовый адрес</span></span></li>
+        <li class="step current" aria-current="step"><span class="step-label"><span class="step-number">3</span><span>Направления</span></span></li>
+      </ol>
+      <div class="wb-card">
+        <div class="wb-sec-head"><span class="wb-sec-tile"><i class="bi bi-signpost-split" aria-hidden="true"></i></span><h4 class="wb-sec-title">Направления</h4></div>
+        <div class="empty"><strong>Направления не добавлены</strong><span>Добавьте частые адреса и расстояния до них.</span></div>
+      </div>
+      <div class="preview-actions"><button class="preview-button" type="button">Добавить направление</button><p class="hint">Каждое направление сохраняется отдельно.</p></div>
+    </div>
+  </section>
+</main>
+</body>
+</html>

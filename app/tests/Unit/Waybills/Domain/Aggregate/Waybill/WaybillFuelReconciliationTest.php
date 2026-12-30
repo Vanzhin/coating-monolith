@@ -9,6 +9,7 @@ use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
+use App\Tests\Support\WaybillDriverFixture;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelOperation;
@@ -231,7 +232,7 @@ final class WaybillFuelReconciliationTest extends TestCase
 
     private function draft(Vehicle $vehicle): Waybill
     {
-        $driver = new DriverProfile(
+        $driver = WaybillDriverFixture::withBase(
             Uuid::v7(), 'owner',
             new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'),
             $vehicle->initialLocation(),

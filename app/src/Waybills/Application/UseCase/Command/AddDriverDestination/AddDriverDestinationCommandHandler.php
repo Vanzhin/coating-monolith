@@ -5,13 +5,13 @@ declare(strict_types=1);
 namespace App\Waybills\Application\UseCase\Command\AddDriverDestination;
 
 use App\Shared\Application\Command\CommandHandlerInterface;
+use App\Shared\Domain\Aggregate\ValueObject\PositiveNumber;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Shared\Infrastructure\Exception\ForbiddenException;
 use App\Waybills\Application\DTO\DestinationChangeResult;
 use App\Waybills\Application\Service\AccessControl\DriverProfileAccessControl;
 use App\Waybills\Application\Service\LocationCatalog;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
-use App\Waybills\Domain\Aggregate\Route\RouteSettings;
 use App\Waybills\Domain\Repository\DriverProfileRepositoryInterface;
 
 final readonly class AddDriverDestinationCommandHandler implements CommandHandlerInterface
@@ -37,13 +37,8 @@ final readonly class AddDriverDestinationCommandHandler implements CommandHandle
             throw new ForbiddenException();
         }
 
-        $settings = $this->locations->actualizeSettings($profile->getRouteSettings());
-        $destination = $command->destination;
-        DriverProfile::assertNewDestination($settings, $destination);
-
-        $destinations = [...$settings->destinations(), $destination];
-        $route = $this->locations->synchronizeSettings(DriverProfile::routeWithLocationReferences(new RouteSettings($settings->base, ...$destinations)), $settings);
-        $profile->replaceDestinations(...$route->destinations());
+        $location = $this->locations->resolveForProfile($command->destination->location);
+        $profile->addDestination($location, new PositiveNumber($command->destination->distance));
         $this->profiles->add($profile);
 
         return new DestinationChangeResult('', []);

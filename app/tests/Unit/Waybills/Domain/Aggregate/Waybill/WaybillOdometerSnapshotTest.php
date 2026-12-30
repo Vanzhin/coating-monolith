@@ -9,6 +9,7 @@ use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
+use App\Tests\Support\WaybillDriverFixture;
 use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
@@ -224,7 +225,7 @@ final class WaybillOdometerSnapshotTest extends TestCase
             Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'),
             new \DateTimeImmutable('2025-01-01 00:00:00+00:00'), new Location('Россия', new Settlement('Москва', SettlementType::City), 'Лесная', '1'), 100000, BigDecimal::of('30'),
         );
-        $vehicle->enter(new DriverProfile(Uuid::v7(), 'owner', $this->driver(), $vehicle->initialLocation()));
+        $vehicle->enter(WaybillDriverFixture::withBase(Uuid::v7(), 'owner', $this->driver(), $vehicle->initialLocation()));
 
         return $vehicle;
     }

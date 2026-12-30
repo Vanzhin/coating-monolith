@@ -1,0 +1,23 @@
+<div class="col-12">
+    <details class="wb-card wb-coordinate-card" data-location-fields-target="coordinatesDetails" data-address-suggest-url="{{ path('app_cabinet_waybill_address_suggest') }}" data-address-suggest-token="{{ csrf_token('waybill_address_suggest') }}">
+        <summary class="wb-coordinate-summary">
+            <span class="wb-sec-tile" aria-hidden="true"><i class="bi bi-geo-alt"></i></span>
+            <span class="wb-coordinate-copy">
+                <span class="wb-coordinate-heading"><span class="wb-coordinate-title">Координаты</span><span class="wb-coordinate-status wb-coordinate-status-empty">Не указаны</span><span class="wb-coordinate-status wb-coordinate-status-present">Указаны</span></span>
+                <span class="wb-hint">Широта и долгота адреса.</span>
+            </span>
+            <span class="wb-coordinate-arrow" aria-hidden="true"><i class="bi bi-chevron-down"></i></span>
+        </summary>
+        <div class="row g-3 wb-coordinate-fields">
+            <div class="col-12"><div class="wb-hint wb-hint--error" role="alert" data-location-fields-target="coordinatesError" hidden></div></div>
+            {% for field, label in {latitude: 'Широта', longitude: 'Долгота'} %}
+                {% set fieldName = namePrefix is defined ? (flatNames|default(false) ? namePrefix ~ (field|slice(0, 1)|upper) ~ (field|slice(1)) : namePrefix ~ '[' ~ field ~ ']') : field %}
+                {% set fieldId = idPrefix ~ '-' ~ field ~ (idSuffix|default('')) %}
+                <div class="col-md-6">{% if styled %}<div class="wb-field"><div class="wb-field-body">{% endif %}
+                    <label class="{{ styled ? 'wb-field-label' : 'form-label' }}" for="{{ fieldId }}">{{ label }}</label>
+                    <input id="{{ fieldId }}" type="text" inputmode="decimal" placeholder=" " {% if includeNames|default(true) %}name="{{ fieldName }}"{% endif %} class="{{ styled ? 'wb-field-control' : 'form-control' }} wb-coordinate-input" value="{{ values[field]|default('') }}" data-{{ targetController }}-target="{{ field }}" {% if targetController != 'location-fields' %}data-location-fields-target="{{ field }}"{% endif %}{% if coordinatesReadonly|default(false) %} readonly{% endif %}>
+                {% if styled %}</div></div>{% endif %}</div>
+            {% endfor %}
+        </div>
+    </details>
+</div>

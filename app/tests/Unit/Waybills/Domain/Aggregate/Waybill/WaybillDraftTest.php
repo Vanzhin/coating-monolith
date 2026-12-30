@@ -9,6 +9,7 @@ use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
+use App\Tests\Support\WaybillDriverFixture;
 use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
@@ -65,7 +66,7 @@ final class WaybillDraftTest extends TestCase
         $driver = $this->driver($vehicle);
         $draft = Waybill::createDraft(Uuid::v7(), 1, $vehicle, $this->period());
         $vehicle->leave($driver);
-        $newDriver = new DriverProfile(
+        $newDriver = WaybillDriverFixture::withBase(
             Uuid::v7(), 'other',
             new DriverDetails(FullName::of('Другой', 'водитель'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'),
             $vehicle->initialLocation(),
@@ -321,7 +322,7 @@ final class WaybillDraftTest extends TestCase
 
     private function driver(Vehicle $vehicle): DriverProfile
     {
-        $driver = new DriverProfile(
+        $driver = WaybillDriverFixture::withBase(
             Uuid::v7(),
             'owner',
             new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'),

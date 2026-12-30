@@ -14,6 +14,7 @@ use App\Waybills\Application\Service\LocationCatalog;
 use App\Waybills\Application\Service\LocationSnapshotConflictException;
 use App\Waybills\Application\Service\LocationSnapshotSigner;
 use App\Waybills\Application\UseCase\Command\AddDriverDestination\AddDriverDestinationCommand;
+use App\Waybills\Application\UseCase\Command\ChangeDriverBase\ChangeDriverBaseCommand;
 use App\Waybills\Application\UseCase\Command\CreateDriverProfile\CreateDriverProfileCommand;
 use App\Waybills\Application\UseCase\Command\DeleteDriverDestination\DeleteDriverDestinationCommand;
 use App\Waybills\Application\UseCase\Command\UpdateDriverDestination\UpdateDriverDestinationCommand;
@@ -76,6 +77,11 @@ final class DriverProfileController extends AbstractController
     public function edit(Request $request): Response
     {
         $profile = $this->queries->execute(new GetOwnDriverProfileQuery());
+        $tab = $request->query->getString('tab', 'driver');
+        $tab = in_array($tab, ['driver', 'base', 'destinations'], true) ? $tab : 'driver';
+        if (null === $profile->id && 'driver' !== $tab) {
+            return $this->redirectToRoute('app_cabinet_waybills_profile_edit');
+        }
         $data = $this->withLocationProofs($this->mapper->fromProfile($profile), $profile);
         $error = null;
         $status = Response::HTTP_OK;
@@ -83,23 +89,11 @@ final class DriverProfileController extends AbstractController
             if (!$this->isCsrfTokenValid('waybills_driver_profile', $request->request->getString('_token'))) {
                 throw $this->createAccessDeniedException('Недействительный CSRF-токен.');
             }
-            $data = $request->request->all();
-            $data['destinations'] ??= [];
-            $action = $request->request->getString('action', 'save');
-            if ('add' === $action) {
-                $data['destinations'][] = ['location' => ['country' => Location::DEFAULT_COUNTRY], 'distance' => '', 'enterprise' => ''];
-            } elseif (str_starts_with($action, 'remove:')) {
-                unset($data['destinations'][substr($action, 7)]);
-            } elseif ('change-base' === $action) {
-                $data['base'] = ['country' => Location::DEFAULT_COUNTRY];
-            } elseif (str_starts_with($action, 'change-destination:')) {
-                $key = substr($action, strlen('change-destination:'));
-                if (isset($data['destinations'][$key]) && is_array($data['destinations'][$key])) {
-                    $data['destinations'][$key]['location'] = ['country' => Location::DEFAULT_COUNTRY];
-                }
-            } else {
-                try {
-                    [$details, $route] = $this->mapper->toDomain($data, $profile);
+            $input = $request->request->all();
+            $data = [...$data, ...$input];
+            try {
+                if ('driver' === $tab) {
+                    $details = $this->mapper->driverDetails($data, $profile);
                     $submittedProfileId = $request->request->getString('profileId');
                     if ('' !== $submittedProfileId && !Uuid::isValid($submittedProfileId)) {
                         throw new AppException('Некорректный идентификатор карточки водителя.');
@@ -109,20 +103,39 @@ final class DriverProfileController extends AbstractController
                     }
                     $profileId = '' === $submittedProfileId ? $profile->id : $submittedProfileId;
                     $command = null === $profileId
-                        ? new CreateDriverProfileCommand($details, $route)
-                        : new UpdateDriverProfileCommand(Uuid::fromString($profileId), $details, $route);
+                        ? new CreateDriverProfileCommand($details)
+                        : new UpdateDriverProfileCommand(Uuid::fromString($profileId), $details);
                     $this->commands->execute($command);
 
-                    return $this->redirectToRoute('app_cabinet_waybills_profile');
-                } catch (\Exception $exception) {
-                    $error = $exception->getMessage();
-                    $status = Response::HTTP_UNPROCESSABLE_ENTITY;
+                    return $this->redirectToRoute('app_cabinet_waybills_profile_edit', ['tab' => null === $profileId ? 'base' : 'driver']);
                 }
+                if ('base' === $tab) {
+                    $this->commands->execute(new ChangeDriverBaseCommand($this->locationMapper->fromArray($data['base'] ?? [])));
+
+                    return $this->redirectToRoute('app_cabinet_waybills_profile_edit', ['tab' => 'base']);
+                }
+            } catch (\Exception $exception) {
+                $error = $exception->getMessage();
+                $status = Response::HTTP_UNPROCESSABLE_ENTITY;
             }
             $data = $this->restoreDisplayedLocations($data, $profile);
         }
 
-        return $this->render('cabinet/waybill/profile/form.html.twig', ['data' => $data, 'profile' => $profile, 'error' => $error, 'settlementTypes' => SettlementType::cases(), 'newBaseLocation' => null === $profile->id && !$request->isMethod('POST'), 'locationPermissions' => $this->formLocationPermissions($data)], new Response(status: $status));
+        $destinations = $profile->routeSettings?->destinations() ?? [];
+
+        return $this->render('cabinet/waybill/profile/form.html.twig', [
+            'data' => $data,
+            'profile' => $profile,
+            'tab' => $tab,
+            'error' => $error,
+            'settlementTypes' => SettlementType::cases(),
+            'editingBase' => null === $profile->routeSettings?->base || $request->query->getBoolean('change') || null !== $error,
+            'locationPermissions' => $this->formLocationPermissions($data),
+            'locationProofs' => $this->locationProofsFor($destinations),
+            'routeDestinations' => array_map(fn (Destination $destination): WaybillDestinationDTO => new WaybillDestinationDTO(
+                $this->locationMapper->view($destination->location), $destination->distance, $destination->enterprise,
+            ), $destinations),
+        ], new Response(status: $status));
     }
 
     /** @param array<string, mixed> $data
@@ -131,11 +144,7 @@ final class DriverProfileController extends AbstractController
     {
         $linked = [];
         if (null !== $profile->routeSettings) {
-            $locations = [$profile->routeSettings->base, ...array_map(
-                static fn (Destination $destination): Location => $destination->location,
-                $profile->routeSettings->destinations(),
-            )];
-            foreach ($locations as $location) {
+            foreach ($profile->routeSettings->locations() as $location) {
                 if (null !== $location->id) {
                     $linked[(string) $location->id] = $location;
                 }
@@ -217,7 +226,7 @@ final class DriverProfileController extends AbstractController
             $coordinatesProvided = $this->mapper->coordinatesProvided($payload);
             if ($adding) {
                 $this->commands->execute(new AddDriverDestinationCommand($destination, null, $locationProof, $coordinatesProvided));
-                $this->addFlash('success', 'Точка добавлена в «Мои маршруты».');
+                $this->addFlash('success', 'Точка добавлена в «Мои адреса».');
             } else {
                 if (!ctype_digit($index)) {
                     throw new AppException('Некорректный номер точки маршрута.');
@@ -262,7 +271,7 @@ final class DriverProfileController extends AbstractController
         }
 
         if (in_array($request->request->getString('action'), ['confirm_destination', 'save_destination'], true)) {
-            return $this->redirectToRoute('app_cabinet_waybills_profile_edit');
+            return $this->redirectToRoute('app_cabinet_waybills_profile_edit', ['tab' => 'destinations']);
         }
 
         return $this->redirect($request->headers->get('referer') ?? $this->generateUrl('app_cabinet_waybills_profile'));
@@ -297,7 +306,7 @@ final class DriverProfileController extends AbstractController
                 throw new AppException('Укажите точку направления.');
             }
             $this->commands->execute(new DeleteDriverDestinationCommand($index, null, Uuid::fromString($locationId)));
-            $this->addFlash('success', 'Точка удалена из «Моих маршрутов».');
+            $this->addFlash('success', 'Точка удалена из «Моих адресов».');
         } catch (AppException $exception) {
             if ($async) {
                 return $this->json(['message' => $exception->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
@@ -328,7 +337,7 @@ final class DriverProfileController extends AbstractController
                 throw new AppException('Некорректный идентификатор точки маршрута.');
             }
             $this->commands->execute(new DeleteDriverDestinationCommand(0, null, Uuid::fromString($locationId)));
-            $this->addFlash('success', 'Точка удалена из «Моих маршрутов».');
+            $this->addFlash('success', 'Точка удалена из «Моих адресов».');
         } catch (AppException $exception) {
             if ($async) {
                 return $this->json(['message' => $exception->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
@@ -437,7 +446,7 @@ final class DriverProfileController extends AbstractController
         $context = LocationSnapshotSigner::SELECTION_CONTEXT.$this->locationAccess->currentUserId();
         $base = is_array($data['base'] ?? null) ? $data['base'] : [];
         $base['locationProof'] = '';
-        if (null !== $profile->routeSettings?->base->id) {
+        if (null !== $profile->routeSettings?->base?->id) {
             $base['locationProof'] = $this->locationSigner->sign($context, $profile->routeSettings->base);
         }
         $data['base'] = $base;

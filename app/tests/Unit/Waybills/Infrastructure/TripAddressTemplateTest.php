@@ -54,6 +54,13 @@ final class TripAddressTemplateTest extends TestCase
         $trip = ['id' => '', 'date' => '', 'distance' => '', 'locationId' => $id, 'linked' => '1', 'country' => 'Россия', 'city' => 'Москва', 'cityType' => 'city', 'streetType' => '', 'street' => 'Лесная', 'house' => '1', 'latitude' => '55', 'longitude' => '37', 'seenAddress' => 'Россия|Москва|city||Лесная|1|'];
         $context = ['trip' => $trip, 'departure' => ['country' => '', 'city' => '', 'street' => '', 'house' => ''], 'index' => 0, 'number' => 1, 'insertable' => false, 'locked' => false, 'settlementTypes' => SettlementType::cases(), 'routeIndexByLocationId' => [], 'locationPermissions' => [$id => true], 'locationProofs' => []];
         $row = new Crawler($twig->render('cabinet/waybill/sheet/_trip_row.html.twig', $context));
+        self::assertCount(1, $row->filter('[data-location-card="departure"] > .address-card'));
+        self::assertCount(1, $row->filter('[data-location-card="destination"] > .address-card'));
+        self::assertSame('Откуда', $row->filter('[data-location-card="departure"] .address-card__title')->text());
+        self::assertSame('Куда', $row->filter('[data-location-card="destination"] .address-card__title')->text());
+        self::assertCount(1, $row->filter('[data-location-card="destination"] .address-card__more[hidden]'));
+        self::assertCount(1, $row->filter('[data-location-card="destination"] .address-card__menu [data-role="location-replace"]'));
+        self::assertCount(1, $row->filter('[data-location-card="destination"] .address-card__menu [data-role="location-edit"]'));
         self::assertCount(1, $row->filter('input[name="trips[0][latitude]"][readonly]'));
         self::assertCount(1, $row->filter('input[name="trips[0][longitude]"][readonly]'));
         self::assertCount(1, $row->filter('fieldset[disabled] input[name="trips[0][latitude]"]'));
@@ -63,5 +70,10 @@ final class TripAddressTemplateTest extends TestCase
         self::assertCount(1, $row->filter('input[name="trips[0][latitude]"]:not([readonly])'));
         self::assertSame($id, $row->filter('input[name="trips[0][locationId]"]')->attr('value'));
         self::assertSame('Новая', $row->filter('input[name="trips[0][street]"]')->attr('value'));
+
+        $context['locked'] = true;
+        $row = new Crawler($twig->render('cabinet/waybill/sheet/_trip_row.html.twig', $context));
+        self::assertCount(2, $row->filter('.address-card'));
+        self::assertCount(0, $row->filter('.address-card__more, [data-role="location-replace"], [data-role="location-edit"]'));
     }
 }

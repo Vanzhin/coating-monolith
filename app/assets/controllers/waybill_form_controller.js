@@ -1,5 +1,5 @@
 import { Controller } from '@hotwired/stimulus';
-import { updateLocationCard } from '../location_card.js';
+import { updateLocationCard, refreshLocationCardActions } from '../location_card.js';
 import { formatStreet } from '../location_address.js';
 import { showToast } from '../flash_toast.js';
 
@@ -369,8 +369,13 @@ export default class WaybillFormController extends Controller {
             const insertion = row.querySelector('[data-role="trip-insertion"]');
             if (insertion) insertion.hidden = index === rows.length - 1;
             const replaceDeparture = row.querySelector('[data-location-card="departure"] [data-role="location-replace"]');
-            if (replaceDeparture) replaceDeparture.disabled = index === 0;
+            if (replaceDeparture) {
+                replaceDeparture.disabled = index === 0;
+                replaceDeparture.hidden = index === 0;
+                refreshLocationCardActions(row.querySelector('[data-location-card="departure"]'));
+            }
             departure = this.destination(row);
+            updateLocationCard(row.querySelector('[data-location-card="destination"]'), departure, row.closest?.('.wb-sheet-screen'));
             this.updateTripSummary(row, departure);
         }
         this.refreshTripCollectionState();

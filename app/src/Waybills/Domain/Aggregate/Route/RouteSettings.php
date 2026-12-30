@@ -12,10 +12,10 @@ final readonly class RouteSettings
     /** @var list<Destination> */
     private array $destinations;
 
-    public function __construct(public Location $base, Destination ...$destinations)
+    public function __construct(public ?Location $base, Destination ...$destinations)
     {
         foreach ($destinations as $destination) {
-            if ($base->samePlace($destination->location)) {
+            if (null !== $base && $base->samePlace($destination->location)) {
                 throw new AppException('Направление не может совпадать с базовой точкой.');
             }
         }
@@ -26,6 +26,27 @@ final readonly class RouteSettings
     public function destinations(): array
     {
         return $this->destinations;
+    }
+
+    /** @return list<Location> */
+    public function locations(): array
+    {
+        $locations = array_map(static fn (Destination $destination): Location => $destination->location, $this->destinations);
+        if (null !== $this->base) {
+            array_unshift($locations, $this->base);
+        }
+
+        return $locations;
+    }
+
+    public function baseForAutomaticRouting(): Location
+    {
+        $base = $this->base ?? throw new AppException('Для автоподбора укажите базовый адрес водителя.');
+        if ([] === $this->destinations) {
+            throw new AppException('Выберите хотя бы одно направление для автоматических поездок.');
+        }
+
+        return $base;
     }
 
     /** @return list<int> */
@@ -130,7 +151,7 @@ final readonly class RouteSettings
     public function findUnchangedLocation(Location $location): ?Location
     {
         $matches = [];
-        foreach ([$this->base, ...array_map(static fn (Destination $destination): Location => $destination->location, $this->destinations)] as $candidate) {
+        foreach ($this->locations() as $candidate) {
             if ($candidate->hasSameIdentity($location) && $candidate->equals($location)) {
                 $matches[] = $candidate;
             }

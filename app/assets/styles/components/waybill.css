@@ -388,8 +388,8 @@
 .wb-trip { border-radius: 10px; background: var(--wb-input); }
 .wb-trip[open] { background: var(--wb-input); }
 .wb-trip[open] .wb-field,
-.wb-trip[open] .wb-trip-from,
-.wb-trip[open] .wb-trip-to { background: var(--wb-card); }
+.wb-trip[open] .wb-trip-from .address-card,
+.wb-trip[open] .wb-trip-to .address-card { background: var(--wb-card); }
 .wb-trip-summary {
   display: flex;
   align-items: center;
@@ -414,21 +414,45 @@
 .wb-trip-wrap:not(.wb-trip--has-content) [data-role="trip-arrow"] { display: none; }
 .wb-trip-body { min-width: 0; padding: 0 14px 14px; }
 .wb-trip-from,
-.wb-trip-to { padding: 10px 14px; background: var(--wb-input); border-radius: var(--wb-radius-sm); }
-.wb-trip-from,
 .wb-trip-to { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
-.wb-trip-to-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .wb-trip-star { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border: 0; background: transparent; color: var(--wb-primary); }
 .wb-trip-star[hidden] { display: none; }
 .wb-trip-star:focus-visible { outline: 2px solid var(--wb-primary); outline-offset: 2px; }
-.wb-trip-location-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
-.wb-trip-location-actions .wb-trip-manual { margin-top: 0; }
 .wb-trip-arrow { padding: 6px 0; text-align: center; color: var(--wb-faint); }
 .wb-trip-menu { position: absolute; z-index: 3; top: 8px; right: 8px; }
 .wb-trip-manual { display: inline-flex; align-items: center; gap: 5px; margin-top: 8px; padding: 0; border: 0; background: transparent; color: var(--wb-primary); font-size: 12.5px; text-decoration: none; cursor: pointer; list-style: none; }
 .wb-trip-manual::-webkit-details-marker { display: none; }
 .wb-trip-manual::marker { content: ""; }
 .wb-trip-manual-fields[open] > .wb-trip-manual .bi-chevron-down { transform: rotate(180deg); }
+.wb-coordinate-card { padding: 0; }
+.wb-coordinate-summary { display: flex; align-items: center; gap: 12px; padding: 15px 16px; cursor: pointer; list-style: none; }
+.wb-coordinate-summary::-webkit-details-marker { display: none; }
+.wb-coordinate-summary::marker { content: ''; }
+.wb-coordinate-summary:focus-visible { outline: 2px solid var(--wb-primary); outline-offset: -2px; border-radius: var(--wb-radius); }
+.wb-coordinate-copy { flex: 1; min-width: 0; }
+.wb-coordinate-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.wb-coordinate-title { font-size: 14px; font-weight: 650; color: var(--wb-text); }
+.wb-coordinate-copy .wb-hint { display: block; margin-top: 2px; }
+.wb-coordinate-status { padding: 2px 7px; border-radius: 12px; background: var(--bs-secondary-bg); color: var(--wb-sec); font-size: 11px; font-weight: 600; }
+.wb-coordinate-status-present { display: none; }
+.wb-coordinate-card:not(:has(.wb-coordinate-input:placeholder-shown)) .wb-coordinate-status-empty { display: none; }
+.wb-coordinate-card:not(:has(.wb-coordinate-input:placeholder-shown)) .wb-coordinate-status-present { display: inline; }
+.wb-coordinate-arrow { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: var(--wb-radius-sm); background: var(--wb-input); color: var(--wb-text); }
+.wb-coordinate-arrow .bi { transition: transform 200ms ease; }
+.wb-coordinate-card[open] .wb-coordinate-arrow .bi { transform: rotate(180deg); }
+.wb-coordinate-fields { padding: 0 16px 16px; }
+.wb-coordinate-fields .wb-field { background: var(--wb-input); }
+:is(#locationEditModal, #locationCreateModal, #routeDestinationModal) .modal-content { height: min(760px, calc(100dvh - 3.5rem)); }
+:is(#locationEditModal, #routeDestinationModal) .modal-content > form { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+:is(#locationEditModal, #locationCreateModal, #routeDestinationModal) .modal-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
+@supports (interpolate-size: allow-keywords) {
+  .wb-coordinate-card { interpolate-size: allow-keywords; }
+  .wb-coordinate-card::details-content { block-size: 0; overflow: clip; transition: block-size 240ms ease, content-visibility 240ms allow-discrete; }
+  .wb-coordinate-card[open]::details-content { block-size: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wb-coordinate-arrow .bi, .wb-coordinate-card::details-content { transition: none; }
+}
 .wb-trip-clear { margin-left: 10px; color: var(--wb-danger); }
 .wb-manual-note { display: inline-block; margin-left: 10px; font-size: 12px; color: var(--wb-sec); }
 .wb-manual-note[hidden] { display: none; }
@@ -755,6 +779,7 @@ body.wb-module {
 body.wb-module .wb-card {
   box-shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 8px 24px -12px rgba(16, 24, 40, .10);
 }
+body.wb-module .wb-coordinate-card { box-shadow: none; }
 
 /* Страница «Мои листы» — порт heading и .sheet-card из прототипа. */
 .wb-list { max-width: 1180px; margin: 0 auto; padding: 6px 0 48px; }
@@ -1072,12 +1097,6 @@ body.wb-module .wb-sheet-screen:has(#sec-trips.active) .form-savebar .d-md-inlin
 .wb-route-row { display: flex; flex: 1 1 auto; align-items: center; gap: 12px; min-width: 0; padding: 13px 14px; border: 0; border-radius: 10px; background: var(--wb-input); color: var(--wb-text); text-align: left; }
 .wb-route-row:hover { background: var(--bs-secondary-bg); }
 .wb-route-row + .wb-route-row { margin-top: 8px; }
-.wb-route-menu { flex: none; margin-left: auto; }
-.wb-route-icon { flex: none; display: grid; place-items: center; width: 37px; height: 37px; border-radius: 10px; background: var(--bs-secondary-bg); color: var(--wb-primary); }
-.wb-route-icon .bi { font-size: 16px; }
-.wb-route-body { display: grid; flex: 1 1 auto; gap: 2px; min-width: 0; }
-.wb-route-title { font-size: .95rem; font-weight: 650; }
-.wb-route-addr { display: block; margin-top: 2px; overflow: hidden; color: var(--wb-sec); font-size: .78rem; text-overflow: ellipsis; white-space: nowrap; }
 .wb-route-km { font-size: .78rem; color: var(--wb-primary); }
 
 /* Модалка выбора направлений: отдельная прокрутка списка и доступный подвал. */

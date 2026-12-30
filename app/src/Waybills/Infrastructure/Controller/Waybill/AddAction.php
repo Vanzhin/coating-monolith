@@ -109,6 +109,7 @@ final class AddAction extends AbstractController
             'timezone' => date_default_timezone_get(),
             'settlementTypes' => $locations->settlementTypes,
             'routeDestinations' => $routeContext['routeDestinations'],
+            'routeBase' => $routes->routeSettings?->base,
             'canEditRoutes' => $routeContext['canEditRoutes'],
             'locationProofs' => $locations->proofs,
             'locationPermissions' => $locations->permissions,

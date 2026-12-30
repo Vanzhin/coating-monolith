@@ -474,7 +474,7 @@ final class WaybillControllerTest extends WebTestCase
         $settings = json_decode((string) $this->connection->fetchOne('SELECT route_settings::text FROM pg_temp.waybills_driver_profile'), true, flags: JSON_THROW_ON_ERROR);
         self::assertCount(0, $settings['destinations']);
         $crawler = $this->client->request('GET', '/cabinet/waybill/sheets/new');
-        self::assertSelectorTextContains('.flash-messages', 'Точка удалена из «Моих маршрутов».');
+        self::assertSelectorTextContains('.flash-messages', 'Точка удалена из «Моих адресов».');
         self::assertSelectorTextContains('#sec-routes', 'Пока нет точек');
 
         $token = (string) $crawler->filter('#deleteModal input[name="_token"]')->attr('value');

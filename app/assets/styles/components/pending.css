@@ -6,3 +6,6 @@
     cursor: wait;
     pointer-events: none;
 }
+.pending-button__status { display: none; }
+.is-pending > .pending-button__label { display: none; }
+.is-pending > .pending-button__status { display: inline-flex; align-items: center; gap: .4rem; }

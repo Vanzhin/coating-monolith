@@ -73,6 +73,7 @@ use App\Waybills\Domain\Service\Calendar\ProductionCalendar;
 use App\Waybills\Domain\Service\WaybillRouteFiller;
 use App\Waybills\Infrastructure\Controller\Waybill\WaybillFormMapper;
 use App\Waybills\Infrastructure\Repository\LocationRepository;
+use App\Waybills\Infrastructure\Repository\DriverProfileRepository;
 use App\Waybills\Infrastructure\Repository\VehicleRepository;
 use App\Waybills\Infrastructure\Repository\WaybillRepository;
 use App\Waybills\Infrastructure\Security\HmacLocationSnapshotSigner;
@@ -651,7 +652,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $vehicles = new VehicleRepository($registry);
         $repository = new WaybillRepository($this->em, $this->connection);
         $period = WaybillPeriod::fromDates(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31'));
-        $locations = new LocationCatalog(new LocationRepository($registry), new LocationAccessControl(static::getContainer()->get(AccessGuard::class), $fetcher), new HmacLocationSnapshotSigner('test'));
+        $locations = new LocationCatalog(new LocationRepository($registry), new LocationAccessControl(static::getContainer()->get(AccessGuard::class), $fetcher), new HmacLocationSnapshotSigner('test'), new DriverProfileRepository($registry));
         $create = new CreateWaybillCommandHandler($vehicles, $repository, $access, new WaybillRouteBuilder($repository), new RefuelingOperationBuilder(), $locations, new WaybillValuesBuilder());
         $input = new WaybillInput(
             new WaybillPeriodInput($period->from(), $period->to()),
