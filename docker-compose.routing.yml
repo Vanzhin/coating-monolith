@@ -1,8 +1,5 @@
 # Локальное дополнение к docker-compose.yaml. Не используется на production.
 services:
-  manager_php-fpm:
-    networks: [default, routing]
-
   valhalla:
     image: ghcr.io/valhalla/valhalla:3.9.3@sha256:cf618ccafdead96829282acc81a70aa00947c2f28ddcf118f0194acf2fbc7e9d
     profiles: [routing]
@@ -28,8 +25,3 @@ services:
       start_period: 30s
       timeout: 5s
       retries: 4
-    networks: [routing]
-
-networks:
-  routing:
-    internal: true

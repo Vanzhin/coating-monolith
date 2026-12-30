@@ -35,6 +35,31 @@ services:
       start_period: 20s
     working_dir: /app
 
+  valhalla:
+    image: ghcr.io/valhalla/valhalla:3.9.3@sha256:cf618ccafdead96829282acc81a70aa00947c2f28ddcf118f0194acf2fbc7e9d
+    command: ["valhalla_service", "/data/valhalla.json", "1"]
+    restart: unless-stopped
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    cpus: 1.0
+    mem_limit: 1g
+    memswap_limit: 1g
+    tmpfs: ["/tmp:rw,nosuid,nodev,size=32m,mode=1777"]
+    volumes:
+      - type: bind
+        source: /srv/valhalla-ural
+        target: /data
+        read_only: true
+        bind: {create_host_path: false}
+    healthcheck:
+      test: ["CMD-SHELL", "test -s /data/valhalla_tiles.tar && test -s /data/admins.sqlite && curl -fsS --max-time 3 http://127.0.0.1:8002/status >/dev/null"]
+      interval: 15s
+      start_period: 30s
+      timeout: 5s
+      retries: 4
+
   manager_supervisor:
     hostname: ${DOMAIN}
     working_dir: /app
