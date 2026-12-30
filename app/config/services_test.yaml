@@ -9,6 +9,10 @@ services:
     alias: App\Shared\Application\DaData\DaDataServiceInterface
     public: true
 
+  test.routing:
+    alias: App\Shared\Application\Routing\RouteBuilderServiceInterface
+    public: true
+
   App\Tests\Resource\Fixtures\:
     resource: '%kernel.project_dir%/tests/Resource/Fixtures/*'
     tags:

@@ -18,7 +18,45 @@ if [[ "$PWD" == "${PROD_DIR_PREFIX:-/var/www}"/* ]]; then
   COMPOSE=(docker compose -f docker-compose.prod.yml)
 fi
 
+routing_require_local() {
+  [[ "$PWD" != "${PROD_DIR_PREFIX:-/var/www}"/* ]] || { echo 'Только для локальной разработки.' >&2; return 1; }
+  if [[ -n "${DOCKER_HOST:-}" && -n "${DOCKER_CONTEXT:-}" ]]; then
+    echo 'Одновременно заданы DOCKER_HOST и DOCKER_CONTEXT; выберите локальный Docker явно.' >&2
+    return 1
+  fi
+  local endpoint
+  endpoint="${DOCKER_HOST:-$(docker context inspect --format '{{.Endpoints.docker.Host}}')}"
+  [[ "$endpoint" == unix://* ]] || { echo 'Нужен локальный Docker через Unix socket.' >&2; return 1; }
+}
+
 case "${1:-help}" in
+
+  routing-prepare) #: Локально скачать и собрать граф УрФО для Valhalla
+    routing_require_local
+    exec bash docker/valhalla/prepare.sh
+    ;;
+
+  routing-start) #: Локально запустить Valhalla с готовым графом
+    routing_require_local
+    for file in valhalla.json valhalla_tiles.tar admins.sqlite; do
+      [[ -s ".routing-data/graph/$file" ]] || { echo "Нет файла графа: $file. Сначала ./run routing-prepare" >&2; exit 1; }
+    done
+    exec docker compose -f docker-compose.yaml -f docker-compose.routing.yml --profile routing up -d --no-deps --wait --wait-timeout 120 valhalla
+    ;;
+
+  routing-stop) #: Остановить только локальный контейнер Valhalla
+    routing_require_local
+    exec docker compose -f docker-compose.yaml -f docker-compose.routing.yml --profile routing stop valhalla
+    ;;
+
+  routing-test) #: Проверить локальную Valhalla из одноразового PHP-контейнера
+    routing_require_local
+    exec docker compose -f docker-compose.yaml -f docker-compose.routing.yml --profile routing run --rm -T --no-deps --entrypoint php manager_php-fpm < docker/valhalla/smoke.php
+    ;;
+
+  routing-check) #: Проверить сценарий подготовки карты без сети и Docker
+    exec python3 docker/valhalla/test_prepare.py -v
+    ;;
 
   db-pull-prod) #: Снять полный дамп прод-БД и раскатать локально (флаги: ./run db-pull-prod -h)
     exec ./db-pull-prod.sh "${@:2}"

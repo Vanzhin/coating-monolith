@@ -6108,6 +6108,8 @@ final class WaybillControllerTest extends WebTestCase
         $url = '/cabinet/waybill/sheets/new';
         $crawler = $this->client->request('GET', $url);
         self::assertResponseIsSuccessful();
+        self::assertStringContainsString('waybill-route-distance', (string) $crawler->filter('#waybill-form')->attr('data-controller'));
+        self::assertSame('/cabinet/route/build', $crawler->filter('#waybill-form')->attr('data-waybill-route-distance-url-value'));
         self::assertStringContainsString('destination-selection', (string) $crawler->filter('.wb-sheet-screen')->attr('data-controller'));
         self::assertSelectorExists('#destinationSelectionModal[data-destination-selection-target="modal"]');
         if (is_string($fixtureDirectory) && '' !== $fixtureDirectory) {
@@ -6129,6 +6131,8 @@ final class WaybillControllerTest extends WebTestCase
 
         self::assertResponseIsSuccessful();
         self::assertSelectorTextContains('.wb-heading .wb-tag', 'Утверждён');
+        self::assertStringNotContainsString('waybill-route-distance', (string) $crawler->filter('#waybill-form')->attr('data-controller'));
+        self::assertSelectorNotExists('[data-role="route-distance-retry"]');
         self::assertStringNotContainsString('destination-selection', (string) $crawler->filter('.wb-sheet-screen')->attr('data-controller'));
         self::assertSelectorNotExists('#destinationSelectionModal');
         self::assertSelectorNotExists('.wb-autopick [data-summary-toggle]');

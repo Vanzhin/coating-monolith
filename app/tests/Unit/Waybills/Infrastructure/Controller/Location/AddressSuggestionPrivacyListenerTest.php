@@ -50,6 +50,7 @@ final class AddressSuggestionPrivacyListenerTest extends TestCase
     {
         yield 'address' => ['/cabinet/waybill/locations/address/suggest', true];
         yield 'party' => ['/cabinet/waybill/locations/party/suggest', true];
+        yield 'route build' => ['/cabinet/route/build', true];
         yield 'encoded address' => ['/cabinet/waybill/locations/address/%73uggest', true];
         yield 'encoded party' => ['/cabinet/waybill/locations/party/%73uggest', true];
         yield 'encoded separator' => ['/cabinet/waybill/locations/party%2Fsuggest', true];
