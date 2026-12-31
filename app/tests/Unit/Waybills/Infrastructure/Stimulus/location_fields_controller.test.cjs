@@ -10,7 +10,7 @@ const source = fs.readFileSync(path.resolve(__dirname, '../../../../../assets/co
     .replace("import { updateLocationCard } from '../location_card.js';", 'function updateLocationCard() {}')
     .replace('export default class extends Controller', 'class LocationFieldsController extends Controller');
 let fetchImplementation;
-const LocationFieldsController = vm.runInNewContext(`${source}\nLocationFieldsController;`, { Event, fetch: (...args) => fetchImplementation(...args) });
+const LocationFieldsController = vm.runInNewContext(`${source}\nLocationFieldsController;`, { Event, AbortController, setTimeout, fetch: (...args) => fetchImplementation(...args) });
 const fields = ['country', 'city', 'cityType', 'streetType', 'street', 'house', 'enterprise', 'latitude', 'longitude'];
 
 function input(value = '') {
@@ -44,6 +44,192 @@ function coordinatesFixture(values = {}) {
     controller.streetTypeTarget.selectedOptions = [{ dataset: { abbreviation: 'ул.' } }];
     return controller;
 }
+
+function nativeSubmitFixture(values = {}) {
+    const controller = coordinatesFixture(values);
+    const submissions = [];
+    const form = { isConnected: true, requestSubmit(submitter) { submissions.push(submitter ?? null); } };
+    controller.element = form;
+    controller.connected = true;
+    controller.skipSelectedCoordinatesValue = false;
+    const event = { defaultPrevented: false, submitter: null, preventDefault() { this.defaultPrevented = true; } };
+    return { controller, form, event, submissions };
+}
+
+test('нативная форма отправляется один раз после успешной проверки и сохраняет submitter', async () => {
+    const { controller, form, event, submissions } = nativeSubmitFixture({ latitude: '0', longitude: '0' });
+    const button = { form, isConnected: true, disabled: false };
+    event.submitter = button;
+    await controller.submitWithCoordinates(event);
+    assert.equal(event.defaultPrevented, true);
+    assert.deepEqual(submissions, [button]);
+    assert.equal(controller.coordinateCheck, null);
+});
+
+test('проверка блокирует повторную отправку, ошибку и устаревший выбор', async () => {
+    for (const outcome of ['failed', 'changed', 'disconnected', 'success']) {
+        const { controller, event, submissions } = nativeSubmitFixture();
+        let finish;
+        controller.ensureCoordinates = () => new Promise(resolve => { finish = resolve; });
+        const pending = controller.submitWithCoordinates(event);
+        const second = { defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+        await controller.submitWithCoordinates(second);
+        assert.equal(second.defaultPrevented, true);
+        if (outcome === 'changed') controller.locationIdTarget.value = 'selected';
+        if (outcome === 'disconnected') controller.disconnect();
+        finish(outcome !== 'failed');
+        await pending;
+        assert.equal(submissions.length, outcome === 'success' ? 1 : 0);
+    }
+});
+
+test('выбор сохранённого адреса базы не запускает проверку и не блокирует обычный POST', async () => {
+    const { controller, event, submissions } = nativeSubmitFixture({ locationId: 'existing' });
+    controller.skipSelectedCoordinatesValue = true;
+    controller.ensureCoordinates = () => { throw new Error('неожиданная проверка'); };
+    await controller.submitWithCoordinates(event);
+    assert.equal(event.defaultPrevented, false);
+    assert.equal(submissions.length, 0);
+});
+
+test('выбор сохранённой базы во время проверки не отправляет форму повторно', async () => {
+    const { controller, event, submissions } = nativeSubmitFixture();
+    controller.skipSelectedCoordinatesValue = true;
+    let finish;
+    controller.ensureCoordinates = () => new Promise(resolve => { finish = resolve; });
+    const pending = controller.submitWithCoordinates(event);
+    controller.locationIdTarget.value = 'existing';
+    const second = { defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+    await controller.submitWithCoordinates(second);
+    finish(true);
+    await pending;
+    assert.equal(second.defaultPrevented, true);
+    assert.equal(submissions.length, 0);
+});
+
+test('повторная нативная отправка проходит обработчик без повторной проверки', async () => {
+    const { controller, form, event } = nativeSubmitFixture();
+    let checks = 0;
+    controller.ensureCoordinates = async () => { checks += 1; return true; };
+    const second = { defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+    form.requestSubmit = () => { controller.submitWithCoordinates(second); };
+    await controller.submitWithCoordinates(event);
+    assert.equal(checks, 1);
+    assert.equal(second.defaultPrevented, false);
+});
+
+test('изменение формы перед повторной отправкой отменяет проверенный результат', async () => {
+    for (const fireEvent of [true, false]) {
+        const { controller, event, submissions } = nativeSubmitFixture({ latitude: '55', longitude: '37' });
+        const pending = controller.submitWithCoordinates(event);
+        await Promise.resolve();
+        controller.cityTarget.value = 'Другой город';
+        if (fireEvent) controller.manualInput({ target: controller.cityTarget });
+        await pending;
+        assert.equal(submissions.length, 0);
+    }
+});
+
+test('изменение координат отменяет зависший поиск и позволяет немедленно отправить форму', async () => {
+    const { controller, event, submissions } = nativeSubmitFixture();
+    let finish;
+    let signal;
+    fetchImplementation = (_, options) => {
+        signal = options.signal;
+        return new Promise(resolve => { finish = resolve; });
+    };
+    const stale = controller.submitWithCoordinates(event);
+    controller.latitudeTarget.value = '55';
+    controller.manualInput({ target: controller.latitudeTarget });
+    controller.longitudeTarget.value = '37';
+    controller.manualInput({ target: controller.longitudeTarget });
+    assert.equal(signal.aborted, true);
+
+    const retry = { defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+    await controller.submitWithCoordinates(retry);
+    assert.equal(retry.defaultPrevented, true);
+    assert.equal(submissions.length, 1);
+
+    finish({ ok: true, json: async () => ({ items: [{ country: 'Россия', city: 'Нижний Тагил', cityType: 'city', streetType: 'street', street: 'Шевченко', house: '10 а', latitude: 57.9, longitude: 59.9 }] }) });
+    await stale;
+    assert.equal(controller.latitudeTarget.value, '55');
+    assert.equal(controller.longitudeTarget.value, '37');
+    assert.equal(submissions.length, 1);
+});
+
+test('выбор сохранённой базы отменяет зависший поиск и разрешает повторный POST', async () => {
+    const { controller, event, submissions } = nativeSubmitFixture();
+    controller.skipSelectedCoordinatesValue = true;
+    let finish;
+    controller.ensureCoordinates = () => new Promise(resolve => { finish = resolve; });
+    const stale = controller.submitWithCoordinates(event);
+    controller.locationIdTarget.value = 'existing';
+    controller.coordinatesInputChanged(controller.locationIdTarget);
+
+    const retry = { defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+    await controller.submitWithCoordinates(retry);
+    assert.equal(retry.defaultPrevented, false);
+    finish(true);
+    await stale;
+    assert.equal(submissions.length, 0);
+});
+
+test('изменение предприятия отменяет ожидание, но не сбрасывает введённые координаты', async () => {
+    const { controller, event } = nativeSubmitFixture();
+    let finish;
+    let signal;
+    fetchImplementation = (_, options) => {
+        signal = options.signal;
+        return new Promise(resolve => { finish = resolve; });
+    };
+    const stale = controller.submitWithCoordinates(event);
+    controller.enterpriseTarget.value = 'Склад';
+    controller.manualInput({ target: controller.enterpriseTarget });
+    assert.equal(signal.aborted, true);
+    assert.equal(controller.coordinateCheck, null);
+    controller.latitudeTarget.value = '55';
+    controller.longitudeTarget.value = '37';
+    controller.enterpriseTarget.value = 'Завод';
+    controller.manualInput({ target: controller.enterpriseTarget });
+    assert.equal(controller.latitudeTarget.value, '55');
+    assert.equal(controller.longitudeTarget.value, '37');
+    finish({ ok: true, json: async () => ({ items: [] }) });
+    await stale;
+});
+
+test('подтверждение конфликта допускает только проверенные адрес и координаты', () => {
+    const { controller, form } = nativeSubmitFixture();
+    const original = { country: 'Россия', city: 'Омск', cityType: 'city', streetType: 'street', street: 'Мира', house: '1', enterprise: 'Склад', latitude: '55.900', longitude: '37.0' };
+    const current = { ...original };
+    form.elements = { namedItem: name => ({ value: original[name.slice(9, -1)] ?? '' }) };
+    controller.reviewSource = { elements: { namedItem: name => ({ value: current[name.slice(9, -1)] ?? '' }) } };
+    controller.reviewValue = { ...original, latitude: 55.9, longitude: 37 };
+    controller.reviewWarningTarget = { hidden: true }; controller.hasReviewWarningTarget = true;
+    controller.reviewSubmitTarget = { disabled: false }; controller.hasReviewSubmitTarget = true;
+    assert.equal(controller.updateReviewState(), true);
+    assert.equal(controller.reviewSubmitTarget.disabled, false);
+
+    for (const change of [{ street: 'Другая' }, { house: '2' }, { latitude: null }, { longitude: 38 }]) {
+        controller.reviewValue = { ...original, ...change };
+        const event = { defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+        controller.confirmReview(event);
+        assert.equal(event.defaultPrevented, true);
+        assert.equal(controller.reviewWarningTarget.hidden, false);
+        assert.equal(controller.reviewSubmitTarget.disabled, true);
+    }
+
+    controller.reviewValue = { ...original };
+    current.enterprise = 'Новый завод';
+    assert.equal(controller.updateReviewState(), false);
+    current.enterprise = original.enterprise;
+    original.country = current.country = ' Россия ';
+    original.street = current.street = '  Мира   Победы  ';
+    controller.reviewValue = { ...original, country: 'Россия', street: 'Мира Победы' };
+    assert.equal(controller.updateReviewState(), true);
+    original.city = current.city = 'Км №1';
+    controller.reviewValue = { ...original, country: 'Россия', street: 'Мира Победы', city: 'Км No1' };
+    assert.equal(controller.updateReviewState(), false);
+});
 
 test('сохранение находит координаты по полному совпадающему адресу', async () => {
     const controller = coordinatesFixture();
@@ -357,8 +543,9 @@ test('manual address editing clears the stale catalog selection', () => {
     assert.equal(controller.locationIdTarget.value, '');
 });
 
-test('manual address edits invalidate the matching picker before updating its text', () => {
+test('manual address edits invalidate the picker without rewriting its text', () => {
     const controller = locationFields({ locationId: 'A', country: 'Россия', city: 'Старая' });
+    controller.searchInputTarget.value = 'Незаконченный поиск';
     let invalidated = 0;
     controller.application = { getControllerForElementAndIdentifier: (element) => {
         assert.equal(element, controller.searchInputTarget);
@@ -367,8 +554,99 @@ test('manual address edits invalidate the matching picker before updating its te
     controller.cityTarget.value = 'Новая';
     controller.refresh({ target: controller.cityTarget });
     assert.equal(invalidated, 1);
-    assert.equal(controller.searchInputTarget.value, 'Россия, Новая');
+    assert.equal(controller.searchInputTarget.value, 'Незаконченный поиск');
     assert.equal(controller.locationIdTarget.value, '');
+});
+
+test('адрес поездки берётся из выбора и сбрасывается при ручной правке без изменения поиска', () => {
+    const controller = locationFields();
+    const label = { textContent: '' };
+    const row = { dataset: { tripAddress: 'Старый адрес' }, querySelector: selector => selector === '[data-role="destination"]' ? label : null, closest: () => null };
+    controller.element = { closest: () => row };
+    controller.linkedTarget = input('0'); controller.hasLinkedTarget = true;
+    controller.addCreated({ id: 'point', country: 'Россия', city: 'Омск', address: 'Россия, г. Омск', title: 'Другое название' });
+    assert.equal(row.dataset.tripAddress, 'Россия, г. Омск');
+    assert.equal(label.textContent, 'Россия, г. Омск');
+    controller.searchInputTarget.value = 'Незавершённый поиск';
+    controller.cityTarget.value = 'Казань';
+    controller.refresh({ target: controller.cityTarget });
+    assert.equal(row.dataset.tripAddress, '');
+    assert.equal(controller.cityTarget.value, 'Казань');
+    assert.equal(controller.searchInputTarget.value, 'Незавершённый поиск');
+});
+
+test('черновик и подсказка DaData раскрывают поля без сетевого форматирования', () => {
+    const controller = locationFields({ city: 'Казань' });
+    const row = { dataset: { tripAddress: 'Устаревший адрес' }, querySelector: () => null, closest: () => null };
+    controller.element = { closest: () => row };
+    controller.fallbackDetailsTarget = { open: false, hidden: true }; controller.hasFallbackDetailsTarget = true;
+    controller.manualDetailsTarget = { open: false }; controller.hasManualDetailsTarget = true;
+    controller.searchInputTarget.value = 'Запрос';
+    fetchImplementation = () => { throw new Error('Неожиданный сетевой запрос'); };
+    controller.connect();
+    assert.equal(controller.fallbackDetailsTarget.hidden, false);
+    assert.equal(controller.fallbackDetailsTarget.open, true);
+    assert.equal(controller.manualDetailsTarget.open, true);
+    assert.equal(controller.searchInputTarget.value, 'Запрос');
+    controller.select({ detail: { source: 'dadata', city: 'Томск', street: 'Ленина' } });
+    assert.equal(row.dataset.tripAddress, '');
+    assert.equal(controller.cityTarget.value, 'Томск');
+    assert.equal(controller.searchInputTarget.value, 'Запрос');
+    assert.equal(controller.fallbackDetailsTarget.hidden, false);
+    assert.equal(controller.manualDetailsTarget.open, true);
+});
+
+test('ошибка отправки не прячет незавершённый адрес связанной точки', () => {
+    const controller = locationFields({ locationId: 'point', country: 'Россия', city: 'Новый город' });
+    controller.linkedTarget = input('1'); controller.hasLinkedTarget = true;
+    controller.seenAddressInput = () => ({ value: 'Россия|Старый город|||||' });
+    controller.referenceFieldsTarget = { disabled: true }; controller.hasReferenceFieldsTarget = true;
+    controller.fallbackDetailsTarget = { open: false, hidden: true }; controller.hasFallbackDetailsTarget = true;
+    controller.manualDetailsTarget = { open: false }; controller.hasManualDetailsTarget = true;
+    controller.searchInputTarget.value = 'Набранный запрос';
+    controller.connect();
+    assert.equal(controller.referenceFieldsTarget.disabled, false);
+    assert.equal(controller.fallbackDetailsTarget.hidden, false);
+    assert.equal(controller.manualDetailsTarget.open, true);
+    assert.equal(controller.cityTarget.value, 'Новый город');
+    assert.equal(controller.searchInputTarget.value, 'Набранный запрос');
+});
+
+test('пустой seenAddress после POST сохраняет ручной адрес, а явный выбор возвращает режим справочника', () => {
+    const controller = locationFields({ locationId: 'point', country: 'Россия', city: 'Черновик', latitude: '55', longitude: '37' });
+    controller.linkedTarget = input('1'); controller.hasLinkedTarget = true;
+    controller.seenAddressInput = () => ({ value: '' });
+    controller.fallbackDetailsTarget = { open: false, hidden: true }; controller.hasFallbackDetailsTarget = true;
+    controller.manualDetailsTarget = { open: false }; controller.hasManualDetailsTarget = true;
+    controller.searchInputTarget.value = 'Набранный поиск';
+    controller.connect();
+    assert.equal(controller.fallbackDetailsTarget.hidden, false);
+    assert.equal(controller.fallbackDetailsTarget.open, true);
+    assert.equal(controller.manualDetailsTarget.open, true);
+    assert.equal(controller.latitudeTarget.readOnly, false);
+    assert.equal(controller.longitudeTarget.readOnly, false);
+    assert.equal(controller.cityTarget.value, 'Черновик');
+    assert.equal(controller.searchInputTarget.value, 'Набранный поиск');
+    controller.refresh();
+    assert.equal(controller.latitudeTarget.readOnly, false);
+    controller.addCreated({ id: 'selected', country: 'Россия', city: 'Москва', latitude: '56', longitude: '38' });
+    assert.equal(controller.latitudeTarget.readOnly, true);
+    assert.equal(controller.longitudeTarget.readOnly, true);
+    assert.equal(controller.manualDetailsTarget.open, false);
+});
+
+test('пустой seenAddress не разблокирует поля обычной связанной точки в reference-fieldset', () => {
+    const controller = locationFields({ locationId: 'point', country: 'Россия', city: 'Москва' });
+    controller.linkedTarget = input('1'); controller.hasLinkedTarget = true;
+    controller.seenAddressInput = () => ({ value: '' });
+    controller.referenceFieldsTarget = { disabled: true }; controller.hasReferenceFieldsTarget = true;
+    controller.fallbackDetailsTarget = { open: true, hidden: false }; controller.hasFallbackDetailsTarget = true;
+    controller.manualDetailsTarget = { open: true }; controller.hasManualDetailsTarget = true;
+    controller.connect();
+    assert.equal(controller.referenceFieldsTarget.disabled, true);
+    assert.equal(controller.latitudeTarget.readOnly, true);
+    assert.equal(controller.fallbackDetailsTarget.hidden, true);
+    assert.equal(controller.manualDetailsTarget.open, false);
 });
 
 test('invalid search opens only its own ancestor details and fallback', () => {
@@ -398,6 +676,24 @@ test('typing into search preserves the query while the previous selection is cle
     controller.refresh({ type: 'change', target: controller.locationIdTarget });
     controller.refresh({ type: 'input', target: controller.searchInputTarget });
     assert.equal(controller.searchInputTarget.value, 'Новая');
+});
+
+test('поиск базы и автомобиля сохраняет ввод при сбросе выбранной точки', () => {
+    for (const form of ['base', 'vehicle']) {
+        const controller = locationFields({ locationId: 'old', country: 'Россия', city: 'Москва' }, false);
+        controller.referenceFieldsTarget = { disabled: false }; controller.hasReferenceFieldsTarget = true;
+        controller.searchInputTarget.value = `Поиск ${form}`;
+        controller.locationIdTarget.value = '';
+        controller.refresh({ type: 'change', target: controller.locationIdTarget });
+        controller.refresh({ type: 'input', target: controller.searchInputTarget });
+        assert.equal(controller.searchInputTarget.value, `Поиск ${form}`);
+        assert.equal(controller.referenceFieldsTarget.disabled, false);
+        assert.equal(controller.cityTarget.value, 'Москва');
+        controller.addCreated({ id: 'new', country: 'Россия', city: 'Омск', address: 'Россия, г. Омск' });
+        assert.equal(controller.locationIdTarget.value, 'new');
+        assert.equal(controller.cityTarget.value, 'Омск');
+        assert.equal(controller.referenceFieldsTarget.disabled, true);
+    }
 });
 
 test('typeahead clearing the hidden id unlinks and clears the old card', () => {
@@ -446,6 +742,18 @@ test('manual address without catalog id is visible in the search field', () => {
     assert.equal(controller.searchInputTarget.dataset.manualAddress, 'true');
     assert.equal(controller.manualIndicatorTarget.hidden, false);
     assert.equal(controller.selectedIndicatorTarget.hidden, true);
+});
+
+test('сохранение точки с предприятием использует address в поездке и title в остальных формах', () => {
+    const location = { id: 'point', country: 'Россия', city: 'Москва', enterprise: 'Склад', title: 'Россия, г. Москва, Склад', address: 'Россия, г. Москва' };
+    const trip = locationFields({}, true);
+    const profile = locationFields({}, false);
+    trip.applyLocation(location);
+    profile.applyLocation(location);
+    assert.equal(trip.searchInputTarget.value, location.address);
+    assert.equal(profile.searchInputTarget.value, location.title);
+    assert.equal(trip.enterpriseTarget.value, 'Склад');
+    assert.equal(profile.enterpriseTarget.value, 'Склад');
 });
 
 test('programmatic catalog selection keeps its id and visible title', () => {

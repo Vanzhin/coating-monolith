@@ -14,22 +14,23 @@
                 <h2 class="wb-sec-title mt-3">Будет сохранено после объединения</h2>
                 <div id="location-review-result">{% include 'cabinet/waybill/location/_conflict_values.html.twig' with {values: review.result} only %}</div>
                 <p class="wb-hint">Ваши изменения применятся поверх актуальной точки. Неизменённые вами поля останутся актуальными.</p>
-                <form id="location-conflict-confirm" method="post">
+                <form id="location-conflict-confirm" method="post" data-controller="location-fields" data-action="submit->location-fields#confirmReview" data-location-fields-review-value="{{ review.result|json_encode|e('html_attr') }}">
                     <input type="hidden" name="_token" value="{{ csrf_token('waybill_location_edit') }}">
                     <input type="hidden" name="action" value="confirm">
                     <input type="hidden" name="reviewToken" value="{{ review.token }}">
                     <input type="hidden" name="originalToken" value="{{ originalToken }}">
                     <input type="hidden" name="locationProof" value="{{ proof }}">
                     {% for field, value in data %}{% if value is not iterable %}<input type="hidden" name="location[{{ field }}]" value="{{ value }}">{% endif %}{% endfor %}
-                    <button type="submit" class="btn btn-warning">Подтвердить и сохранить мои значения</button>
+                    <p class="wb-hint wb-hint--error" role="alert" data-location-fields-target="reviewWarning" hidden>Адрес, координаты или данные формы изменились после проверки. Сохраните форму повторно; если конфликт сохраняется, скопируйте изменения и <a href="{{ path('app_cabinet_waybill_location_edit_page', {id: id}) }}">откройте актуальный адрес заново</a>.</p>
+                    <button type="submit" class="btn btn-warning" data-location-fields-target="reviewSubmit">Подтвердить и сохранить мои значения</button>
                 </form>
             </div>
         {% endif %}
-        <form id="location-page-form" method="post" class="wb-card">
+        <form id="location-page-form" method="post" class="wb-card" data-controller="location-fields" data-action="submit->location-fields#submitWithCoordinates">
             <input type="hidden" name="_token" value="{{ csrf_token('waybill_location_edit') }}">
             <input type="hidden" name="locationProof" value="{{ proof }}">
             <input type="hidden" name="originalToken" value="{{ originalToken }}">
-            <div class="row g-3" data-controller="location-fields" data-action="input->location-fields#manualInput change->location-fields#manualInput">
+            <div class="row g-3" data-action="input->location-fields#manualInput change->location-fields#manualInput">
                 {% include 'cabinet/waybill/location/_address_fields.html.twig' with {values: data, idPrefix: 'location-page', namePrefix: 'location', targetController: 'location-fields', styled: true, settlementTypes: settlementTypes, coordinates: true} only %}
             </div>
             <button type="submit" class="btn btn-primary mt-3">Сохранить адрес</button>

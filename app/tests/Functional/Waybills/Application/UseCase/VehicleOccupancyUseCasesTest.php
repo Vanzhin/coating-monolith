@@ -6,9 +6,11 @@ namespace App\Tests\Functional\Waybills\Application\UseCase;
 
 use App\Shared\Application\Command\CommandBusInterface;
 use App\Shared\Domain\Aggregate\ValueObject\Email;
+use App\Shared\Domain\Audit\TrackedClassRepositoryInterface;
 use App\Shared\Domain\Security\AuthUserInterface;
 use App\Shared\Domain\ValueObject\DateTimeInterval;
 use App\Shared\Domain\ValueObject\FullName;
+use App\Shared\Infrastructure\Audit\CachedAuditPolicy;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000001;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000002;
@@ -26,12 +28,15 @@ use App\Shared\Infrastructure\Database\Migrations\Version20261130000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261208000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261210000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261212000000;
+use App\Shared\Infrastructure\Database\Migrations\Version20261224000000;
+use App\Shared\Infrastructure\Database\Migrations\Version20261230000000;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Shared\Infrastructure\Exception\ForbiddenException;
 use App\Waybills\Application\UseCase\Command\EnterVehicle\EnterVehicleCommand;
 use App\Waybills\Application\UseCase\Command\LeaveVehicle\LeaveVehicleCommand;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
+use App\Waybills\Domain\Aggregate\Location\Location as CatalogLocation;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Settlement;
 use App\Waybills\Domain\Aggregate\Route\SettlementType;
@@ -44,6 +49,7 @@ use Doctrine\DBAL\Schema\Schema;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Security\Core\Authentication\Token\PreAuthenticatedToken;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 use Symfony\Component\Uid\Uuid;
@@ -58,29 +64,35 @@ final class VehicleOccupancyUseCasesTest extends KernelTestCase
     protected function setUp(): void
     {
         self::bootKernel();
+        $container = static::getContainer();
+        $container->set(CachedAuditPolicy::class, new CachedAuditPolicy($container->get(TrackedClassRepositoryInterface::class), new ArrayAdapter()));
         $this->em = static::getContainer()->get(EntityManagerInterface::class);
         $this->commands = static::getContainer()->get(CommandBusInterface::class);
         $connection = $this->em->getConnection();
         self::assertSame('test_db', $connection->getParams()['host'] ?? null);
         self::assertSame('app_test', $connection->getParams()['dbname'] ?? null);
 
-        // Use the migration schema in temporary tables, without touching existing data.
-        foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000003::class, Version20261121000004::class, Version20261121000005::class, Version20261121000006::class, Version20261121000007::class, Version20261121000008::class, Version20261121000009::class, Version20261121000010::class, Version20261122000000::class, Version20261122000001::class, Version20261130000000::class, Version20261208000000::class, Version20261210000000::class, Version20261212000000::class] as $migrationClass) {
+        $connection->executeStatement('CREATE TEMPORARY TABLE audit_tracked_class (id UUID PRIMARY KEY, entity_class TEXT NOT NULL, fields JSON NOT NULL)');
+        $connection->executeStatement('SET search_path TO pg_temp');
+        foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000003::class, Version20261121000004::class, Version20261121000005::class, Version20261121000006::class, Version20261121000007::class, Version20261121000008::class, Version20261121000009::class, Version20261121000010::class, Version20261122000000::class, Version20261122000001::class, Version20261130000000::class, Version20261208000000::class, Version20261210000000::class, Version20261212000000::class, Version20261224000000::class, Version20261230000000::class] as $migrationClass) {
             $migration = new $migrationClass($connection, new NullLogger());
             $migration->up(new Schema());
-            foreach ($migration->getSql() as $query) {
-                $sql = str_replace('CREATE TABLE IF NOT EXISTS', 'CREATE TEMPORARY TABLE IF NOT EXISTS', $query->getStatement());
-                $connection->executeQuery($sql, $query->getParameters(), $query->getTypes());
-            }
+            $connection->transactional(function () use ($migration, $connection): void {
+                foreach ($migration->getSql() as $query) {
+                    $sql = str_replace('CREATE TABLE IF NOT EXISTS', 'CREATE TEMPORARY TABLE IF NOT EXISTS', $query->getStatement());
+                    $sql = str_replace('CREATE TABLE waybills_driver_destination', 'CREATE TEMPORARY TABLE waybills_driver_destination', $sql);
+                    $sql = str_replace('waybills_location_address_hash', 'pg_temp.waybills_location_address_hash', $sql);
+                    $connection->executeStatement($sql, $query->getParameters(), $query->getTypes());
+                }
+            });
         }
 
-        $connection->executeStatement('ALTER TABLE pg_temp.waybills_location ADD COLUMN street_type TEXT');
         $first = $this->vehicle('a123bc77');
         $second = $this->vehicle('a124bc77');
         $this->firstVehicleId = $first->getId();
         $this->secondVehicleId = $second->getId();
-        $this->em->persist($this->driver('first'));
-        $this->em->persist($this->driver('second'));
+        $this->driver('first');
+        $this->driver('second');
         $this->em->persist($first);
         $this->em->persist($second);
         $this->em->flush();
@@ -89,7 +101,9 @@ final class VehicleOccupancyUseCasesTest extends KernelTestCase
 
     protected function tearDown(): void
     {
-        $this->em->getConnection()->close();
+        if (isset($this->em)) {
+            $this->em->getConnection()->close();
+        }
         parent::tearDown();
     }
 
@@ -190,10 +204,16 @@ final class VehicleOccupancyUseCasesTest extends KernelTestCase
 
     private function driver(string $owner): DriverProfile
     {
-        return new DriverProfile(
+        $driver = new DriverProfile(
             Uuid::v7(), $owner, new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'),
-            new Location('Россия', new Settlement('База', SettlementType::City), 'Транспортная', '1'),
         );
+        $this->em->persist($driver);
+        $this->em->flush();
+        $base = new CatalogLocation(Uuid::v7(), $driver, new Location('Россия', new Settlement('База', SettlementType::City), 'Транспортная', '1'), new \DateTimeImmutable());
+        $this->em->persist($base);
+        $driver->changeBase($base);
+
+        return $driver;
     }
 
     private function authenticateAs(string $id): void

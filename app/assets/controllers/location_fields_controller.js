@@ -6,16 +6,45 @@ const addressFields = ['country', 'city', 'cityType', 'streetType', 'street', 'h
 const coordinates = coordinateParts;
 
 export default class extends Controller {
-    static targets = [...addressFields, ...coordinates, 'locationId', 'linked', 'locationProof', 'searchInput', 'clearButton', 'selectedIndicator', 'manualDetails', 'manualIndicator', 'fallbackDetails', 'referenceFields', 'coordinatesDetails', 'coordinatesError'];
-    static values = { card: Boolean };
+    static targets = [...addressFields, ...coordinates, 'locationId', 'linked', 'locationProof', 'searchInput', 'clearButton', 'selectedIndicator', 'manualDetails', 'manualIndicator', 'fallbackDetails', 'referenceFields', 'coordinatesDetails', 'coordinatesError', 'reviewWarning', 'reviewSubmit'];
+    static values = { card: Boolean, skipSelectedCoordinates: Boolean, review: Object };
 
     connect() {
-        if (this.cardValue && this.hasFallbackDetailsTarget) this.fallbackDetailsTarget.hidden = true;
-        if (this.cardValue && this.hasManualDetailsTarget) this.manualDetailsTarget.open = false;
+        this.connected = true;
+        if (this.cardValue) {
+            const seenInput = this.seenAddressInput();
+            const seen = seenInput?.value;
+            // Шаблон не создаёт reference-fieldset для ручного адреса, возвращённого после POST.
+            this.manualWithoutSeen = Boolean(seenInput && !seen && !this.hasReferenceFieldsTarget);
+            const values = this.read();
+            const changed = Boolean(seen && addressFields.map(field => values[field] ?? '').join('|') !== seen);
+            const manual = this.hasLocation()
+                && (!this.hasLocationIdTarget || !this.locationIdTarget.value || (this.hasLinkedTarget && this.linkedTarget.value !== '1') || changed || this.manualWithoutSeen);
+            if (this.hasFallbackDetailsTarget) {
+                this.fallbackDetailsTarget.hidden = !manual;
+                if (manual) this.fallbackDetailsTarget.open = true;
+            }
+            if (this.hasManualDetailsTarget) this.manualDetailsTarget.open = manual;
+        }
         this.refresh();
+        if (this.hasReviewValue) {
+            this.reviewSource = this.element.ownerDocument.getElementById('location-page-form');
+            this.onReviewInput = () => this.updateReviewState();
+            this.reviewSource?.addEventListener('input', this.onReviewInput);
+            this.reviewSource?.addEventListener('change', this.onReviewInput);
+            this.updateReviewState();
+        }
+    }
+
+    disconnect() {
+        this.connected = false;
+        this.cancelCoordinateCheck();
+        this.reviewSource?.removeEventListener('input', this.onReviewInput);
+        this.reviewSource?.removeEventListener('change', this.onReviewInput);
     }
 
     fill(values, preserveEnterprise = false, notify = false) {
+        this.cancelCoordinateCheck();
         this.coordinatesRevision = (this.coordinatesRevision || 0) + 1;
         for (const field of [...addressFields, ...coordinates]) {
             if (preserveEnterprise && field === 'enterprise') continue;
@@ -41,14 +70,88 @@ export default class extends Controller {
         clearCoordinatesOnAddressChange(this, event.target);
     }
 
+    async submitWithCoordinates(event) {
+        if (this.resubmitting || event.defaultPrevented) return;
+        if (this.coordinateCheck) {
+            event.preventDefault();
+            return;
+        }
+        if (this.skipSelectedCoordinatesValue && this.hasLocationIdTarget && this.locationIdTarget.value) return;
+
+        event.preventDefault();
+        const check = new AbortController();
+        this.coordinateCheck = check;
+        const selectedId = this.hasLocationIdTarget ? this.locationIdTarget.value : null;
+        try {
+            if (!await this.ensureCoordinates(check.signal)) return;
+            const checkedValues = this.read();
+            // Повторная отправка должна начаться после завершения исходного события submit.
+            await new Promise((resolve) => setTimeout(resolve, 0));
+            const currentValues = this.read();
+            if (this.coordinateCheck !== check || this.connected === false || this.element.isConnected === false
+                || ![...addressFields, ...coordinates].every((field) => checkedValues[field] === currentValues[field])
+                || (this.hasLocationIdTarget && this.locationIdTarget.value !== selectedId)) return;
+
+            this.resubmitting = true;
+            try {
+                const submitter = event.submitter;
+                if (submitter && submitter.form === this.element && submitter.isConnected && !submitter.disabled) {
+                    this.element.requestSubmit(submitter);
+                } else {
+                    this.element.requestSubmit();
+                }
+            } finally {
+                this.resubmitting = false;
+            }
+        } finally {
+            if (this.coordinateCheck === check) this.coordinateCheck = null;
+        }
+    }
+
+    cancelCoordinateCheck() {
+        this.coordinateCheck?.abort();
+        this.coordinateCheck = null;
+    }
+
+    confirmReview(event) {
+        if (!this.updateReviewState()) event.preventDefault();
+    }
+
+    updateReviewState() {
+        const matches = this.reviewMatchesCheckedAddress();
+        if (this.hasReviewWarningTarget) this.reviewWarningTarget.hidden = matches;
+        if (this.hasReviewSubmitTarget) this.reviewSubmitTarget.disabled = !matches;
+        return matches;
+    }
+
+    reviewMatchesCheckedAddress() {
+        const reviewed = this.reviewValue;
+        const value = (field) => this.element.elements.namedItem(`location[${field}]`)?.value ?? '';
+        if (!this.reviewSource || ![...addressFields, ...coordinates].every((field) =>
+            value(field) === (this.reviewSource.elements.namedItem(`location[${field}]`)?.value ?? ''))) return false;
+        if (!addressParts.every((field) => this.reviewAddressValue(field, value(field)) === String(reviewed[field] ?? ''))) return false;
+        if (!this.validCoordinates(value('latitude'), value('longitude')) || !this.validCoordinates(reviewed.latitude, reviewed.longitude)) return false;
+        return coordinates.every((field) => Number(value(field)) === Number(reviewed[field]));
+    }
+
+    reviewAddressValue(field, value) {
+        if (!['country', 'city', 'street', 'house'].includes(field)) return value;
+        if (field === 'street') value = value.replace(/[ \t\n\r\v\f\p{Z}]+/gu, ' ');
+        // Только преобразования, которые гарантированно выполняются доменом при сохранении.
+        return value.replace(/^[ \t\n\r\0\v]+|[ \t\n\r\0\v]+$/g, '');
+    }
+
     coordinatesInputChanged(target) {
+        if (!this.applyingCoordinates && this.hasLocationIdTarget && this.locationIdTarget === target) this.cancelCoordinateCheck();
+        if (!this.applyingCoordinates && this.hasEnterpriseTarget && this.enterpriseTarget === target) this.cancelCoordinateCheck();
         if (![...addressParts, ...coordinates].some((field) => this.hasTarget(field) && this[`${field}Target`] === target)) return;
+        if (!this.applyingCoordinates) this.cancelCoordinateCheck();
         this.coordinatesRevision = (this.coordinatesRevision || 0) + 1;
         if (this.hasCoordinatesErrorTarget) this.coordinatesErrorTarget.hidden = true;
     }
 
     /** Проверка общей точки перед явным сохранением; поиск не изменяет адрес. */
-    async ensureCoordinates() {
+    async ensureCoordinates(signal = null) {
         const values = this.read();
         const lat = String(values.latitude ?? '').trim();
         const lon = String(values.longitude ?? '').trim();
@@ -69,7 +172,7 @@ export default class extends Controller {
 
         const revision = this.coordinatesRevision || 0;
         const unchanged = () => {
-            if (revision !== (this.coordinatesRevision || 0) || this.element?.isConnected === false) return false;
+            if (signal?.aborted || revision !== (this.coordinatesRevision || 0) || this.element?.isConnected === false) return false;
             const current = this.read();
             return [...addressParts, ...coordinates].every((field) => String(values[field] ?? '') === String(current[field] ?? ''));
         };
@@ -78,6 +181,7 @@ export default class extends Controller {
                 method: 'POST', credentials: 'same-origin',
                 headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-Token': token },
                 body: JSON.stringify({ query }),
+                ...(signal ? { signal } : {}),
             });
             if (!response.ok) throw new Error('address unavailable');
             const data = await response.json();
@@ -90,9 +194,14 @@ export default class extends Controller {
                 this.showCoordinatesError('Не удалось определить координаты по адресу. Укажите широту и долготу вручную.');
                 return false;
             }
-            for (const field of coordinates) {
-                this[`${field}Target`].value = String(candidates[0][field]);
-                this[`${field}Target`].dispatchEvent(new Event('input', { bubbles: true }));
+            this.applyingCoordinates = true;
+            try {
+                for (const field of coordinates) {
+                    this[`${field}Target`].value = String(candidates[0][field]);
+                    this[`${field}Target`].dispatchEvent(new Event('input', { bubbles: true }));
+                }
+            } finally {
+                this.applyingCoordinates = false;
             }
             if (this.hasCoordinatesErrorTarget) this.coordinatesErrorTarget.hidden = true;
             return true;
@@ -145,6 +254,7 @@ export default class extends Controller {
         this.searchController()?.acceptManualInput();
         const location = event.detail;
         const candidate = location.source === 'dadata';
+        this.manualWithoutSeen = false;
         if (candidate && this.hasLocationIdTarget) this.locationIdTarget.value = '';
         this._restoringSelection = true;
         try {
@@ -158,6 +268,10 @@ export default class extends Controller {
         if (proof) proof.value = candidate ? '' : (location.approvalProof ?? location.locationProof ?? '');
         this.clearSeenAddress();
         if (this.hasManualDetailsTarget) this.manualDetailsTarget.open = candidate;
+        if (this.cardValue && candidate && this.hasFallbackDetailsTarget) {
+            this.fallbackDetailsTarget.hidden = false;
+            this.fallbackDetailsTarget.open = true;
+        }
         this.refresh();
         this.afterSelect(location);
         if (this.hasLocationIdTarget && this.element?.closest?.('[data-trip-location-id]')) this.locationIdTarget.dispatchEvent(new Event('change', { bubbles: true }));
@@ -166,10 +280,12 @@ export default class extends Controller {
     /** Обновление карточки поездки после выбора точки: адрес, идентификатор и состояние «В моих маршрутах». */
     afterSelect(location) {
         const row = this.element?.closest?.('[data-trip-location-id]');
-        if (!row || !location?.id) return;
-        row.dataset.tripLocationId = location.id;
+        if (!row) return;
+        row.dataset.tripAddress = location?.source === 'dadata' ? '' : (location?.address ?? '');
+        row.dataset.tripLocationId = location?.source === 'dadata' ? '' : (location?.id ?? '');
+        if (!location?.id || location.source === 'dadata') return;
         const destination = row.querySelector('[data-role="destination"]');
-        if (destination) destination.textContent = location.title ?? this.manualAddressText();
+        if (destination) destination.textContent = row.dataset.tripAddress;
         updateLocationCard(row.querySelector('[data-location-card="destination"]'), {
             ...location,
             locationProof: location.approvalProof ?? location.locationProof ?? this.locationProofInput()?.value ?? '',
@@ -186,7 +302,7 @@ export default class extends Controller {
         this.setSeenAddress(location);
         const proof = this.locationProofInput();
         if (proof) proof.value = location.approvalProof ?? location.locationProof ?? '';
-        if (this.hasSearchInputTarget) this.searchInputTarget.value = location.title ?? this.manualAddressText();
+        if (this.hasSearchInputTarget) this.searchInputTarget.value = this.cardValue ? (location.address ?? '') : (location.title ?? this.manualAddressText());
     }
 
     addCreated(location) {
@@ -198,6 +314,7 @@ export default class extends Controller {
     clear() {
         if (!this.cardValue) return;
         this.searchController()?.acceptManualInput();
+        this.clearCard();
         for (const field of ['locationId', ...addressFields, ...coordinates]) {
             if (!this.hasTarget(field)) continue;
             const input = this[`${field}Target`];
@@ -209,6 +326,10 @@ export default class extends Controller {
         if (this.hasLinkedTarget) this.linkedTarget.value = '0';
         this.clearLocationProof();
         if (this.hasManualDetailsTarget) this.manualDetailsTarget.open = true;
+        if (this.hasFallbackDetailsTarget) {
+            this.fallbackDetailsTarget.hidden = false;
+            this.fallbackDetailsTarget.open = true;
+        }
         this.refresh();
         this.clearCard();
         if (this.hasLocationIdTarget && this.element?.closest?.('[data-trip-location-id]')) this.locationIdTarget.dispatchEvent(new Event('change', { bubbles: true }));
@@ -219,30 +340,30 @@ export default class extends Controller {
         if (event && !this._restoringSelection && this.isAddressField(event.target)) {
             clearCoordinatesOnAddressChange(this, event.target);
             this.searchController()?.acceptManualInput();
+            this.clearCard();
             if (this.hasLocationIdTarget) {
                 this.locationIdTarget.value = '';
                 this.locationIdTarget.dispatchEvent(new Event('change', { bubbles: true }));
             }
             if (this.hasLinkedTarget) this.linkedTarget.value = '0';
             this.clearLocationProof();
-            this.clearCard();
         } else if (event && !this._restoringSelection && this.hasLocationIdTarget && event.target === this.locationIdTarget && !this.locationIdTarget.value) {
             if (this.hasLinkedTarget) this.linkedTarget.value = '0';
             this.clearLocationProof();
             this.clearCard();
         }
         const hasCatalogSelection = this.hasLocationIdTarget && this.locationIdTarget.value !== '';
-        if (this.hasReferenceFieldsTarget) this.referenceFieldsTarget.disabled = hasCatalogSelection;
+        const seen = this.seenAddressInput()?.value;
+        const values = this.read();
+        const manualAddress = Boolean(this.manualWithoutSeen || (seen && addressFields.map(field => values[field] ?? '').join('|') !== seen));
+        const linkedSelection = hasCatalogSelection && (!this.hasLinkedTarget || this.linkedTarget.value === '1');
+        if (this.hasReferenceFieldsTarget) this.referenceFieldsTarget.disabled = this.cardValue ? linkedSelection && !manualAddress : hasCatalogSelection;
         if (this.cardValue) {
-            const seen = this.seenAddressInput()?.value;
-            const values = this.read();
-            const address = addressFields.map(field => values[field] ?? '').join('|');
-            const manualAddress = seen && address !== seen;
             for (const coordinate of coordinates) {
-                if (this.hasTarget(coordinate)) this[`${coordinate}Target`].readOnly = hasCatalogSelection && !manualAddress && (!this.hasLinkedTarget || this.linkedTarget.value === '1');
+                if (this.hasTarget(coordinate)) this[`${coordinate}Target`].readOnly = linkedSelection && !manualAddress;
             }
         }
-        if (this.hasSearchInputTarget && !hasCatalogSelection && (!event || this.isAddressField(event.target))) {
+        if (!this.cardValue && this.hasSearchInputTarget && !hasCatalogSelection && (!event || this.isAddressField(event.target))) {
             this.searchInputTarget.value = this.manualAddressText();
         }
         this.toggleManualFlag(hasCatalogSelection);
@@ -276,6 +397,7 @@ export default class extends Controller {
         const proof = this.locationProofInput();
         if (proof) proof.value = '';
         row.dataset.tripLocationId = '';
+        row.dataset.tripAddress = '';
         updateLocationCard(row.querySelector('[data-location-card="destination"]'), {}, row.closest('.wb-sheet-screen'));
     }
 

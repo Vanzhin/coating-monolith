@@ -109,9 +109,9 @@
                         {% endembed %}
                     </div>
                     {% else %}
-                    <form method="post" action="{{ path('app_cabinet_waybills_profile_edit', {tab: 'base'}) }}">
+                    <form method="post" action="{{ path('app_cabinet_waybills_profile_edit', {tab: 'base'}) }}" data-controller="location-fields" data-action="submit->location-fields#submitWithCoordinates" data-location-fields-skip-selected-coordinates-value="true">
                         <input type="hidden" name="_token" value="{{ csrf_token('waybills_driver_profile') }}">
-                        <div class="row g-2">{% include 'cabinet/waybill/location/_fields.html.twig' with {name: 'base', location: data.base, key: 'driver-base', settlementTypes: settlementTypes, styled: true, referenceOnly: true, proofName: 'base[locationProof]', proofValue: data.base.locationProof|default(''), newLocation: not data.base.id|default('')} %}</div>
+                        <div class="row g-2">{% include 'cabinet/waybill/location/_fields.html.twig' with {name: 'base', location: data.base, key: 'driver-base', settlementTypes: settlementTypes, styled: true, referenceOnly: true, proofName: 'base[locationProof]', proofValue: data.base.locationProof|default(''), newLocation: not data.base.id|default(''), locationFieldsOnForm: true} %}</div>
                         <div class="mt-3"><button type="submit" class="btn btn-primary">Сохранить базовый адрес</button>{% if profile.routeSettings.base %} <a class="btn btn-outline-secondary" href="{{ path('app_cabinet_waybills_profile_edit', {tab: 'base'}) }}">Отмена</a>{% endif %}</div>
                     </form>
                     {% endif %}

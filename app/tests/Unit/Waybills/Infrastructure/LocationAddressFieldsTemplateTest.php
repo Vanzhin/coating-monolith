@@ -105,6 +105,26 @@ final class LocationAddressFieldsTemplateTest extends TestCase
         self::assertCount(1, $fields->filter('input[name="base[id]"][data-location-fields-target="locationId"]'));
     }
 
+    public function test_trip_search_uses_server_address_without_constructing_one_from_fields(): void
+    {
+        $twig = new Environment(new FilesystemLoader(__DIR__.'/../../../../src/Shared/Infrastructure/Templates'), ['strict_variables' => true]);
+        $twig->addFunction(new TwigFunction('path', static fn (string $route): string => '/'.$route));
+        $twig->addFunction(new TwigFunction('csrf_token', static fn (string $id): string => $id));
+        $context = [
+            'settlementTypes' => SettlementType::cases(), 'name' => 'trips[0]', 'key' => 'trip-0', 'card' => true,
+            'location' => ['country' => 'Россия', 'city' => 'Омск', 'street' => 'Мира', 'house' => '1'],
+        ];
+
+        $fields = new Crawler($twig->render('cabinet/waybill/location/_fields.html.twig', $context));
+        self::assertSame('', $fields->filter('[data-location-fields-target="searchInput"]')->attr('value') ?? '');
+        self::assertSame('address', $fields->filter('[data-location-fields-target="searchInput"]')->attr('data-typeahead-main-field-value'));
+        self::assertSame('Мира', $fields->filter('[data-location-fields-target="street"]')->attr('value'));
+
+        $context['location']['address'] = 'Россия, г. Омск, просп. Мира, д. 1';
+        $fields = new Crawler($twig->render('cabinet/waybill/location/_fields.html.twig', $context));
+        self::assertSame($context['location']['address'], $fields->filter('[data-location-fields-target="searchInput"]')->attr('value'));
+    }
+
     public function test_route_modal_binds_search_address_and_proof_to_one_component(): void
     {
         $twig = new Environment(new FilesystemLoader(__DIR__.'/../../../../src/Shared/Infrastructure/Templates'), ['strict_variables' => true]);

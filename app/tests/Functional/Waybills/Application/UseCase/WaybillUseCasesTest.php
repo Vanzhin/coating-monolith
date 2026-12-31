@@ -108,6 +108,8 @@ final class WaybillUseCasesTest extends KernelTestCase
     private string $owner;
     private string $other;
     private string $actor = '';
+    /** @var list<string> */
+    private array $fixtureLocationIds;
 
     protected function setUp(): void
     {
@@ -119,10 +121,13 @@ final class WaybillUseCasesTest extends KernelTestCase
         self::assertSame('test_db', $connection->getParams()['host'] ?? null);
         self::assertSame('app_test', $connection->getParams()['dbname'] ?? null);
         $connection->executeStatement('CREATE TEMPORARY TABLE audit_tracked_class (id UUID PRIMARY KEY, entity_class TEXT NOT NULL, fields JSON NOT NULL)');
+        $connection->executeStatement('SET search_path TO pg_temp');
         foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000003::class, Version20261121000004::class, Version20261121000005::class, Version20261121000006::class, Version20261121000007::class, Version20261121000008::class, Version20261121000009::class, Version20261121000010::class, Version20261122000000::class, Version20261122000001::class, Version20261130000000::class, Version20261208000000::class, Version20261210000000::class, Version20261212000000::class] as $migrationClass) {
             $this->applyTemporaryMigration($migrationClass);
         }
         $this->applyTemporaryMigration(\App\Shared\Infrastructure\Database\Migrations\Version20261224000000::class);
+        $this->applyTemporaryMigration(\App\Shared\Infrastructure\Database\Migrations\Version20261230000000::class);
+        $connection->executeStatement('SET search_path TO pg_temp, public');
         $this->commands = $container->get(CommandBusInterface::class);
         $this->queries = $container->get(QueryBusInterface::class);
         $this->vehicles = $container->get(VehicleRepositoryInterface::class);
@@ -132,8 +137,9 @@ final class WaybillUseCasesTest extends KernelTestCase
         $this->locationSigner = $container->get(LocationSnapshotSigner::class);
         $this->owner = (string) Uuid::v7();
         $this->other = (string) Uuid::v7();
-        $profile = $this->profile($this->owner, 'Клиент');
+        $profile = $this->profile($this->owner, 'Направление водителя');
         $this->profile($this->other, 'Другой клиент');
+        $this->fixtureLocationIds = $connection->fetchFirstColumn('SELECT id FROM waybills_location ORDER BY id');
         $this->vehicle = new Vehicle(Uuid::v7(), 'Автомобиль', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), self::address('База'), 100, BigDecimal::of(10));
         $this->vehicle->enter($profile);
         $this->vehicles->add($this->vehicle);
@@ -347,7 +353,7 @@ final class WaybillUseCasesTest extends KernelTestCase
         self::assertSame(7, $sheet->getNumber());
         self::assertSame($newLocationId, (string) $sheet->trips()[0]->destination->location->id);
         self::assertSame(8, $this->waybills->suggestedNumber($this->owner));
-        self::assertSame(2, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM waybills_location'));
+        self::assertSame(2, $this->addedLocationCount());
 
         self::assertSame($id, $this->commands->execute(new DeleteWaybillCommand($id, 2))->id);
         $next = $this->createWaybill($this->vehicle->getId(), $period, 110, $this->fuel(), true, 100, '10', null, [], null,
@@ -357,13 +363,13 @@ final class WaybillUseCasesTest extends KernelTestCase
         self::assertSame(8, $sheet->getNumber());
         self::assertSame($locationId, (string) $sheet->trips()[0]->destination->location->id);
         self::assertSame(9, $this->waybills->suggestedNumber($this->owner));
-        self::assertSame(2, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM waybills_location'));
+        self::assertSame(2, $this->addedLocationCount());
     }
 
     public function test_existing_location_and_unchanged_number_do_not_reset_an_advanced_counter(): void
     {
         $period = $this->period('2026-10-01', '2026-10-10');
-        $address = new CatalogLocation(Uuid::v7(), $this->owner, self::address('Известная точка'), new \DateTimeImmutable());
+        $address = new CatalogLocation(Uuid::v7(), $this->profileFor($this->owner), self::address('Известная точка'), new \DateTimeImmutable());
         $this->em->persist($address);
         $this->em->flush();
         $id = $this->createWaybill($this->vehicle->getId(), $period, fuel: $this->fuel(), number: 41);
@@ -375,7 +381,7 @@ final class WaybillUseCasesTest extends KernelTestCase
         self::assertSame(7, $sheet->getNumber());
         self::assertSame($address->getId(), (string) $sheet->trips()[0]->destination->location->id);
         self::assertSame(8, $this->waybills->suggestedNumber($this->owner));
-        self::assertSame(1, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM waybills_location'));
+        self::assertSame(1, $this->addedLocationCount());
 
         $this->em->getConnection()->executeStatement('UPDATE waybills_driver_profile SET next_waybill_number = 19 WHERE owner_id = ?', [$this->owner]);
         $trip = $sheet->trips()[0];
@@ -470,7 +476,7 @@ final class WaybillUseCasesTest extends KernelTestCase
         self::assertTrue($this->em->isOpen());
         self::assertFalse($this->em->contains($sheet));
         $this->em->flush();
-        self::assertSame(0, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM waybills_location'));
+        self::assertSame(0, $this->addedLocationCount());
         self::assertSame(0, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM waybills_route_log'));
         self::assertSame(42, $this->waybills->suggestedNumber($this->owner));
         $restored = $this->waybills->findOneById($id);
@@ -499,7 +505,7 @@ final class WaybillUseCasesTest extends KernelTestCase
         self::assertSame(41, (int) $this->em->getConnection()->fetchOne('SELECT number FROM waybills_waybill WHERE id = ?', [$id]));
         self::assertSame(2, (int) $this->em->getConnection()->fetchOne('SELECT version FROM waybills_waybill WHERE id = ?', [$id]));
         self::assertSame(42, $this->waybills->suggestedNumber($this->owner));
-        self::assertSame(0, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM waybills_location'));
+        self::assertSame(0, $this->addedLocationCount());
     }
 
     public function test_bus_rolls_back_and_clears_the_manager_if_its_final_flush_fails(): void
@@ -534,7 +540,7 @@ final class WaybillUseCasesTest extends KernelTestCase
         self::assertTrue($this->em->isOpen());
         self::assertFalse($this->em->contains($sheet));
         $this->em->flush();
-        self::assertSame(0, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM waybills_location'));
+        self::assertSame(0, $this->addedLocationCount());
         self::assertSame(41, (int) $this->em->getConnection()->fetchOne('SELECT number FROM waybills_waybill WHERE id = ?', [$id]));
         self::assertSame(1, (int) $this->em->getConnection()->fetchOne('SELECT version FROM waybills_waybill WHERE id = ?', [$id]));
         self::assertSame(42, $this->waybills->suggestedNumber($this->owner));
@@ -715,7 +721,7 @@ final class WaybillUseCasesTest extends KernelTestCase
         $connection = $this->em->getConnection();
         $before = $connection->fetchAllAssociative('SELECT * FROM waybills_waybill ORDER BY id');
         $counter = $this->waybills->suggestedNumber($this->owner);
-        $locations = (int) $connection->fetchOne('SELECT COUNT(*) FROM waybills_location');
+        $locations = $this->addedLocationCount();
         $connection->executeStatement(<<<'SQL'
             CREATE FUNCTION pg_temp.reject_waybill_write_at_commit() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN
@@ -734,7 +740,7 @@ final class WaybillUseCasesTest extends KernelTestCase
         self::assertFalse($connection->isTransactionActive());
         self::assertSame($before, $connection->fetchAllAssociative('SELECT * FROM waybills_waybill ORDER BY id'));
         self::assertSame($counter, $this->waybills->suggestedNumber($this->owner));
-        self::assertSame($locations, (int) $connection->fetchOne('SELECT COUNT(*) FROM waybills_location'));
+        self::assertSame($locations, $this->addedLocationCount());
         self::assertSame(0, (int) $connection->fetchOne("SELECT COUNT(*) FROM waybills_fuel_operation WHERE type = 'reconciliation'"));
         if (null !== $sheet) {
             self::assertFalse($this->em->contains($sheet));
@@ -761,12 +767,12 @@ final class WaybillUseCasesTest extends KernelTestCase
     public function test_delete_flush_failure_rolls_back_and_closed_manager_can_be_replaced(): void
     {
         $id = $this->createWaybill($this->vehicle->getId(), $this->period('2026-10-01', '2026-10-10'), fuel: $this->fuel());
-        $locationId = Uuid::v7();
-        $location = new CatalogLocation($locationId, $this->owner, self::address('Точка'), new \DateTimeImmutable());
+        $profile = $this->profileFor($this->owner);
+        $location = new CatalogLocation(Uuid::v7(), $profile, self::address('Точка'), new \DateTimeImmutable());
         $this->em->persist($location);
         $this->em->flush();
-        $this->em->detach($location);
-        $this->em->persist(new CatalogLocation($locationId, $this->owner, self::address('Дубликат'), new \DateTimeImmutable()));
+        // Разные UUID проходят identity map, но совпадающий адрес нарушает уникальный индекс при flush.
+        $this->em->persist(new CatalogLocation(Uuid::v7(), $profile, self::address('Точка'), new \DateTimeImmutable()));
         $connection = $this->em->getConnection();
 
         try {
@@ -946,7 +952,7 @@ final class WaybillUseCasesTest extends KernelTestCase
             $this->em->flush();
             self::assertSame(0, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM waybills_waybill'));
             self::assertSame(0, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM waybills_route_log'));
-            self::assertSame(0, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM waybills_location'));
+            self::assertSame(0, $this->addedLocationCount());
             self::assertSame(1, (int) $this->em->getConnection()->fetchOne('SELECT next_waybill_number FROM waybills_driver_profile WHERE owner_id = ?', [$this->owner]));
             try {
                 $this->em->getConnection()->transactional(fn () => (static::getContainer()->get(CreateWaybillCommandHandler::class))($command));
@@ -956,7 +962,7 @@ final class WaybillUseCasesTest extends KernelTestCase
                 $this->em->flush();
                 self::assertSame(0, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM waybills_waybill'));
                 self::assertSame(0, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM waybills_route_log'));
-                self::assertSame(0, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM waybills_location'));
+                self::assertSame(0, $this->addedLocationCount());
                 self::assertSame(1, (int) $this->em->getConnection()->fetchOne('SELECT next_waybill_number FROM waybills_driver_profile WHERE owner_id = ?', [$this->owner]));
             }
         }
@@ -1016,7 +1022,7 @@ final class WaybillUseCasesTest extends KernelTestCase
             }
         }
         self::assertSame(0, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM waybills_waybill'));
-        self::assertSame(0, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM waybills_location'));
+        self::assertSame(0, $this->addedLocationCount());
 
         $this->authenticateAs($this->other);
         $denied = $this->queries->execute($query);
@@ -1027,7 +1033,7 @@ final class WaybillUseCasesTest extends KernelTestCase
 
     public function test_route_preview_does_not_flush_unrelated_pending_location(): void
     {
-        $pending = new CatalogLocation(Uuid::v7(), $this->owner, self::address('Несохранённая'), new \DateTimeImmutable());
+        $pending = new CatalogLocation(Uuid::v7(), $this->profileFor($this->owner), self::address('Несохранённая'), new \DateTimeImmutable());
         $this->em->persist($pending);
         $input = $this->createWaybillInput($this->period('2026-10-01', '2026-10-10'), odometerEnd: 160, routePresent: true);
 
@@ -1046,7 +1052,7 @@ final class WaybillUseCasesTest extends KernelTestCase
 
     public function test_fill_route_accepts_foreign_full_address_through_query_bus(): void
     {
-        $foreign = new CatalogLocation(Uuid::v7(), $this->other, new Location('Россия', new Settlement('Чужая', SettlementType::City), 'Транспортная', '1', latitude: 55.7, longitude: 37.6), new \DateTimeImmutable());
+        $foreign = new CatalogLocation(Uuid::v7(), $this->profileFor($this->other), new Location('Россия', new Settlement('Чужая', SettlementType::City), 'Транспортная', '1', latitude: 55.7, longitude: 37.6), new \DateTimeImmutable());
         $this->em->persist($foreign);
         $this->em->flush();
         $address = $foreign->snapshot();
@@ -1064,13 +1070,13 @@ final class WaybillUseCasesTest extends KernelTestCase
 
         self::assertTrue($result->isSuccess(), $result->getError()->message ?? '');
         self::assertSame(0, (int) $connection->fetchOne('SELECT COUNT(*) FROM waybills_waybill'));
-        self::assertSame(1, (int) $connection->fetchOne('SELECT COUNT(*) FROM waybills_location'));
+        self::assertSame(1, $this->addedLocationCount());
     }
 
     #[DataProvider('foreignTripAddresses')]
     public function test_creation_accepts_foreign_location_without_changing_catalog(bool $reference): void
     {
-        $foreign = new CatalogLocation(Uuid::v7(), $this->other, new Location('Россия', new Settlement('Чужая', SettlementType::City), 'Транспортная', '1', latitude: 55.7, longitude: 37.6), new \DateTimeImmutable());
+        $foreign = new CatalogLocation(Uuid::v7(), $this->profileFor($this->other), new Location('Россия', new Settlement('Чужая', SettlementType::City), 'Транспортная', '1', latitude: 55.7, longitude: 37.6), new \DateTimeImmutable());
         $this->em->persist($foreign);
         $this->em->flush();
         $address = $foreign->snapshot();
@@ -1105,14 +1111,14 @@ final class WaybillUseCasesTest extends KernelTestCase
 
     public function test_location_search_returns_only_current_users_catalog(): void
     {
-        $this->em->getConnection()->executeStatement('CREATE EXTENSION IF NOT EXISTS pg_trgm');
-        $own = new CatalogLocation(Uuid::v7(), $this->owner, self::address('Общая строка поиска'), new \DateTimeImmutable());
-        $foreign = new CatalogLocation(Uuid::v7(), $this->other, self::address('Общая строка поиска', 'Другая'), new \DateTimeImmutable());
+        // Короткие слова проверяют фильтрацию владельца без зависимости от pg_trgm; fuzzy-поиск проверяется отдельно.
+        $own = new CatalogLocation(Uuid::v7(), $this->profileFor($this->owner), self::address('Наш дом сад'), new \DateTimeImmutable());
+        $foreign = new CatalogLocation(Uuid::v7(), $this->profileFor($this->other), self::address('Наш дом сад', 'Другая'), new \DateTimeImmutable());
         $this->em->persist($own);
         $this->em->persist($foreign);
         $this->em->flush();
 
-        $result = $this->queries->execute(new GetPagedLocationsQuery(new LocationFilter($this->other, 'Общая строка поиска', Pager::fromPage(1, 10))));
+        $result = $this->queries->execute(new GetPagedLocationsQuery(new LocationFilter($this->other, 'Наш дом сад', Pager::fromPage(1, 10))));
 
         self::assertCount(1, $result->items);
         self::assertSame($own->getId(), $result->items[0]->getId());
@@ -1120,8 +1126,8 @@ final class WaybillUseCasesTest extends KernelTestCase
 
     public function test_form_locations_query_uses_waybill_access_and_returns_application_data(): void
     {
-        $own = new CatalogLocation(Uuid::v7(), $this->owner, self::address('Своя'), new \DateTimeImmutable());
-        $foreign = new CatalogLocation(Uuid::v7(), $this->other, self::address('Чужая'), new \DateTimeImmutable());
+        $own = new CatalogLocation(Uuid::v7(), $this->profileFor($this->owner), self::address('Своя'), new \DateTimeImmutable());
+        $foreign = new CatalogLocation(Uuid::v7(), $this->profileFor($this->other), self::address('Чужая'), new \DateTimeImmutable());
         $this->em->persist($own);
         $this->em->persist($foreign);
         $this->em->flush();
@@ -1197,12 +1203,13 @@ final class WaybillUseCasesTest extends KernelTestCase
     {
         $id = $this->seedSelectedDestination();
         $this->commands->execute(new AddDriverDestinationCommand(new Destination(self::address('Дальнее'), 40)));
-        $profile = $this->profiles->findOneById($this->vehicle->driver()->getId());
-        [$first, $second] = $profile->getDestinations();
-        $profile->replaceDestinations($second, $first);
-        $this->profiles->add($profile);
+        // Порядок направлений задаётся UUID записей, а не порядком массива снимков.
+        $this->em->getConnection()->executeStatement(
+            "UPDATE waybills_driver_destination SET id = CASE WHEN location_id = ? THEN 'ffffffff-ffff-4fff-8fff-ffffffffffff'::uuid ELSE '00000000-0000-4000-8000-000000000001'::uuid END WHERE location_id IN (SELECT id FROM waybills_location WHERE profile_id = ?)",
+            [$id, $this->vehicle->driver()->getId()],
+        );
         $this->em->clear();
-        $locationsBefore = (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM waybills_location');
+        $locationsBefore = $this->addedLocationCount();
 
         $result = $this->queries->execute(new PreviewWaybillRouteQuery(
             $this->vehicle->getId(),
@@ -1216,7 +1223,7 @@ final class WaybillUseCasesTest extends KernelTestCase
             self::assertSame($id, (string) $used['location']['id']);
         }
         self::assertSame(0, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM waybills_waybill'));
-        self::assertSame($locationsBefore, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM waybills_location'));
+        self::assertSame($locationsBefore, $this->addedLocationCount());
     }
 
     public function test_fill_route_include_selection_uses_only_selected_direction(): void
@@ -1272,10 +1279,11 @@ final class WaybillUseCasesTest extends KernelTestCase
     public function test_fill_route_rejects_ambiguous_id_in_profile(): void
     {
         $id = $this->seedSelectedDestination();
-        $profile = $this->profiles->findOneById($this->vehicle->driver()->getId());
-        $destination = $profile->getDestinations()[0];
-        $profile->replaceDestinations($destination, new Destination($destination->location, 30));
-        $this->profiles->add($profile);
+        // Проверяем защиту от неоднозначности в уже повреждённых данных, обходя инвариант домена.
+        $this->em->getConnection()->executeStatement(
+            'INSERT INTO waybills_driver_destination (id, location_id, distance) VALUES (?, ?, ?)',
+            [(string) Uuid::v7(), $id, 30],
+        );
         $this->em->clear();
         $result = $this->queries->execute(new PreviewWaybillRouteQuery(
             $this->vehicle->getId(),
@@ -1636,7 +1644,7 @@ final class WaybillUseCasesTest extends KernelTestCase
     {
         $period = $this->period('2026-10-01', '2026-10-10');
         $id = $this->createWaybill($this->vehicle->getId(), $period, fuel: $this->fuel());
-        $pending = new CatalogLocation(Uuid::v7(), $this->owner, self::address('Несохранённая'), new \DateTimeImmutable());
+        $pending = new CatalogLocation(Uuid::v7(), $this->profileFor($this->owner), self::address('Несохранённая'), new \DateTimeImmutable());
         $this->em->persist($pending);
         $command = $updating
             ? self::updateWaybillCommand($id, 1, $period, null, $this->fuel(), false)
@@ -1673,7 +1681,7 @@ final class WaybillUseCasesTest extends KernelTestCase
         if ('linked' === $state) {
             $pending = $this->em->find(CatalogLocation::class, $linkedId);
         } else {
-            $pending = new CatalogLocation(Uuid::v7(), $this->owner, self::address('Посторонняя'), new \DateTimeImmutable());
+            $pending = new CatalogLocation(Uuid::v7(), $this->profileFor($this->owner), self::address('Посторонняя'), new \DateTimeImmutable());
             $this->em->persist($pending);
             if ('insert' !== $state) {
                 $this->em->flush();
@@ -1845,13 +1853,11 @@ final class WaybillUseCasesTest extends KernelTestCase
     {
         $profile = $this->vehicle->driver();
         self::assertInstanceOf(DriverProfile::class, $profile);
-        $location = new CatalogLocation(Uuid::v7(), $this->owner, self::address('Клиент'), new \DateTimeImmutable());
-        $this->em->persist($location);
-        $profile->replaceDestinations(new Destination($location->snapshot(), 15));
-        $this->em->flush();
+        $id = $profile->getDestinations()[0]->location->id;
+        self::assertNotNull($id);
         $this->em->clear();
 
-        return $location->getId();
+        return (string) $id;
     }
 
     private function locationProof(Uuid $id): string
@@ -1869,10 +1875,33 @@ final class WaybillUseCasesTest extends KernelTestCase
 
     private function profile(string $owner, string $destination): DriverProfile
     {
-        $profile = new DriverProfile(Uuid::v7(), $owner, new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), self::address('База'), new Destination(self::address($destination), 15));
+        $profile = new DriverProfile(Uuid::v7(), $owner, new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'));
+        $base = new CatalogLocation(Uuid::v7(), $profile, self::address('База'), new \DateTimeImmutable());
+        $point = new CatalogLocation(Uuid::v7(), $profile, self::address($destination), new \DateTimeImmutable());
+        $profile->changeBase($base);
+        $profile->addDestination($point, new PositiveNumber(15));
+        $this->em->persist($base);
+        $this->em->persist($point);
         $this->profiles->add($profile);
 
         return $profile;
+    }
+
+    private function profileFor(string $owner): DriverProfile
+    {
+        $profile = $this->profiles->findByFilter(new ProfileFilter($owner, Pager::fromPage(1, 1)))->items[0] ?? null;
+        self::assertInstanceOf(DriverProfile::class, $profile);
+
+        return $profile;
+    }
+
+    private function addedLocationCount(): int
+    {
+        $placeholders = implode(', ', array_fill(0, count($this->fixtureLocationIds), '?'));
+        $connection = $this->em->getConnection();
+        self::assertSame($this->fixtureLocationIds, $connection->fetchFirstColumn('SELECT id FROM waybills_location WHERE id IN ('.$placeholders.') ORDER BY id', $this->fixtureLocationIds));
+
+        return (int) $connection->fetchOne('SELECT COUNT(*) FROM waybills_location WHERE id NOT IN ('.$placeholders.')', $this->fixtureLocationIds);
     }
 
     private function fuel(): Fuel
@@ -1895,6 +1924,7 @@ final class WaybillUseCasesTest extends KernelTestCase
         try {
             foreach ($migration->getSql() as $query) {
                 $sql = str_replace('CREATE TABLE IF NOT EXISTS', 'CREATE TEMPORARY TABLE IF NOT EXISTS', $query->getStatement());
+                $sql = str_replace('CREATE TABLE waybills_driver_destination', 'CREATE TEMPORARY TABLE waybills_driver_destination', $sql);
                 $sql = str_replace('waybills_location_address_hash', 'pg_temp.waybills_location_address_hash', $sql);
                 $connection->executeStatement($sql, $query->getParameters(), $query->getTypes());
             }

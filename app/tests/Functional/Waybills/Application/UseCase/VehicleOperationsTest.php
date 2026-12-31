@@ -8,7 +8,10 @@ use App\Shared\Application\Command\CommandBusInterface;
 use App\Shared\Application\Query\QueryBusInterface;
 use App\Shared\Domain\Aggregate\ValueObject\Email;
 use App\Shared\Domain\Aggregate\ValueObject\PositiveNumber;
+use App\Shared\Domain\Audit\TrackedClassRepositoryInterface;
 use App\Shared\Domain\Security\AuthUserInterface;
+use App\Shared\Domain\ValueObject\FullName;
+use App\Shared\Infrastructure\Audit\CachedAuditPolicy;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Shared\Infrastructure\Exception\ForbiddenException;
 use App\Waybills\Application\DTO\VehicleListItem;
@@ -16,6 +19,8 @@ use App\Waybills\Application\UseCase\Command\CreateVehicle\CreateVehicleCommand;
 use App\Waybills\Application\UseCase\Command\UpdateVehicle\UpdateVehicleCommand;
 use App\Waybills\Application\UseCase\Query\GetPagedVehicles\GetPagedVehiclesQuery;
 use App\Waybills\Application\UseCase\Query\GetPagedVehicles\GetPagedVehiclesResult;
+use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
+use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Settlement;
 use App\Waybills\Domain\Aggregate\Route\SettlementType;
@@ -23,9 +28,12 @@ use App\Waybills\Domain\Aggregate\Vehicle\FuelType;
 use App\Waybills\Domain\Aggregate\Vehicle\VehicleType;
 use App\Waybills\Domain\Repository\VehicleRepositoryInterface;
 use Brick\Math\BigDecimal;
+use Doctrine\DBAL\Schema\Schema;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Security\Core\Authentication\Token\PreAuthenticatedToken;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 use Symfony\Component\Uid\Uuid;
@@ -41,18 +49,39 @@ final class VehicleOperationsTest extends KernelTestCase
     {
         self::bootKernel();
         $container = static::getContainer();
+        $container->set(CachedAuditPolicy::class, new CachedAuditPolicy($container->get(TrackedClassRepositoryInterface::class), new ArrayAdapter()));
         $this->commands = $container->get(CommandBusInterface::class);
         $this->queries = $container->get(QueryBusInterface::class);
         $this->vehicles = $container->get(VehicleRepositoryInterface::class);
         $this->em = $container->get(EntityManagerInterface::class);
-        $this->em->getConnection()->beginTransaction();
+        $connection = $this->em->getConnection();
+        self::assertSame('test_db', $connection->getParams()['host'] ?? null);
+        self::assertSame('app_test', $connection->getParams()['dbname'] ?? null);
+        $connection->executeStatement('CREATE TEMPORARY TABLE audit_tracked_class (id UUID PRIMARY KEY, entity_class TEXT NOT NULL, fields JSON NOT NULL)');
+        $connection->executeStatement('SET search_path TO pg_temp');
+        foreach (['20261121000000', '20261121000001', '20261121000002', '20261121000003', '20261121000004', '20261121000005', '20261121000006', '20261121000007', '20261121000008', '20261121000009', '20261121000010', '20261122000000', '20261122000001', '20261130000000', '20261208000000', '20261210000000', '20261212000000', '20261224000000', '20261230000000'] as $version) {
+            $class = 'App\\Shared\\Infrastructure\\Database\\Migrations\\Version'.$version;
+            $migration = new $class($connection, new NullLogger());
+            $migration->up(new Schema());
+            $connection->transactional(function () use ($migration, $connection): void {
+                foreach ($migration->getSql() as $query) {
+                    $sql = str_replace('CREATE TABLE IF NOT EXISTS', 'CREATE TEMPORARY TABLE IF NOT EXISTS', $query->getStatement());
+                    $sql = str_replace('CREATE TABLE waybills_driver_destination', 'CREATE TEMPORARY TABLE waybills_driver_destination', $sql);
+                    $sql = str_replace('waybills_location_address_hash', 'pg_temp.waybills_location_address_hash', $sql);
+                    $connection->executeStatement($sql, $query->getParameters(), $query->getTypes());
+                }
+            });
+        }
+        $profile = new DriverProfile(Uuid::v7(), '01ARZ3NDEKTSV4RRFFQ69G5FAV', new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'));
+        $this->em->persist($profile);
+        $this->em->flush();
         $this->authenticateAs('01ARZ3NDEKTSV4RRFFQ69G5FAV');
     }
 
     protected function tearDown(): void
     {
-        if ($this->em->getConnection()->isTransactionActive()) {
-            $this->em->getConnection()->rollBack();
+        if (isset($this->em)) {
+            $this->em->getConnection()->close();
         }
         parent::tearDown();
     }

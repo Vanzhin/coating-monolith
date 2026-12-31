@@ -8,11 +8,13 @@
         {% if field == 'cityType' %}
             <select id="{{ fieldId }}" {% if includeNames|default(true) %}name="{{ fieldName }}"{% endif %} class="{{ styled ? 'wb-field-control' : 'form-select' }}" data-{{ targetController }}-target="{{ field }}" {% if targetController != 'location-fields' %}data-location-fields-target="{{ field }}"{% endif %} data-default-city-type="{{ defaultCityType }}" {% if inputAction|default('') %}data-action="{{ inputAction }}"{% endif %}>
                 <option value="">Не указан</option>
+                {% if preserveInvalidTypes|default(false) and values[field]|default('') is not empty and not enum('App\\Waybills\\Domain\\Aggregate\\Route\\SettlementType').tryFrom(values[field]) %}<option value="{{ values[field] }}" selected>Некорректное значение: {{ values[field] }}</option>{% endif %}
                 {% for type in settlementTypes %}<option value="{{ type.value }}" data-abbreviation="{{ type.abbreviation }}" {% if (newLocation|default(false) ? defaultCityType : values[field]|default('')) == type.value %}selected{% endif %}>{{ type.label }}{% if abbreviations|default(true) %} ({{ type.abbreviation }}){% endif %}</option>{% endfor %}
             </select>
         {% elseif field == 'streetType' %}
             <select id="{{ fieldId }}" {% if includeNames|default(true) %}name="{{ fieldName }}"{% endif %} class="{{ styled ? 'wb-field-control' : 'form-select' }}" data-{{ targetController }}-target="{{ field }}" {% if targetController != 'location-fields' %}data-location-fields-target="{{ field }}"{% endif %} {% if inputAction|default('') %}data-action="{{ inputAction }}"{% endif %}>
                 <option value="">Не указан</option>
+                {% if preserveInvalidTypes|default(false) and values[field]|default('') is not empty and not enum('App\\Waybills\\Domain\\Aggregate\\Route\\StreetType').tryFrom(values[field]) %}<option value="{{ values[field] }}" selected>Некорректное значение: {{ values[field] }}</option>{% endif %}
                 {% for type in enum('App\\Waybills\\Domain\\Aggregate\\Route\\StreetType').cases() %}<option value="{{ type.value }}" data-abbreviation="{{ type.abbreviation() }}" {% if values[field]|default('') == type.value %}selected{% endif %}>{{ type.label() }} ({{ type.abbreviation() }})</option>{% endfor %}
             </select>
         {% else %}

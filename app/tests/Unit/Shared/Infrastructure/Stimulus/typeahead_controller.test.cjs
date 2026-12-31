@@ -165,6 +165,17 @@ test('ordinary typeaheads keep their existing result and auxiliary layout', () =
     controller.disconnect();
 });
 
+test('address main field keeps the server address and falls back to the suggestion label', () => {
+    const controller = connectedTypeahead('trips[0][locationId]', '', '');
+    controller.mainFieldValue = 'address';
+    controller._choose({ id: '1', address: 'Россия, г. Омск, ул. Мира, д. 1', title: 'Россия, г. Омск, ул. Мира, д. 1, Склад' });
+    assert.equal(controller.element.value, 'Россия, г. Омск, ул. Мира, д. 1');
+    assert.equal(controller._hiddenTitle.value, controller.element.value);
+    controller._choose({ source: 'dadata', label: 'Омск, Мира, 1' });
+    assert.equal(controller.element.value, 'Омск, Мира, 1');
+    controller.disconnect();
+});
+
 test('selection without an id never writes undefined to the hidden input', () => {
     const controller = connectedTypeahead('locationId', 'old-id', 'Old');
     controller.requireSelectionValue = true;

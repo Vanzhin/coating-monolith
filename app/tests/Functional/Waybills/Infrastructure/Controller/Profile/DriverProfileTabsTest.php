@@ -157,4 +157,51 @@ final class DriverProfileTabsTest extends WebTestCase
         self::assertSame(0, (int) $connection->fetchOne('SELECT COUNT(*) FROM waybills_driver_destination'));
         self::assertSame(1, (int) $connection->fetchOne('SELECT COUNT(*) FROM waybills_location WHERE id = ?', [$destinationId]));
     }
+
+    public function test_base_and_address_page_still_save_without_coordinates_when_javascript_is_disabled(): void
+    {
+        $crawler = $this->client->request('GET', '/cabinet/waybills/profile/edit');
+        $token = (string) $crawler->filter('form#driver-profile-form input[name="_token"]')->attr('value');
+        $this->client->request('POST', '/cabinet/waybills/profile/edit?tab=driver', [
+            '_token' => $token, 'profileId' => '', 'lastName' => 'Иванов', 'firstName' => 'Иван', 'middleName' => '',
+            'licenseNumber' => '1234567890', 'licenseIssuedAt' => '2020-01-01', 'snils' => '11223344595',
+        ]);
+        self::assertResponseRedirects('/cabinet/waybills/profile/edit?tab=base');
+
+        $crawler = $this->client->request('GET', '/cabinet/waybills/profile/edit?tab=base');
+        $token = (string) $crawler->filter('form input[name="_token"]')->first()->attr('value');
+        $this->client->request('POST', '/cabinet/waybills/profile/edit?tab=base', [
+            '_token' => $token, 'base' => ['country' => 'Россия', 'cityType' => 'city', 'city' => 'Москва', 'streetType' => 'street', 'street' => 'Ленина', 'house' => '1', 'latitude' => '', 'longitude' => ''],
+        ]);
+        self::assertResponseRedirects('/cabinet/waybills/profile/edit?tab=base');
+        $connection = static::getContainer()->get(EntityManagerInterface::class)->getConnection();
+        $id = $connection->fetchOne('SELECT base_location_id FROM waybills_driver_profile');
+        self::assertNotFalse($id);
+        self::assertNull($connection->fetchOne('SELECT latitude FROM waybills_location WHERE id = ?', [$id]));
+        self::assertNull($connection->fetchOne('SELECT longitude FROM waybills_location WHERE id = ?', [$id]));
+
+        $crawler = $this->client->request('GET', '/cabinet/waybill/locations/'.$id.'/edit');
+        self::assertResponseIsSuccessful();
+        $form = $crawler->filter('#location-page-form button[type="submit"]')->form();
+        $form['location[street]'] = 'Садовая';
+        $this->client->submit($form);
+        self::assertResponseRedirects('/cabinet/waybill/locations/'.$id.'/edit');
+        self::assertSame('Садовая', $connection->fetchOne('SELECT street FROM waybills_location WHERE id = ?', [$id]));
+        self::assertNull($connection->fetchOne('SELECT latitude FROM waybills_location WHERE id = ?', [$id]));
+        self::assertNull($connection->fetchOne('SELECT longitude FROM waybills_location WHERE id = ?', [$id]));
+
+        $crawler = $this->client->request('GET', '/cabinet/waybill/locations/'.$id.'/edit');
+        $form = $crawler->filter('#location-page-form button[type="submit"]')->form();
+        $form['location[house]'] = '2';
+        $connection->executeStatement('UPDATE waybills_location SET street = ? WHERE id = ?', ['Центральная', $id]);
+        static::getContainer()->get(EntityManagerInterface::class)->clear();
+        $crawler = $this->client->submit($form);
+        self::assertResponseStatusCodeSame(422);
+        self::assertCount(1, $crawler->filter('#location-conflict-confirm'));
+        $this->client->submit($crawler->filter('#location-conflict-confirm button[type="submit"]')->form());
+        self::assertResponseRedirects('/cabinet/waybill/locations/'.$id.'/edit');
+        self::assertSame('Центральная', $connection->fetchOne('SELECT street FROM waybills_location WHERE id = ?', [$id]));
+        self::assertSame('2', $connection->fetchOne('SELECT house FROM waybills_location WHERE id = ?', [$id]));
+        self::assertNull($connection->fetchOne('SELECT latitude FROM waybills_location WHERE id = ?', [$id]));
+    }
 }

@@ -5,15 +5,19 @@
 {% set inputAction = inputAction|default('') %}
 {% set linkedLocation = linked|default(false) %}
 {% set linkedFieldName = linkedField|default('') %}
-{% set existingTitle = location.title|default([location.country|default(''), location.city|default(''), location.street|default(''), location.house|default(''), location.enterprise|default('')]|filter(value => value)|join(', ')) %}
-<div class="col-12" data-controller="location-fields" data-action="typeahead:selected->location-fields#select typeahead:invalid->location-fields#showSearch input->location-fields#refresh change->location-fields#refresh{% if locationCard %} change->waybill-form#refreshTripLocations{% endif %}" {% if locationCard %}data-location-fields-card-value="true"{% endif %}>
+{% if locationCard %}
+    {% set existingTitle = location.address|default(location.title|default('')) %}
+{% else %}
+    {% set existingTitle = location.title|default([location.country|default(''), location.city|default(''), location.street|default(''), location.house|default(''), location.enterprise|default('')]|filter(value => value)|join(', ')) %}
+{% endif %}
+<div class="col-12" {% if not locationFieldsOnForm|default(false) %}data-controller="location-fields"{% endif %} data-action="typeahead:selected->location-fields#select typeahead:invalid->location-fields#showSearch input->location-fields#refresh change->location-fields#refresh{% if locationCard %} change->waybill-form#refreshTripLocations{% endif %}" {% if locationCard %}data-location-fields-card-value="true"{% endif %}>
     {% if linkedFieldName is not empty %}<input type="hidden" name="{{ linkedFieldName }}" value="{{ linkedLocation ? '1' : '0' }}" data-location-fields-target="linked">{% endif %}
     {% if proofName is defined and proofName is not empty %}<input type="hidden" name="{{ proofName }}" value="{{ proofValue|default('') }}" data-location-fields-target="locationProof">{% endif %}
     {% if locationCard %}
         <details data-location-fields-target="fallbackDetails" open>
             <summary class="wb-trip-manual"><i class="bi bi-chevron-down" aria-hidden="true"></i> Поиск и ручной ввод</summary>
         <div>
-            {% include 'cabinet/waybill/location/_search.html.twig' with {searchId: 'location-search-' ~ key, label: 'Куда', styled: true, target: 'location-fields', hiddenTarget: 'location-fields', hiddenName: name ~ '[' ~ idField ~ ']', existingId: locationId, existingTitle: existingTitle} only %}
+            {% include 'cabinet/waybill/location/_search.html.twig' with {searchId: 'location-search-' ~ key, label: 'Куда', styled: true, target: 'location-fields', hiddenTarget: 'location-fields', hiddenName: name ~ '[' ~ idField ~ ']', existingId: locationId, existingTitle: existingTitle, mainField: 'address'} only %}
             <button type="button" class="wb-trip-manual wb-trip-clear" data-action="click->location-fields#clear" data-location-fields-target="clearButton" hidden><i class="bi bi-trash me-1"></i>Очистить адрес</button>
             <span class="wb-manual-note" data-location-fields-target="manualIndicator" {% if locationId or existingTitle is empty %}hidden{% endif %}>Введён вручную</span>
         </div>
@@ -29,7 +33,7 @@
             </div>
         {% endif %}
         {% if referenceOnly|default(false) %}<fieldset class="row g-2" data-location-fields-target="referenceFields"{% if locationId %} disabled{% endif %}>{% endif %}
-        {% include 'cabinet/waybill/location/_address_fields.html.twig' with {values: location, idPrefix: 'location', idSuffix: '-' ~ key, namePrefix: flatPrefix is defined ? flatPrefix : name, flatNames: flatPrefix is defined, targetController: 'location-fields', styled: styledFields, inputAction: inputAction, newLocation: (newLocation|default(false)) or location.cityType is not defined, settlementTypes: settlementTypes, coordinates: true, coordinatesReadonly: coordinatesReadonly|default(false)} only %}
+        {% include 'cabinet/waybill/location/_address_fields.html.twig' with {values: location, idPrefix: 'location', idSuffix: '-' ~ key, namePrefix: flatPrefix is defined ? flatPrefix : name, flatNames: flatPrefix is defined, targetController: 'location-fields', styled: styledFields, inputAction: inputAction, newLocation: (newLocation|default(false)) or location.cityType is not defined, settlementTypes: settlementTypes, coordinates: true, coordinatesReadonly: coordinatesReadonly|default(false), preserveInvalidTypes: preserveInvalidTypes|default(false)} only %}
         {% if referenceOnly|default(false) %}</fieldset>{% endif %}
     </div>
     {% if locationCard %}</details></details>{% endif %}

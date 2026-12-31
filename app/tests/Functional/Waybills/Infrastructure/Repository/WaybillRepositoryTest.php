@@ -28,6 +28,7 @@ use App\Shared\Infrastructure\Database\Migrations\Version20261212000000;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
+use App\Waybills\Domain\Aggregate\Location\Location as CatalogLocation;
 use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
@@ -97,6 +98,13 @@ final class WaybillRepositoryTest extends KernelTestCase
             }
         }
         $migration = new \App\Shared\Infrastructure\Database\Migrations\Version20261224000000($this->connection, new NullLogger());
+        $migration->up(new Schema());
+        $this->connection->transactional(function () use ($migration): void {
+            foreach ($migration->getSql() as $query) {
+                $this->connection->executeStatement($query->getStatement(), $query->getParameters(), $query->getTypes());
+            }
+        });
+        $migration = new \App\Shared\Infrastructure\Database\Migrations\Version20261230000000($this->connection, new NullLogger());
         $migration->up(new Schema());
         $this->connection->transactional(function () use ($migration): void {
             foreach ($migration->getSql() as $query) {
@@ -756,10 +764,13 @@ final class WaybillRepositoryTest extends KernelTestCase
         $this->connection->transactional(fn () => $this->repository->add($draft));
         $firstDriver = $vehicle->driver();
         self::assertNotNull($firstDriver);
-        $secondDriver = new DriverProfile(Uuid::v7(), 'second', new DriverDetails(FullName::of('Другой', 'водитель'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), $this->location('База'));
+        $secondDriver = new DriverProfile(Uuid::v7(), 'second', new DriverDetails(FullName::of('Другой', 'водитель'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'));
+        $base = new CatalogLocation(Uuid::v7(), $secondDriver, $this->location('База'), new \DateTimeImmutable());
+        $secondDriver->changeBase($base);
         $vehicle->leave($firstDriver);
         $vehicle->enter($secondDriver);
         $this->em->persist($secondDriver);
+        $this->em->persist($base);
         $this->em->flush();
         $next = $this->sheet($vehicle, '2026-11-01', '2026-11-30', owner: 'second');
         $draftId = $draft->getId();
@@ -1026,9 +1037,12 @@ final class WaybillRepositoryTest extends KernelTestCase
         $registration = sprintf('a%03dbc77', ++$this->registrationSequence);
         $base = $this->location('База');
         $vehicle = new Vehicle(Uuid::v7(), 'КамАЗ', new RegistrationNumber($registration), new \DateTimeImmutable('2025-01-01'), $base, 100, BigDecimal::of(10), new PositiveNumber(32.5));
-        $driver = new DriverProfile(Uuid::v7(), 'owner-'.$number, new DriverDetails(FullName::of('Иванов', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01T12:34:56.123456+03:00'), '11223344595'), $base);
+        $driver = new DriverProfile(Uuid::v7(), 'owner-'.$number, new DriverDetails(FullName::of('Иванов', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01T12:34:56.123456+03:00'), '11223344595'));
+        $baseLocation = new CatalogLocation(Uuid::v7(), $driver, $base, new \DateTimeImmutable());
+        $driver->changeBase($baseLocation);
         $vehicle->enter($driver);
         $this->em->persist($driver);
+        $this->em->persist($baseLocation);
         $this->em->persist($vehicle);
         $this->em->flush();
 

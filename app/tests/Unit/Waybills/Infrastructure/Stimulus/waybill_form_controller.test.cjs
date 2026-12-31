@@ -7,7 +7,6 @@ const vm = require('node:vm');
 const source = fs.readFileSync(path.resolve(__dirname, '../../../../../assets/controllers/waybill_form_controller.js'), 'utf8')
     .replace("import { Controller } from '@hotwired/stimulus';", 'class Controller {}')
     .replace("import { updateLocationCard, refreshLocationCardActions } from '../location_card.js';", 'function updateLocationCard() {} function refreshLocationCardActions() {}')
-    .replace("import { formatStreet } from '../location_address.js';", fs.readFileSync(path.resolve(__dirname, '../../../../../assets/location_address.js'), 'utf8').replaceAll('export ', ''))
     .replace("import { showToast } from '../flash_toast.js';", 'function showToast(message) { globalThis.toast = message; }')
     .replace('export default class WaybillFormController extends Controller', 'class WaybillFormController extends Controller');
 const browserGlobals = { window: {} };
@@ -42,7 +41,7 @@ test('сохранённая точка обновляет неизменённ�
     controller.refreshTrips = () => {};
     browserGlobals.CSS = { escape: value => value };
 
-    controller.locationSaved({ target: screen, detail: { location: { id: 'point', city: 'Казань', title: 'Новый адрес', receipt: 'new' } } });
+    controller.locationSaved({ target: screen, detail: { location: { id: 'point', city: 'Казань', title: 'Название', address: 'Новый адрес', receipt: 'new' } } });
 
     assert.equal(controller.initialLocationValue.city, 'Казань');
     assert.deepEqual(applied, ['point']);
@@ -100,7 +99,7 @@ test('повторные ссылки обновляются, а отвязан�
     controller.refreshTrips = () => {};
     browserGlobals.CSS = { escape: value => value };
     browserGlobals.toast = '';
-    const location = { id: 'point', city: 'Казань', title: 'Новый адрес' };
+    const location = { id: 'point', city: 'Казань', title: 'Название', address: 'Новый адрес' };
 
     controller.locationSaved({ target: screen, detail: { location } });
 
@@ -117,13 +116,12 @@ test('повторные ссылки обновляются, а отвязан�
     assert.match(browserGlobals.toast, /незавершённый ввод/);
 });
 
-test('адрес карточки и поиска сохраняет тип улицы без двойного префикса', () => {
+test('карточка использует серверный адрес и не собирает его из полей', () => {
     const controller = new WaybillFormController();
-    const location = { country: 'Россия', city: 'Омск', streetType: 'avenue', street: 'Мира', house: '1' };
-    assert.equal(controller.locationText(location), 'Россия, Омск, просп. Мира, 1');
-    assert.equal(controller.manualLocationText(location), 'Россия, Омск, просп. Мира, 1');
-    assert.equal(controller.locationText({ ...location, street: 'просп. Мира' }), 'Россия, Омск, просп. Мира, 1');
-    assert.equal(controller.locationText({ ...location, streetType: '' }), 'Россия, Омск, Мира, 1');
+    const location = { country: 'Россия', city: 'Омск', streetType: 'avenue', street: 'Мира', house: '1', address: 'Россия, г. Омск, просп. Мира, д. 1' };
+    assert.equal(controller.locationText(location), location.address);
+    assert.equal(controller.locationText({ ...location, address: '' }), 'Адрес введён вручную');
+    assert.equal(controller.locationText({ cityType: 'city' }), '');
 });
 
 test('JS показывает элементы управления добавленными строками', () => {
@@ -365,10 +363,10 @@ function assertOdometerPreview(controller, start, distance, calculated, differen
 test('summary shows current date, distance and destination, including empty values', () => {
     const controller = new WaybillFormController();
     const row = trip({ date: '2026-11-03', distance: '18' });
-    controller.updateTripSummary(row, { country: 'Россия', cityType: 'city', city: 'Мытищи', street: 'Мира', house: '8' });
+    controller.updateTripSummary(row, { address: 'Россия, г. Мытищи, ул. Мира, д. 8' });
     assert.equal(row.summary['trip-date'].textContent, '03.11.2026');
     assert.equal(row.summary['trip-distance'].textContent, '18 км');
-    assert.equal(row.summary.destination.textContent, 'Россия, г. Мытищи, Мира, 8');
+    assert.equal(row.summary.destination.textContent, 'Россия, г. Мытищи, ул. Мира, д. 8');
 
     row.inputs.date.value = '';
     row.inputs.distance.value = '';
@@ -377,6 +375,9 @@ test('summary shows current date, distance and destination, including empty valu
     assert.equal(row.summary['trip-distance'].textContent, '');
     assert.equal(row.summary.destination.textContent, 'Новая поездка');
     assert.equal(row.classList.contains('wb-trip--has-content'), false);
+    controller.updateTripSummary(row, { city: 'Мытищи' });
+    assert.equal(row.summary.destination.textContent, 'Адрес введён вручную');
+    assert.equal(row.classList.contains('wb-trip--has-content'), true);
 });
 
 test('insert opens the new trip and focuses its summary without focusing an input', async () => {
@@ -537,7 +538,9 @@ test('refresh links departures, updates summaries and hides insertion after the 
     const controller = new WaybillFormController();
     const first = trip({ date: '2026-11-01', distance: '24', locationId: '', country: 'Россия', cityType: 'city', city: 'Химки', street: '', house: '', enterprise: '' });
     const second = trip({ date: '2026-11-02', distance: '24', locationId: '', country: 'Россия', cityType: 'city', city: 'Москва', street: '', house: '', enterprise: '' });
-    controller.initialLocationValue = { id: 'base-id', country: 'Россия', city: 'База' };
+    controller.initialLocationValue = { id: 'base-id', country: 'Россия', city: 'База', address: 'Россия, База' };
+    first.dataset.tripAddress = 'Россия, г. Химки';
+    second.dataset.tripAddress = 'Россия, г. Москва';
     controller.tripRows = () => [first, second];
     controller.recalculate = () => {};
     controller.refreshTrips();
@@ -555,6 +558,7 @@ test('refresh links departures, updates summaries and hides insertion after the 
     const added = trip({ locationId: '', linked: '', seenAddress: '', country: '', cityType: '', city: '', street: '', house: '', enterprise: '', date: '', distance: '' });
     controller.copyReturnTrip(first, added);
     assert.equal(added.inputs.locationId.value, 'base-id');
+    assert.equal(added.dataset.tripAddress, 'Россия, База');
     assert.equal(added.inputs.linked.value, '1');
     assert.equal(added.inputs.seenAddress.value, 'Россия|База|||||');
     assert.equal(added.typeahead.value, 'Россия, База');
@@ -571,7 +575,7 @@ test('доступность смены отправления следует ф
     }
     const rows = [first, second];
     const controller = new WaybillFormController();
-    controller.initialLocationValue = { country: 'Россия', city: 'База' };
+    controller.initialLocationValue = { country: 'Россия', city: 'База', address: 'Россия, База' };
     controller.tripRows = () => rows;
     controller.recalculate = () => {};
     controller.refreshTrips();
@@ -600,7 +604,9 @@ test('return trip copies manual departure address without catalog id', () => {
 
     assert.equal(added.inputs.locationId.value, '');
     assert.equal(added.inputs.seenAddress.value, '');
-    assert.equal(added.typeahead.value, 'Россия, База');
+    assert.equal(added.typeahead.value, '');
+    assert.equal(added.inputs.city.value, 'База');
+    assert.equal(controller.locationText(controller.destination(added)), 'Адрес введён вручную');
     assert.equal(added.typeahead.attributes['data-typeahead-existing-value'], undefined);
 });
 
@@ -629,10 +635,11 @@ test('manual and catalog address changes preserve the entered odometer', () => {
     row.inputs.city.value = 'Ручной адрес';
     controller.refreshTripLocations();
     assert.equal(controller.endTarget.value, '760');
-    assert.equal(row.summary.destination.textContent, 'Россия, г. Ручной адрес');
+    assert.equal(row.summary.destination.textContent, 'Адрес введён вручную');
 
     row.inputs.locationId.value = 'catalog-id';
     row.inputs.city.value = 'Справочный адрес';
+    row.dataset.tripAddress = 'Россия, г. Справочный адрес';
     controller.refreshTripLocations();
     assert.equal(controller.endTarget.value, '760');
     assert.equal(row.summary.destination.textContent, 'Россия, г. Справочный адрес');

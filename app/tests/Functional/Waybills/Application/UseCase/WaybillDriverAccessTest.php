@@ -9,7 +9,9 @@ use App\Shared\Application\Query\QueryBusInterface;
 use App\Shared\Application\Service\ServiceError;
 use App\Shared\Application\Service\ServiceResultInterface;
 use App\Shared\Domain\Aggregate\ValueObject\Email;
+use App\Shared\Domain\Aggregate\ValueObject\PositiveNumber;
 use App\Shared\Domain\Audit\TrackedClassRepositoryInterface;
+use App\Shared\Domain\Repository\Pager;
 use App\Shared\Domain\Security\AuthUserInterface;
 use App\Shared\Domain\ValueObject\DateTimeInterval;
 use App\Shared\Domain\ValueObject\FullName;
@@ -30,6 +32,7 @@ use App\Shared\Infrastructure\Database\Migrations\Version20261208000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261210000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261212000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261224000000;
+use App\Shared\Infrastructure\Database\Migrations\Version20261230000000;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Shared\Infrastructure\Exception\ForbiddenException;
 use App\Waybills\Application\DTO\PagedWaybillsDTO;
@@ -43,15 +46,20 @@ use App\Waybills\Application\UseCase\Command\EnterVehicle\EnterVehicleCommand;
 use App\Waybills\Application\UseCase\Command\LeaveVehicle\LeaveVehicleCommand;
 use App\Waybills\Application\UseCase\Command\UpdateDriverDestination\UpdateDriverDestinationCommand;
 use App\Waybills\Application\UseCase\Command\UpdateLocation\UpdateLocationCommand;
+use App\Waybills\Application\UseCase\Command\UpdateWaybill\UpdateWaybillCommand;
+use App\Waybills\Application\UseCase\Query\GetPagedLocations\GetPagedLocationsQuery;
 use App\Waybills\Application\UseCase\Query\GetPagedVehicles\GetPagedVehiclesQuery;
 use App\Waybills\Application\UseCase\Query\GetPagedVehicles\GetPagedVehiclesQueryHandler;
 use App\Waybills\Application\UseCase\Query\GetPagedVehicles\GetPagedVehiclesResult;
 use App\Waybills\Application\UseCase\Query\GetPagedWaybills\GetPagedWaybillsQuery;
 use App\Waybills\Application\UseCase\Query\GetPagedWaybills\GetPagedWaybillsQueryHandler;
+use App\Waybills\Application\UseCase\Query\GetWaybillForEdit\GetWaybillForEditQuery;
+use App\Waybills\Application\UseCase\Query\GetWaybillFormLocations\GetWaybillFormLocationsQuery;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
 use App\Waybills\Domain\Aggregate\Location\Location as CatalogLocation;
 use App\Waybills\Domain\Aggregate\Route\Destination;
+use App\Waybills\Domain\Aggregate\Route\DestinationSelectionOutdatedException;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
 use App\Waybills\Domain\Aggregate\Route\Settlement;
@@ -62,7 +70,9 @@ use App\Waybills\Domain\Aggregate\Waybill\Fuel\Fuel;
 use App\Waybills\Domain\Aggregate\Waybill\Fuel\Refuelings;
 use App\Waybills\Domain\Aggregate\Waybill\Waybill;
 use App\Waybills\Domain\Aggregate\Waybill\WaybillPeriod;
+use App\Waybills\Domain\Repository\LocationFilter;
 use App\Waybills\Domain\Repository\WaybillRepositoryInterface;
+use App\Waybills\Infrastructure\Controller\Waybill\WaybillInputMapper;
 use Brick\Math\BigDecimal;
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\ORM\EntityManagerInterface;
@@ -95,13 +105,15 @@ final class WaybillDriverAccessTest extends KernelTestCase
         self::assertSame('test_db', $connection->getParams()['host'] ?? null);
         self::assertSame('app_test', $connection->getParams()['dbname'] ?? null);
         $connection->executeStatement('CREATE TEMPORARY TABLE audit_tracked_class (id UUID PRIMARY KEY, entity_class TEXT NOT NULL, fields JSON NOT NULL)');
+        $connection->executeStatement('SET search_path TO pg_temp');
 
-        foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000003::class, Version20261121000004::class, Version20261121000005::class, Version20261121000006::class, Version20261121000007::class, Version20261121000008::class, Version20261121000009::class, Version20261122000000::class, Version20261130000000::class, Version20261208000000::class, Version20261210000000::class, Version20261212000000::class, Version20261224000000::class] as $migrationClass) {
+        foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000003::class, Version20261121000004::class, Version20261121000005::class, Version20261121000006::class, Version20261121000007::class, Version20261121000008::class, Version20261121000009::class, Version20261122000000::class, Version20261130000000::class, Version20261208000000::class, Version20261210000000::class, Version20261212000000::class, Version20261224000000::class, Version20261230000000::class] as $migrationClass) {
             $migration = new $migrationClass($connection, new NullLogger());
             $migration->up(new Schema());
             $connection->transactional(function () use ($migration, $connection): void {
                 foreach ($migration->getSql() as $query) {
                     $sql = str_replace('CREATE TABLE IF NOT EXISTS', 'CREATE TEMPORARY TABLE IF NOT EXISTS', $query->getStatement());
+                    $sql = str_replace('CREATE TABLE waybills_driver_destination', 'CREATE TEMPORARY TABLE waybills_driver_destination', $sql);
                     $sql = str_replace('waybills_location_address_hash', 'pg_temp.waybills_location_address_hash', $sql);
                     $connection->executeStatement($sql, $query->getParameters(), $query->getTypes());
                 }
@@ -110,6 +122,13 @@ final class WaybillDriverAccessTest extends KernelTestCase
 
         $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('a123bc77'), new \DateTimeImmutable('2026-01-01'), self::address('База'), 100, BigDecimal::of('30'));
         $first = $this->driver('first');
+        $this->em->persist($first);
+        $this->em->persist($this->driver('second'));
+        $this->em->flush();
+        $base = new CatalogLocation(Uuid::v7(), $first, self::address('База'), new \DateTimeImmutable());
+        $this->em->persist($base);
+        $this->em->flush();
+        $first->changeBase($base);
         $vehicle->enter($first);
         $this->vehicleId = $vehicle->getId();
         $approved = Waybill::create(Uuid::v7(), 1, $vehicle, WaybillPeriod::fromDates(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31')), 100, new Fuel(30, 30, new Refuelings(), 'АИ-95'), new Route($vehicle));
@@ -117,8 +136,6 @@ final class WaybillDriverAccessTest extends KernelTestCase
         $draft = Waybill::createDraft(Uuid::v7(), 2, $vehicle, new DateTimeInterval(new \DateTimeImmutable('2026-02-01'), new \DateTimeImmutable('2026-02-28')));
         $vehicle->leave($first);
         $this->em->persist($vehicle);
-        $this->em->persist($first);
-        $this->em->persist($this->driver('second'));
         $this->em->persist($approved);
         $this->em->persist($draft);
         $this->em->flush();
@@ -402,12 +419,14 @@ final class WaybillDriverAccessTest extends KernelTestCase
 
     public function test_driver_cannot_add_an_unrelated_foreign_location_to_routes(): void
     {
-        $foreign = new CatalogLocation(Uuid::v7(), 'second', self::address('Чужая точка'), new \DateTimeImmutable());
-        $profile = $this->em->getRepository(DriverProfile::class)->findOneBy(['ownerId' => 'first']);
-        self::assertInstanceOf(DriverProfile::class, $profile);
-        $profile->replaceDestinations(new Destination(self::address('Сохранённая точка без ID'), 12));
+        $profile = $this->profile('first');
+        $foreign = new CatalogLocation(Uuid::v7(), $this->profile('second'), self::address('Чужая точка'), new \DateTimeImmutable());
+        $own = new CatalogLocation(Uuid::v7(), $profile, self::address('Своя точка'), new \DateTimeImmutable());
+        $profile->addDestination($own, new PositiveNumber(12));
         $this->em->persist($foreign);
+        $this->em->persist($own);
         $this->em->flush();
+        $count = (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM waybills_location');
         $this->authenticateAs('first');
 
         try {
@@ -418,16 +437,16 @@ final class WaybillDriverAccessTest extends KernelTestCase
             $profile = $this->em->getRepository(DriverProfile::class)->findOneBy(['ownerId' => 'first']);
             self::assertInstanceOf(DriverProfile::class, $profile);
             self::assertCount(1, $profile->getDestinations());
-            self::assertSame(1, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM waybills_location'));
+            self::assertSame($own->getId(), (string) $profile->getDestinations()[0]->location->id);
+            self::assertSame($count, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM waybills_location'));
         }
     }
 
-    public function test_driver_can_keep_a_previously_linked_foreign_location_when_adding_a_route(): void
+    public function test_driver_can_add_own_location_without_changing_other_profiles_destinations(): void
     {
-        $foreign = new CatalogLocation(Uuid::v7(), 'second', self::address('Прежняя точка'), new \DateTimeImmutable());
-        $profile = $this->em->getRepository(DriverProfile::class)->findOneBy(['ownerId' => 'first']);
-        self::assertInstanceOf(DriverProfile::class, $profile);
-        $profile->replaceDestinations(new Destination($foreign->snapshot(), 10));
+        $other = $this->profile('second');
+        $foreign = new CatalogLocation(Uuid::v7(), $other, self::address('Чужая точка'), new \DateTimeImmutable());
+        $other->addDestination($foreign, new PositiveNumber(10));
         $this->em->persist($foreign);
         $this->em->flush();
         $this->em->clear();
@@ -438,17 +457,19 @@ final class WaybillDriverAccessTest extends KernelTestCase
         $this->em->clear();
         $profile = $this->em->getRepository(DriverProfile::class)->findOneBy(['ownerId' => 'first']);
         self::assertInstanceOf(DriverProfile::class, $profile);
-        self::assertCount(2, $profile->getDestinations());
-        self::assertSame($foreign->getId(), (string) $profile->getDestinations()[0]->location->id);
+        self::assertCount(1, $profile->getDestinations());
+        self::assertSame('Новая точка', $profile->getDestinations()[0]->location->city?->name);
+        $other = $this->profile('second');
+        self::assertCount(1, $other->getDestinations());
+        self::assertSame($foreign->getId(), (string) $other->getDestinations()[0]->location->id);
     }
 
     public function test_driver_cannot_replace_a_route_with_an_unrelated_foreign_location(): void
     {
-        $foreign = new CatalogLocation(Uuid::v7(), 'second', self::address('Чужая точка'), new \DateTimeImmutable());
-        $own = new CatalogLocation(Uuid::v7(), 'first', self::address('Своя точка'), new \DateTimeImmutable());
-        $profile = $this->em->getRepository(DriverProfile::class)->findOneBy(['ownerId' => 'first']);
-        self::assertInstanceOf(DriverProfile::class, $profile);
-        $profile->replaceDestinations(new Destination($own->snapshot(), 10));
+        $profile = $this->profile('first');
+        $foreign = new CatalogLocation(Uuid::v7(), $this->profile('second'), self::address('Чужая точка'), new \DateTimeImmutable());
+        $own = new CatalogLocation(Uuid::v7(), $profile, self::address('Своя точка'), new \DateTimeImmutable());
+        $profile->addDestination($own, new PositiveNumber(10));
         $this->em->persist($foreign);
         $this->em->persist($own);
         $this->em->flush();
@@ -468,50 +489,153 @@ final class WaybillDriverAccessTest extends KernelTestCase
 
     public function test_stale_destination_index_does_not_delete_another_point(): void
     {
-        $first = new CatalogLocation(Uuid::v7(), 'first', self::address('Первая'), new \DateTimeImmutable());
-        $second = new CatalogLocation(Uuid::v7(), 'first', self::address('Вторая'), new \DateTimeImmutable());
-        $profile = $this->em->getRepository(DriverProfile::class)->findOneBy(['ownerId' => 'first']);
-        self::assertInstanceOf(DriverProfile::class, $profile);
-        $profile->replaceDestinations(new Destination($first->snapshot(), 10), new Destination($second->snapshot(), 20));
+        $profile = $this->profile('first');
+        $first = new CatalogLocation(Uuid::v7(), $profile, self::address('Первая'), new \DateTimeImmutable());
+        $second = new CatalogLocation(Uuid::v7(), $profile, self::address('Вторая'), new \DateTimeImmutable());
+        $profile->addDestination($first, new PositiveNumber(10));
+        $profile->addDestination($second, new PositiveNumber(20));
         $this->em->persist($first);
         $this->em->persist($second);
         $this->em->flush();
         $this->em->clear();
         $this->authenticateAs('first');
 
-        $this->commands->execute(new DeleteDriverDestinationCommand(0, locationId: Uuid::fromString($second->getId())));
+        $destinations = $this->profile('first')->getDestinations();
+        $remainingId = (string) $destinations[0]->location->id;
+        $removedId = $destinations[1]->location->id;
+        $this->commands->execute(new DeleteDriverDestinationCommand(0, locationId: $removedId));
         $this->em->clear();
         $reloaded = $this->em->getRepository(DriverProfile::class)->findOneBy(['ownerId' => 'first']);
         self::assertCount(1, $reloaded->getDestinations());
-        self::assertSame($first->getId(), (string) $reloaded->getDestinations()[0]->location->id);
+        self::assertSame($remainingId, (string) $reloaded->getDestinations()[0]->location->id);
     }
 
-    public function test_driver_can_keep_a_previously_linked_foreign_location_when_removing_another_route(): void
+    public function test_driver_cannot_remove_another_profiles_destination(): void
     {
-        $foreign = new CatalogLocation(Uuid::v7(), 'second', self::address('Прежняя точка'), new \DateTimeImmutable());
-        $own = new CatalogLocation(Uuid::v7(), 'first', self::address('Другая точка'), new \DateTimeImmutable());
-        $profile = $this->em->getRepository(DriverProfile::class)->findOneBy(['ownerId' => 'first']);
-        self::assertInstanceOf(DriverProfile::class, $profile);
-        $profile->replaceDestinations(new Destination($foreign->snapshot(), 10), new Destination($own->snapshot(), 20));
+        $profile = $this->profile('first');
+        $other = $this->profile('second');
+        $foreign = new CatalogLocation(Uuid::v7(), $other, self::address('Чужая точка'), new \DateTimeImmutable());
+        $own = new CatalogLocation(Uuid::v7(), $profile, self::address('Своя точка'), new \DateTimeImmutable());
+        $other->addDestination($foreign, new PositiveNumber(10));
+        $profile->addDestination($own, new PositiveNumber(20));
         $this->em->persist($foreign);
         $this->em->persist($own);
         $this->em->flush();
         $this->em->clear();
         $this->authenticateAs('first');
 
-        $this->commands->execute(new DeleteDriverDestinationCommand(1, locationId: Uuid::fromString($own->getId())));
+        try {
+            $this->commands->execute(new DeleteDriverDestinationCommand(0, locationId: Uuid::fromString($foreign->getId())));
+            self::fail('Нельзя удалить направление другого профиля.');
+        } catch (DestinationSelectionOutdatedException) {
+            $this->em->clear();
+            self::assertSame($own->getId(), (string) $this->profile('first')->getDestinations()[0]->location->id);
+            self::assertSame($foreign->getId(), (string) $this->profile('second')->getDestinations()[0]->location->id);
+        }
+    }
 
+    public function test_driver_cannot_edit_another_profiles_location(): void
+    {
+        $foreign = new CatalogLocation(Uuid::v7(), $this->profile('second'), self::address('Чужая точка'), new \DateTimeImmutable());
+        $this->em->persist($foreign);
+        $this->em->flush();
+        $this->authenticateAs('first');
+        $id = Uuid::fromString($foreign->getId());
+        $proof = $this->locationProof($id);
+
+        try {
+            $this->commands->execute(new UpdateLocationCommand($id, self::address('Подмена'), $proof));
+            self::fail('Чужую точку справочника нельзя изменить.');
+        } catch (ForbiddenException $exception) {
+            self::assertSame(403, $exception->getCode());
+        }
         $this->em->clear();
-        $profile = $this->em->getRepository(DriverProfile::class)->findOneBy(['ownerId' => 'first']);
-        self::assertInstanceOf(DriverProfile::class, $profile);
-        self::assertCount(1, $profile->getDestinations());
-        self::assertSame($foreign->getId(), (string) $profile->getDestinations()[0]->location->id);
+        $stored = $this->em->find(CatalogLocation::class, $id);
+        self::assertInstanceOf(CatalogLocation::class, $stored);
+        self::assertSame('Чужая точка', $stored->snapshot()->city?->name);
+    }
+
+    public function test_changing_base_location_preserves_approved_waybill_history(): void
+    {
+        $this->authenticateAs('first');
+        $profile = $this->profile('first');
+        $baseId = $profile->getBase()->id;
+        $this->commands->execute(new UpdateLocationCommand($baseId, self::address('Изменённая база'), $this->locationProof($baseId)));
+        $this->em->clear();
+
+        self::assertSame('Изменённая база', $this->profile('first')->getBase()->city?->name);
+        $approved = $this->em->getRepository(Waybill::class)->findOneBy(['number' => 1]);
+        self::assertInstanceOf(Waybill::class, $approved);
+        self::assertTrue($approved->isLocked());
+        self::assertSame('База', $approved->base()->city?->name);
+    }
+
+    public function test_location_search_is_scoped_to_the_current_driver(): void
+    {
+        $own = new CatalogLocation(Uuid::v7(), $this->profile('first'), self::address('Наш дом'), new \DateTimeImmutable());
+        $foreign = new CatalogLocation(Uuid::v7(), $this->profile('second'), self::address('Наш дом'), new \DateTimeImmutable());
+        $this->em->persist($own);
+        $this->em->persist($foreign);
+        $this->em->flush();
+        $this->authenticateAs('first');
+
+        $result = $this->queries->execute(new GetPagedLocationsQuery(new LocationFilter('second', 'Наш дом', Pager::fromPage(1, 10))));
+
+        self::assertCount(1, $result->items);
+        self::assertSame($own->getId(), $result->items[0]->getId());
+    }
+
+    public function test_driver_can_use_and_read_foreign_location_in_waybill_without_editing_catalog(): void
+    {
+        $foreign = new CatalogLocation(Uuid::v7(), $this->profile('second'), self::address('Чужая точка'), new \DateTimeImmutable());
+        $this->em->persist($foreign);
+        $this->em->flush();
+        $this->authenticateAs('first');
+        $this->commands->execute(new EnterVehicleCommand($this->vehicleId));
+        $this->em->clear();
+
+        self::assertTrue($this->access()->canEdit($this->vehicle()));
+        $draft = $this->em->getRepository(Waybill::class)->findOneBy(['number' => 2]);
+        self::assertInstanceOf(Waybill::class, $draft);
+        self::assertFalse($draft->isLocked());
+        self::assertSame([], $draft->trips());
+        $draftId = $draft->getId();
+        $foreignId = $foreign->getId();
+        $this->em->clear();
+        $edit = $this->queries->execute(new GetWaybillForEditQuery($draftId, locationIds: [$foreignId], refreshVehicle: true));
+        self::assertTrue($edit->isSuccess());
+        self::assertSame('Чужая точка', $edit->getBody()->locations[$foreignId]->city);
+        $this->em->clear();
+        $form = $this->queries->execute(new GetWaybillFormLocationsQuery($draftId, false, [$foreignId]));
+        self::assertSame('Чужая точка', $form->locations[$foreignId]->city);
+        self::assertFalse($form->permissions[$foreignId]);
+        self::assertNotSame('', $form->proofs[$foreignId]);
+
+        $input = (new WaybillInputMapper())->mapForUpdate([
+            'number' => '2', 'from' => '2026-02-01', 'to' => '2026-02-28', 'odometerEnd' => '110',
+            'fuelRemaining' => '30', 'fuelType' => 'АИ-95',
+            'trips' => [['date' => '2026-02-10', 'distance' => '10', 'linked' => '1', 'locationId' => $foreignId]],
+        ]);
+        $this->em->clear();
+        $this->commands->execute(new UpdateWaybillCommand($draftId, 1, $input));
+        $this->em->clear();
+        $edit = $this->queries->execute(new GetWaybillForEditQuery($draftId, withPredecessor: true, locationIds: [$foreignId], refreshVehicle: true));
+        self::assertTrue($edit->isSuccess());
+        self::assertSame('Чужая точка', $edit->getBody()->locations[$foreignId]->city);
+        self::assertSame($foreignId, $edit->getBody()->trips[0]->trip->location->id);
+        $this->em->clear();
+        $form = $this->queries->execute(new GetWaybillFormLocationsQuery($draftId, false, [$foreignId]));
+        self::assertSame('Чужая точка', $form->locations[$foreignId]->city);
+        self::assertFalse($form->permissions[$foreignId]);
+        self::assertNotSame('', $form->proofs[$foreignId]);
+        self::assertSame(1, (int) $this->em->getConnection()->fetchOne("SELECT COUNT(*) FROM waybills_route_log WHERE draft_waybill_id = ? AND location->>'id' = ?", [$draftId, $foreignId]));
+        self::assertSame('Чужая точка', $this->em->getConnection()->fetchOne('SELECT city FROM waybills_location WHERE id = ?', [$foreignId]));
     }
 
     public function test_updating_the_enterprise_without_an_id_keeps_coordinates(): void
     {
         $id = Uuid::v7();
-        $location = new CatalogLocation($id, 'first', self::address('Москва', 'Улица', '1', 'Старое название', 55.75, 37.61), new \DateTimeImmutable());
+        $location = new CatalogLocation($id, $this->profile('first'), self::address('Москва', 'Улица', '1', 'Старое название', 55.75, 37.61), new \DateTimeImmutable());
         $this->em->persist($location);
         $this->em->flush();
         $this->authenticateAs('first');
@@ -530,7 +654,7 @@ final class WaybillDriverAccessTest extends KernelTestCase
     public function test_explicitly_clearing_coordinates_when_updating_address(): void
     {
         $id = Uuid::v7();
-        $location = new CatalogLocation($id, 'first', self::address('Москва', 'Старая улица', '1', null, 55.75, 37.61), new \DateTimeImmutable());
+        $location = new CatalogLocation($id, $this->profile('first'), self::address('Москва', 'Старая улица', '1', null, 55.75, 37.61), new \DateTimeImmutable());
         $this->em->persist($location);
         $this->em->flush();
         $this->authenticateAs('first');
@@ -547,7 +671,7 @@ final class WaybillDriverAccessTest extends KernelTestCase
     public function test_updating_the_address_with_omitted_coordinates_keeps_old_coordinates(): void
     {
         $id = Uuid::v7();
-        $location = new CatalogLocation($id, 'first', self::address('Москва', 'Старая улица', '1', null, 55.75, 37.61), new \DateTimeImmutable());
+        $location = new CatalogLocation($id, $this->profile('first'), self::address('Москва', 'Старая улица', '1', null, 55.75, 37.61), new \DateTimeImmutable());
         $this->em->persist($location);
         $this->em->flush();
         $this->authenticateAs('first');
@@ -589,6 +713,11 @@ final class WaybillDriverAccessTest extends KernelTestCase
         return $this->em->find(Vehicle::class, $this->vehicleId) ?? throw new \LogicException('Автомобиль не найден.');
     }
 
+    private function profile(string $owner): DriverProfile
+    {
+        return $this->em->getRepository(DriverProfile::class)->findOneBy(['ownerId' => $owner]) ?? throw new \LogicException('Профиль водителя не найден.');
+    }
+
     private static function address(string $city, string $street = 'Транспортная', string $house = '1', ?string $enterprise = null, ?float $latitude = null, ?float $longitude = null): Location
     {
         return new Location('Россия', new Settlement($city, SettlementType::City), $street, $house, $enterprise, $latitude, $longitude);
@@ -596,7 +725,7 @@ final class WaybillDriverAccessTest extends KernelTestCase
 
     private function driver(string $owner): DriverProfile
     {
-        return new DriverProfile(Uuid::v7(), $owner, new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), new Location('Россия', new Settlement('База', SettlementType::City), 'Транспортная', '1'));
+        return new DriverProfile(Uuid::v7(), $owner, new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'));
     }
 
     /** @param list<string> $roles */

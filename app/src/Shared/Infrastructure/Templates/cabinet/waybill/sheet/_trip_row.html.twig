@@ -1,24 +1,18 @@
 {% set automatic = trip.origin|default('manual') == 'automatic' %}
-{% set departureStreetType = enum('App\\Waybills\\Domain\\Aggregate\\Route\\StreetType').tryFrom(departure.streetType|default('')) %}
-{% set destinationStreetType = enum('App\\Waybills\\Domain\\Aggregate\\Route\\StreetType').tryFrom(trip.streetType|default('')) %}
-{% set departureStreet = departure.street|default('') %}
-{% set destinationStreet = trip.street|default('') %}
-{% if departureStreet and departureStreetType and not (departureStreet|lower starts with (departureStreetType.abbreviation()|lower ~ ' ')) %}{% set departureStreet = departureStreetType.abbreviation() ~ ' ' ~ departureStreet %}{% endif %}
-{% if destinationStreet and destinationStreetType and not (destinationStreet|lower starts with (destinationStreetType.abbreviation()|lower ~ ' ')) %}{% set destinationStreet = destinationStreetType.abbreviation() ~ ' ' ~ destinationStreet %}{% endif %}
-{% set departureText = [departure.country|default(''), departure.city|default(''), departureStreet, departure.house|default(''), departure.enterprise|default('')]|filter(value => value)|join(', ') %}
-{% set destinationText = [trip.country|default(''), trip.city|default(''), destinationStreet, trip.house|default(''), trip.enterprise|default('')]|filter(value => value)|join(', ') %}
+{% set departureText = departure.address|default('') %}
+{% set destinationText = trip.address|default('') %}
 {% set hasContent = trip.date|default('') or trip.distance|default('') or destinationText %}
 {% set locationId = trip.locationId|default('') %}
 {% set linked = trip.linked is defined ? trip.linked == '1' : locationId is not empty %}
 {% set seenAddress = trip.seenAddress|default('') %}
 {% set submittedAddress = [trip.country|default(''), trip.city|default(''), trip.cityType|default(''), trip.streetType|default(''), trip.street|default(''), trip.house|default(''), trip.enterprise|default('')]|join('|') %}
 {% set legacyAddress = [trip.country|default(''), trip.city|default(''), trip.cityType|default(''), trip.street|default(''), trip.house|default(''), trip.enterprise|default('')]|join('|') %}
-{% set manualAddress = linked and seenAddress and (trip.country|default('') or trip.city|default('') or trip.street|default('') or trip.house|default('') or trip.streetType is defined or trip.latitude is defined or trip.longitude is defined) and submittedAddress != seenAddress and (trip.streetType is defined or legacyAddress != seenAddress) %}
+{% set manualAddress = linked and (trip.country is defined or trip.city is defined or trip.cityType is defined or trip.streetType is defined or trip.street is defined or trip.house is defined or trip.enterprise is defined) and (not seenAddress or (submittedAddress != seenAddress and (trip.streetType is defined or legacyAddress != seenAddress))) %}
 {% set destinationCardId = linked and (locationId matches '/^[0-9a-fA-F-]{36}$/') ? locationId : '' %}
 {% set departureCardId = departure.locationId is defined ? departure.locationId : departure.id|default('') %}
 {% if (departure.linked is defined and departure.linked != '1') or not (departureCardId matches '/^[0-9a-fA-F-]{36}$/') %}{% set departureCardId = '' %}{% endif %}
 {% set routeIndex = linked and routeIndexByLocationId is defined and routeIndexByLocationId[locationId] is defined ? routeIndexByLocationId[locationId] : null %}
-<div class="wb-trip-wrap{{ hasContent ? ' wb-trip--has-content' : '' }}{{ linked ? ' wb-trip--linked' : '' }}" data-waybill-form-target="tripRow" data-row-label="Поездка" data-trip-location-id="{{ locationId }}">
+<div class="wb-trip-wrap{{ hasContent ? ' wb-trip--has-content' : '' }}{{ linked ? ' wb-trip--linked' : '' }}" data-waybill-form-target="tripRow" data-row-label="Поездка" data-trip-location-id="{{ locationId }}" data-trip-address="{{ trip.address|default('')|e('html_attr') }}">
     <details name="waybill-trips" class="wb-trip" data-action="input->waybill-form#refreshTripSummary change->waybill-form#refreshTripSummary">
         <summary class="wb-trip-summary" data-action="click->waybill-form#toggleTrip">
             <i class="bi bi-chevron-right wb-trip-caret" aria-hidden="true"></i>
@@ -109,7 +103,7 @@
                     {% endblock %}
                 {% endembed %}
                 {% if not locked and linked and locationId %}<noscript><button type="submit" class="btn btn-sm btn-outline-secondary" name="manualTrip" value="{{ index }}" formnovalidate>Сменить на адрес вручную</button></noscript>{% endif %}
-                {% include 'cabinet/waybill/location/_fields.html.twig' with {name: 'trips[' ~ index ~ ']', location: trip, key: 'trip-' ~ index, idField: 'locationId', inputAction: 'input->waybill-form#refreshTripLocations', settlementTypes: settlementTypes, card: true, linked: linked, linkedField: 'trips[' ~ index ~ '][linked]', newLocation: index == '__i__', referenceOnly: not manualAddress, coordinatesReadonly: linked and locationId is not empty and not manualAddress} %}
+                {% include 'cabinet/waybill/location/_fields.html.twig' with {name: 'trips[' ~ index ~ ']', location: trip, key: 'trip-' ~ index, idField: 'locationId', inputAction: 'input->waybill-form#refreshTripLocations', settlementTypes: settlementTypes, card: true, linked: linked, linkedField: 'trips[' ~ index ~ '][linked]', newLocation: index == '__i__', referenceOnly: not manualAddress, coordinatesReadonly: linked and locationId is not empty and not manualAddress, preserveInvalidTypes: true} %}
             </div>
             {% if not locked %}<div class="wb-trip-footer"><button type="button" class="btn btn-sm btn-outline-danger w-100" data-bs-toggle="modal" data-bs-target="#deleteModal" data-bs-title="поездку" data-waybill-delete-trip data-waybill-form-js-control hidden><i class="bi bi-trash" aria-hidden="true"></i> Удалить поездку</button></div>{% endif %}
         </div>

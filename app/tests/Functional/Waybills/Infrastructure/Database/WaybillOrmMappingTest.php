@@ -26,6 +26,8 @@ use App\Shared\Infrastructure\Database\Migrations\Version20261130000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261208000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261210000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261212000000;
+use App\Shared\Infrastructure\Database\Migrations\Version20261224000000;
+use App\Shared\Infrastructure\Database\Migrations\Version20261230000000;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Tests\Support\CreateWaybillFixtureTrait;
 use App\Tests\Support\RoutePreviewFixtureTrait;
@@ -48,6 +50,7 @@ use App\Waybills\Application\UseCase\Command\CreateWaybill\CreateWaybillCommandH
 use App\Waybills\Application\UseCase\Command\UpdateWaybill\UpdateWaybillCommandHandler;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
+use App\Waybills\Domain\Aggregate\Location\Location as CatalogLocation;
 use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
@@ -106,11 +109,13 @@ final class WaybillOrmMappingTest extends KernelTestCase
         self::assertSame('app_test', $params['dbname'] ?? null);
         $this->connection = DriverManager::getConnection($params);
         $this->em = new EntityManager($this->connection, $configured->getConfiguration());
+        $this->connection->executeStatement('SET search_path TO pg_temp');
 
         foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000003::class, Version20261121000004::class, Version20261121000005::class, Version20261121000006::class, Version20261121000007::class, Version20261121000008::class, Version20261121000009::class, Version20261122000000::class, Version20261122000001::class, Version20261130000000::class, Version20261208000000::class, Version20261210000000::class, Version20261212000000::class] as $migrationClass) {
             $this->applyTemporaryMigration($migrationClass);
         }
-        $this->applyTemporaryMigration(\App\Shared\Infrastructure\Database\Migrations\Version20261224000000::class);
+        $this->applyTemporaryMigration(Version20261224000000::class);
+        $this->applyTemporaryMigration(Version20261230000000::class);
     }
 
     protected function tearDown(): void
@@ -464,7 +469,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
     public function test_draft_filter_follows_current_driver_without_storing_owner_in_waybill(): void
     {
         [$vehicle, $firstDriver] = $this->vehicle();
-        $secondDriver = new DriverProfile(Uuid::v7(), 'other-owner', $this->details('Другой водитель'), self::address('База'));
+        $secondDriver = $this->driver('other-owner', 'Другой водитель', self::address('База'));
         $this->em->persist($firstDriver);
         $this->em->persist($secondDriver);
         $this->em->persist($vehicle);
@@ -778,7 +783,9 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $vehicle->changeFuelTypes(FuelType::Ai92, FuelType::Ai92);
         $vehicle->setConsumptionRate(new PositiveNumber(12));
         $driver->changeDriverDetails($this->details('Новый водитель'));
-        $driver->changeBase(self::address('Новая база'));
+        $newBase = new CatalogLocation(Uuid::v7(), $driver, self::address('Новая база'), new \DateTimeImmutable());
+        $this->em->persist($newBase);
+        $driver->changeBase($newBase);
         $this->em->flush();
         $this->em->clear();
 
@@ -798,6 +805,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
         self::assertSame('Водитель', $loaded->driver()?->fullName->lastName->value);
         self::assertSame('Europe/Berlin', $loaded->driver()->licenseIssuedAt->getTimezone()->getName());
         self::assertSame(self::address('База')->toString(), $loaded->base()?->toString());
+        self::assertSame(self::address('Новая база')->toString(), $loaded->vehicle()->driver()?->getBase()?->toString());
         self::assertSame('Новая модель', $loaded->vehicle()->getModel());
         self::assertSame(2.5, $loaded->fuel()->refuelings()->total());
         self::assertSame('2026-01-10', $loadedTrip->date->format('Y-m-d'));
@@ -968,10 +976,23 @@ final class WaybillOrmMappingTest extends KernelTestCase
     {
         $base = new Location('Россия', new Settlement('База', SettlementType::City), 'Транспортная', '1');
         $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), $base, 100, BigDecimal::of($fuel), new PositiveNumber(8));
-        $driver = new DriverProfile(Uuid::v7(), 'owner', $this->details('Водитель'), $base);
+        $driver = $this->driver('owner', 'Водитель', $base);
         $vehicle->enter($driver);
 
         return [$vehicle, $driver];
+    }
+
+    private function driver(string $owner, string $name, Location $base): DriverProfile
+    {
+        $driver = new DriverProfile(Uuid::v7(), $owner, $this->details($name));
+        $this->em->persist($driver);
+        $this->em->flush();
+        $location = new CatalogLocation(Uuid::v7(), $driver, $base, new \DateTimeImmutable());
+        $this->em->persist($location);
+        $this->em->flush();
+        $driver->changeBase($location);
+
+        return $driver;
     }
 
     private function details(string $name): DriverDetails
@@ -988,6 +1009,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
         try {
             foreach ($migration->getSql() as $query) {
                 $sql = str_replace('CREATE TABLE IF NOT EXISTS', 'CREATE TEMPORARY TABLE IF NOT EXISTS', $query->getStatement());
+                $sql = str_replace('CREATE TABLE waybills_driver_destination', 'CREATE TEMPORARY TABLE waybills_driver_destination', $sql);
                 $sql = str_replace('waybills_location_address_hash', 'pg_temp.waybills_location_address_hash', $sql);
                 $this->connection->executeStatement($sql, $query->getParameters(), $query->getTypes());
             }

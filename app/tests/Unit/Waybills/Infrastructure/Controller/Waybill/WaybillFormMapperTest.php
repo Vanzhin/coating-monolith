@@ -58,6 +58,7 @@ final class WaybillFormMapperTest extends TestCase
         self::assertSame(42, $input['suggestedNumber']);
         self::assertFalse($input['numberSequenceExhausted']);
         self::assertSame('42150', $input['initialOdometer']);
+        self::assertSame($vehicle->initialLocation->address, $input['initialLocation']['address']);
         self::assertSame('', $input['odometerEnd']);
         self::assertSame('Модель', $input['vehicleModel']);
         self::assertSame('Легковой', $input['vehicleType']);
@@ -160,6 +161,61 @@ final class WaybillFormMapperTest extends TestCase
         self::assertSame('lane', $mapper->submittedValues($input)[1]['fields']['Тип улицы']);
     }
 
+    public function test_posted_addresses_are_rebuilt_without_trusting_display_text_or_invalid_coordinates(): void
+    {
+        $mapper = new WaybillFormMapper();
+        $input = [];
+        $posted = [
+            'from' => '', 'to' => '', 'odometerEnd' => '', 'fuelRemaining' => '', 'version' => '1',
+            'tripsSubmitted' => '1', 'refuelingsSubmitted' => '1', 'absencesSubmitted' => '1',
+            'trips' => [
+                ['country' => 'Россия', 'city' => 'Москва', 'cityType' => 'city', 'streetType' => 'lane', 'street' => 'Лесной', 'house' => '1', 'enterprise' => 'Склад', 'latitude' => 'не число', 'address' => 'подмена'],
+                ['country' => 'Россия', 'city' => 'Омск', 'cityType' => 'invalid', 'streetType' => 'street', 'street' => 'Мира', 'house' => '', 'address' => 'подмена'],
+                ['streetType' => 'street'],
+                ['country' => 'Россия', 'city' => 'Омск', 'street' => 'Мира', 'house' => '1'],
+                ['country' => 'Россия', 'city' => 'Омск', 'cityType' => 'city', 'streetType' => 'invalid', 'street' => 'Мира', 'house' => '2'],
+            ],
+        ];
+        $mapper->postedInput($posted, $input);
+        self::assertArrayNotHasKey('address', $input['trips'][0]);
+        $input = $mapper->hydrateLinkedTripViews($input, []);
+
+        self::assertSame('Россия, г. Москва, пер. Лесной, д. 1', $input['trips'][0]['address']);
+        self::assertSame('не число', $input['trips'][0]['latitude']);
+        self::assertSame('Склад', $input['trips'][0]['enterprise']);
+        self::assertSame('', $input['trips'][1]['address']);
+        self::assertSame('invalid', $input['trips'][1]['cityType']);
+        self::assertSame('street', $input['trips'][1]['streetType']);
+        self::assertSame('Мира', $input['trips'][1]['street']);
+        self::assertSame('', $input['trips'][2]['address']);
+        self::assertSame('Россия, Омск, Мира, 1', $input['trips'][3]['address']);
+        self::assertSame('', $input['trips'][4]['address']);
+        self::assertSame('invalid', $input['trips'][4]['streetType']);
+        self::assertSame('2', $input['trips'][4]['house']);
+    }
+
+    public function test_reference_address_comes_from_dto_and_modified_fields_are_not_overwritten(): void
+    {
+        $mapper = new WaybillFormMapper();
+        $id = (string) Uuid::v7();
+        $location = (new LocationViewDTOTransformer())->fromLocation(new Location('Россия', new Settlement('Москва', SettlementType::City), 'Лесная', '1', id: Uuid::fromString($id)));
+        $input = ['trips' => [
+            ['linked' => '1', 'locationId' => $id],
+            ['linked' => '1', 'locationId' => $id, 'country' => 'Россия', 'city' => 'Москва', 'cityType' => 'city', 'street' => 'Новая', 'house' => ''],
+            ['linked' => '1', 'locationId' => $id, 'streetType' => 'invalid'],
+        ]];
+
+        $rows = $mapper->hydrateLinkedTripViews($input, [$id => $location])['trips'];
+        self::assertSame($location->address, $rows[0]['address']);
+        self::assertSame('Лесная', $rows[0]['street']);
+        self::assertSame('Россия, г. Москва, Новая', $rows[1]['address']);
+        self::assertSame('Новая', $rows[1]['street']);
+        self::assertSame('', $rows[1]['house']);
+        self::assertSame('', $rows[2]['address']);
+        self::assertSame('invalid', $rows[2]['streetType']);
+        self::assertArrayNotHasKey('country', $rows[2]);
+    }
+
     public function test_route_preview_preserves_structured_address_and_original_fields(): void
     {
         $waybill = $this->draft();
@@ -173,6 +229,7 @@ final class WaybillFormMapperTest extends TestCase
         $input = $mapper->input((new WaybillDTOTransformer())->fromWaybill($waybill, 1));
 
         $row = $mapper->withRoutePreview($input, $this->preview($route))['trips'][0];
+        self::assertSame($location->toString(), $row['address']);
         self::assertStringContainsString('|lane|', $row['seenAddress']);
         self::assertSame('lane', $row['streetType']);
         self::assertSame('lane', $row['originalStreetType']);
@@ -365,6 +422,7 @@ final class WaybillFormMapperTest extends TestCase
         $waybill->setTrips($trip);
         $mapper = new WaybillFormMapper();
         $input = $mapper->input((new WaybillDTOTransformer())->fromWaybill($waybill, 1));
+        self::assertSame($location->toString(), $input['trips'][0]['address']);
         $input['trips'][0]['latitude'] = '1';
         $input['trips'][0]['longitude'] = '2';
 

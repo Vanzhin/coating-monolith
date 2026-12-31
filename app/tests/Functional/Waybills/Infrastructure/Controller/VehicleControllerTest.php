@@ -5,25 +5,34 @@ declare(strict_types=1);
 namespace App\Tests\Functional\Waybills\Infrastructure\Controller;
 
 use App\Shared\Application\Query\QueryBusInterface;
+use App\Shared\Domain\Audit\TrackedClassRepositoryInterface;
+use App\Shared\Domain\ValueObject\FullName;
+use App\Shared\Infrastructure\Audit\CachedAuditPolicy;
 use App\Shared\Infrastructure\Exception\ForbiddenException;
 use App\Users\Domain\Entity\User;
 use App\Users\Domain\Entity\ValueObject\Email;
 use App\Users\Domain\Service\UserPasswordHasherInterface;
 use App\Waybills\Application\UseCase\Query\GetVehicle\GetVehicleQuery;
+use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
+use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Settlement;
 use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Domain\Aggregate\Vehicle\RegistrationNumber;
 use App\Waybills\Domain\Aggregate\Vehicle\Vehicle;
 use Brick\Math\BigDecimal;
+use Doctrine\DBAL\Schema\Schema;
 use Doctrine\ORM\EntityManagerInterface;
+use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Uid\Uuid;
 
 final class VehicleControllerTest extends WebTestCase
 {
     private KernelBrowser $client;
+    private EntityManagerInterface $em;
     private string $prefix;
     private int $region;
     private int $registrationSequence = 0;
@@ -31,23 +40,48 @@ final class VehicleControllerTest extends WebTestCase
     protected function setUp(): void
     {
         $this->client = static::createClient();
+        $this->client->disableReboot();
         $this->prefix = 'V'.strtoupper(bin2hex(random_bytes(5)));
         $this->region = random_int(10, 999);
         $container = $this->client->getContainer();
+        $container->set(CachedAuditPolicy::class, new CachedAuditPolicy($container->get(TrackedClassRepositoryInterface::class), new ArrayAdapter()));
+        $this->em = $container->get(EntityManagerInterface::class);
+        $connection = $this->em->getConnection();
+        self::assertSame('test_db', $connection->getParams()['host'] ?? null);
+        self::assertSame('app_test', $connection->getParams()['dbname'] ?? null);
+        $connection->executeStatement('CREATE TEMPORARY TABLE user_user (ulid VARCHAR(26) PRIMARY KEY, email VARCHAR(255) NOT NULL UNIQUE, password VARCHAR(255), roles JSON NOT NULL, is_active BOOLEAN NOT NULL)');
+        $connection->executeStatement('CREATE TEMPORARY TABLE user_channel (id UUID PRIMARY KEY, owner_id VARCHAR(26) NOT NULL REFERENCES user_user(ulid), type VARCHAR(100) NOT NULL, value TEXT NOT NULL, is_verified BOOLEAN NOT NULL, verified_at TIMESTAMP(0) WITHOUT TIME ZONE)');
+        $connection->executeStatement('CREATE TEMPORARY TABLE notification (id UUID PRIMARY KEY, owner_id VARCHAR(26) NOT NULL, is_read BOOLEAN NOT NULL)');
+        $connection->executeStatement('CREATE TEMPORARY TABLE audit_tracked_class (id UUID PRIMARY KEY, entity_class TEXT NOT NULL, fields JSON NOT NULL)');
+        $connection->executeStatement('SET search_path TO pg_temp');
+        foreach (['20261121000000', '20261121000001', '20261121000002', '20261121000003', '20261121000004', '20261121000005', '20261121000006', '20261121000007', '20261121000008', '20261121000009', '20261121000010', '20261122000000', '20261122000001', '20261130000000', '20261208000000', '20261210000000', '20261212000000', '20261224000000', '20261230000000'] as $version) {
+            $class = 'App\\Shared\\Infrastructure\\Database\\Migrations\\Version'.$version;
+            $migration = new $class($connection, new NullLogger());
+            $migration->up(new Schema());
+            $connection->transactional(function () use ($migration, $connection): void {
+                foreach ($migration->getSql() as $query) {
+                    $sql = str_replace('CREATE TABLE IF NOT EXISTS', 'CREATE TEMPORARY TABLE IF NOT EXISTS', $query->getStatement());
+                    $sql = str_replace('CREATE TABLE waybills_driver_destination', 'CREATE TEMPORARY TABLE waybills_driver_destination', $sql);
+                    $sql = str_replace('waybills_location_address_hash', 'pg_temp.waybills_location_address_hash', $sql);
+                    $connection->executeStatement($sql, $query->getParameters(), $query->getTypes());
+                }
+            });
+        }
         $user = new User(new Email(strtolower($this->prefix).'@example.com'));
         $user->setPassword('password', $container->get(UserPasswordHasherInterface::class));
         (new \ReflectionProperty($user, 'isActive'))->setValue($user, true);
         (new \ReflectionProperty($user, 'roles'))->setValue($user, ['ROLE_ADMIN']);
-        $em = $container->get(EntityManagerInterface::class);
-        $em->persist($user);
-        $em->flush();
+        $this->em->persist($user);
+        $this->em->persist(new DriverProfile(Uuid::v7(), $user->getUlid(), new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595')));
+        $this->em->flush();
         $this->client->loginUser($user);
     }
 
     protected function tearDown(): void
     {
-        $connection = static::getContainer()->get('doctrine')->getConnection();
-        $connection->executeStatement('DELETE FROM waybills_vehicle WHERE model LIKE :pattern', ['pattern' => '%'.$this->prefix.'%']);
+        if (isset($this->em)) {
+            $this->em->getConnection()->close();
+        }
         parent::tearDown();
     }
 
