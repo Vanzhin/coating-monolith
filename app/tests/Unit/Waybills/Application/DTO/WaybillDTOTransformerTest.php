@@ -12,7 +12,7 @@ use App\Waybills\Application\DTO\WaybillPreviewTripDTO;
 use App\Waybills\Application\DTO\WaybillTripDetailsDTO;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
-use App\Tests\Support\WaybillDriverFixture;
+use App\Waybills\Domain\Aggregate\Location\Location as CatalogLocation;
 use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
@@ -179,11 +179,25 @@ final class WaybillDTOTransformerTest extends TestCase
         self::assertSame('Клиент', $dto->trips[1]->departure->city);
     }
 
+    public function test_legacy_locked_waybill_uses_the_previous_trip_when_departure_was_not_frozen(): void
+    {
+        $vehicle = $this->vehicle();
+        $previous = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2025-12-31'), new Destination($this->location('Предыдущая'), 5), RouteLogOrigin::Manual);
+        $trip = new RouteLog(Uuid::v7(), $vehicle, $previous, new \DateTimeImmutable('2026-01-10'), new Destination($this->location('Клиент'), 5), RouteLogOrigin::Manual);
+        $waybill = Waybill::create(Uuid::v7(), 1, $vehicle, $this->waybillPeriod(), 105, new Fuel('30.00000000000000000001', 20, new Refuelings(), 'АИ-95'), new Route($vehicle, $trip, $trip));
+        $waybill->lock();
+        (new \ReflectionProperty(Waybill::class, 'approvedDeparture'))->setValue($waybill, null);
+
+        self::assertSame('Предыдущая', (new WaybillDTOTransformer())->departureOf($waybill, null)->city?->name);
+    }
+
     private function vehicle(string $fuel = '30.00000000000000000001'): Vehicle
     {
         $base = $this->location('База');
-        $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), $base, 100, BigDecimal::of($fuel), new PositiveNumber(10));
-        $driver = WaybillDriverFixture::withBase(Uuid::v7(), 'owner', new DriverDetails(FullName::of('Иванов', 'Иван', 'Иванович'), '1234567890', new \DateTimeImmutable('2020-01-02'), '11223344595'), $base);
+        $driver = new DriverProfile(Uuid::v7(), 'owner', new DriverDetails(FullName::of('Иванов', 'Иван', 'Иванович'), '1234567890', new \DateTimeImmutable('2020-01-02'), '11223344595'));
+        $catalogBase = new CatalogLocation(Uuid::v7(), $driver, $base, new \DateTimeImmutable());
+        $driver->changeBase($catalogBase);
+        $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), $catalogBase, 100, BigDecimal::of($fuel), new PositiveNumber(10));
         $vehicle->enter($driver);
 
         return $vehicle;

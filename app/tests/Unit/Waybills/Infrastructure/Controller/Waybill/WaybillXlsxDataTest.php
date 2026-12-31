@@ -18,7 +18,7 @@ use App\Shared\Infrastructure\Service\TemplateRendering;
 use App\Waybills\Application\DTO\WaybillDTOTransformer;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
-use App\Tests\Support\WaybillDriverFixture;
+use App\Waybills\Domain\Aggregate\Location\Location as CatalogLocation;
 use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
@@ -198,8 +198,10 @@ final class WaybillXlsxDataTest extends TestCase
     private function vehicle(): Vehicle
     {
         $base = $this->location('База');
-        $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), $base, 100, BigDecimal::of('30.00000000000000000001'), new PositiveNumber(10));
-        $driver = WaybillDriverFixture::withBase(Uuid::v7(), 'owner', new DriverDetails(FullName::of('Иванов', 'Иван', 'Иванович'), '1234567890', new \DateTimeImmutable('2020-01-02'), '11223344595'), $base);
+        $driver = new DriverProfile(Uuid::v7(), 'owner', new DriverDetails(FullName::of('Иванов', 'Иван', 'Иванович'), '1234567890', new \DateTimeImmutable('2020-01-02'), '11223344595'));
+        $catalogBase = new CatalogLocation(Uuid::v7(), $driver, $base, new \DateTimeImmutable());
+        $driver->changeBase($catalogBase);
+        $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), $catalogBase, 100, BigDecimal::of('30.00000000000000000001'), new PositiveNumber(10));
         $vehicle->enter($driver);
 
         return $vehicle;

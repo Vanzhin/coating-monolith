@@ -127,6 +127,7 @@ final class WaybillUseCasesTest extends KernelTestCase
         }
         $this->applyTemporaryMigration(\App\Shared\Infrastructure\Database\Migrations\Version20261224000000::class);
         $this->applyTemporaryMigration(\App\Shared\Infrastructure\Database\Migrations\Version20261230000000::class);
+        $this->applyTemporaryMigration(\App\Shared\Infrastructure\Database\Migrations\Version20261231000000::class);
         $connection->executeStatement('SET search_path TO pg_temp, public');
         $this->commands = $container->get(CommandBusInterface::class);
         $this->queries = $container->get(QueryBusInterface::class);
@@ -140,7 +141,7 @@ final class WaybillUseCasesTest extends KernelTestCase
         $profile = $this->profile($this->owner, 'Направление водителя');
         $this->profile($this->other, 'Другой клиент');
         $this->fixtureLocationIds = $connection->fetchFirstColumn('SELECT id FROM waybills_location ORDER BY id');
-        $this->vehicle = new Vehicle(Uuid::v7(), 'Автомобиль', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), self::address('База'), 100, BigDecimal::of(10));
+        $this->vehicle = new Vehicle(Uuid::v7(), 'Автомобиль', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), $this->baseLocation($profile), 100, BigDecimal::of(10));
         $this->vehicle->enter($profile);
         $this->vehicles->add($this->vehicle);
         $this->authenticateAs($this->owner);
@@ -794,7 +795,7 @@ final class WaybillUseCasesTest extends KernelTestCase
         $period = $this->period('2026-10-01', '2026-10-10');
         $first = $this->createWaybill($this->vehicle->getId(), $period, fuel: $this->fuel(), number: 7);
         $otherProfile = $this->profile('third', 'Третий клиент');
-        $otherVehicle = new Vehicle(Uuid::v7(), 'Другой автомобиль', new RegistrationNumber('B124CC77'), new \DateTimeImmutable('2025-01-01'), self::address('База'), 100, BigDecimal::of(10));
+        $otherVehicle = new Vehicle(Uuid::v7(), 'Другой автомобиль', new RegistrationNumber('B124CC77'), new \DateTimeImmutable('2025-01-01'), $this->baseLocation($otherProfile), 100, BigDecimal::of(10));
         $otherVehicle->enter($otherProfile);
         $this->vehicles->add($otherVehicle);
         $this->authenticateAs('third');
@@ -1338,6 +1339,7 @@ final class WaybillUseCasesTest extends KernelTestCase
             $this->vehicles,
             static::getContainer()->get(\App\Waybills\Application\Service\AccessControl\WaybillAccessControl::class),
             static::getContainer()->get(\App\Waybills\Application\Service\WaybillDraftSaver::class),
+            static::getContainer()->get(\App\Waybills\Application\Service\LocationCatalog::class),
         );
 
         $result = $connection->transactional(fn () => $handler(new ApproveWaybillCommand($id)));
@@ -1505,7 +1507,7 @@ final class WaybillUseCasesTest extends KernelTestCase
         $periodB = $this->period('2026-10-11', '2026-10-20');
         $otherProfile = $this->profiles->findByFilter(new ProfileFilter($this->other, Pager::fromPage(1, 1)))->items[0] ?? null;
         self::assertInstanceOf(DriverProfile::class, $otherProfile);
-        $vehicleB = new Vehicle(Uuid::v7(), 'Второй автомобиль', new RegistrationNumber('B124CC77'), new \DateTimeImmutable('2025-01-01'), self::address('База'), 100, BigDecimal::of(10));
+        $vehicleB = new Vehicle(Uuid::v7(), 'Второй автомобиль', new RegistrationNumber('B124CC77'), new \DateTimeImmutable('2025-01-01'), $this->baseLocation($otherProfile), 100, BigDecimal::of(10));
         $vehicleB->enter($otherProfile);
         $this->vehicles->add($vehicleB);
         $this->authenticateAs($this->other);
@@ -1562,6 +1564,44 @@ final class WaybillUseCasesTest extends KernelTestCase
         );
     }
 
+    public function test_approved_empty_sheet_keeps_departure_after_location_changes(): void
+    {
+        $id = $this->createWaybill($this->vehicle->getId(), $this->period('2026-10-01', '2026-10-10'), 100, $this->fuel(), true, 100, '10');
+        $this->commands->execute(new ApproveWaybillCommand($id, 1));
+        $approved = $this->sheet($id);
+        $locationId = $approved->vehicle()->currentLocation()->id;
+        self::assertNotNull($locationId);
+        self::assertSame('База', $approved->approvedDeparture()?->city?->name);
+
+        $this->commands->execute(new UpdateLocationCommand($locationId, self::address('Обновлённая база'), $this->locationProof($locationId)));
+
+        $approved = $this->sheet($id);
+        self::assertSame('Обновлённая база', $approved->vehicle()->currentLocation()->city?->name);
+        self::assertSame('База', $approved->approvedDeparture()?->city?->name);
+    }
+
+    public function test_approval_resolves_legacy_last_trip_without_catalog_id(): void
+    {
+        $id = $this->createWaybill($this->vehicle->getId(), $this->period('2026-10-01', '2026-10-10'), 110, $this->fuel(), true, 100, '10', null, [], null,
+            new TripInput(null, new \DateTimeImmutable('2026-10-03'), new Destination(self::address('Клиент'), 10)),
+        );
+        $connection = $this->em->getConnection();
+        $oldId = $connection->fetchOne("SELECT location->>'id' FROM waybills_route_log WHERE draft_waybill_id = ?", [$id]);
+        $connection->executeStatement("UPDATE waybills_route_log SET location = location - 'id' WHERE draft_waybill_id = ?", [$id]);
+        $connection->executeStatement('DELETE FROM waybills_location WHERE id = ?', [$oldId]);
+        $this->em->clear();
+
+        $this->commands->execute(new ApproveWaybillCommand($id, 1));
+
+        $approved = $this->sheet($id);
+        $trip = $approved->trips()[0];
+        self::assertTrue($approved->isLocked());
+        self::assertNotNull($trip->destination->location->id);
+        self::assertNotSame($oldId, (string) $trip->destination->location->id);
+        self::assertTrue($trip->destination->location->id->equals($approved->vehicle()->currentLocation()->id));
+        self::assertSame('Клиент', $approved->vehicle()->currentLocation()->city?->name);
+    }
+
     public function test_approval_of_next_sheet_uses_the_actual_departure_and_keeps_the_previous_sheet(): void
     {
         $firstPeriod = $this->period('2026-10-01', '2026-10-10');
@@ -1569,7 +1609,14 @@ final class WaybillUseCasesTest extends KernelTestCase
             new TripInput(null, new \DateTimeImmutable('2026-10-03'), new Destination(self::address('Точка', 'Старая улица', '1'), 10)),
         );
         $this->commands->execute(new ApproveWaybillCommand($firstId, 1));
-        $departureId = $this->sheet($firstId)->trips()[0]->destination->location->id;
+        $firstApproved = $this->sheet($firstId);
+        self::assertSame('База', $firstApproved->departureOf($firstApproved->trips()[0])->city?->name);
+        self::assertSame('Точка', $firstApproved->vehicle()->currentLocation()->city?->name);
+        $previous = $this->waybills->findPredecessor($firstApproved->vehicle());
+        self::assertNotNull($previous);
+        self::assertSame('База', $previous->departure()->city?->name);
+        self::assertSame('Точка', $previous->destination->location->city?->name);
+        $departureId = $firstApproved->trips()[0]->destination->location->id;
         self::assertNotNull($departureId);
 
         $secondPeriod = $this->period('2026-10-11', '2026-10-20');
@@ -1580,6 +1627,7 @@ final class WaybillUseCasesTest extends KernelTestCase
 
         $draft = $this->sheet($secondId);
         self::assertSame('Новая улица', $draft->trips()[0]->departure()->street);
+        self::assertSame('Новая улица', $draft->vehicle()->currentLocation()->street);
 
         $this->commands->execute(new ApproveWaybillCommand($secondId));
 
@@ -1893,6 +1941,14 @@ final class WaybillUseCasesTest extends KernelTestCase
         self::assertInstanceOf(DriverProfile::class, $profile);
 
         return $profile;
+    }
+
+    private function baseLocation(DriverProfile $profile): CatalogLocation
+    {
+        $base = $this->em->find(CatalogLocation::class, (string) $profile->getBase()->id);
+        self::assertInstanceOf(CatalogLocation::class, $base);
+
+        return $base;
     }
 
     private function addedLocationCount(): int

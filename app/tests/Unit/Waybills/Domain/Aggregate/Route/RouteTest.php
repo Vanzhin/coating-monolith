@@ -427,7 +427,7 @@ final class RouteTest extends TestCase
 
     public function test_route_rejects_predecessor_from_another_vehicle(): void
     {
-        $otherVehicle = new Vehicle(Uuid::v7(), 'Другая модель', new RegistrationNumber('B123BC77'), new \DateTimeImmutable('2025-01-01'), $this->location('А'), 0, BigDecimal::zero());
+        $otherVehicle = new Vehicle(Uuid::v7(), 'Другая модель', new RegistrationNumber('B123BC77'), new \DateTimeImmutable('2025-01-01'), \App\Tests\Unit\Waybills\Domain\CatalogLocationFixture::fromSnapshot($this->location('А')), 0, BigDecimal::zero());
         $otherTrip = new RouteLog(Uuid::v7(), $otherVehicle, null, new \DateTimeImmutable('2026-01-01'), new Destination($this->location('Б'), 1), RouteLogOrigin::Manual);
 
         $this->expectException(AppException::class);
@@ -610,7 +610,7 @@ final class RouteTest extends TestCase
     {
         if (null === $this->linkedVehicle) {
             $base = $this->location('А');
-            $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), $base, 0, BigDecimal::zero());
+            $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), \App\Tests\Unit\Waybills\Domain\CatalogLocationFixture::fromSnapshot($base), 0, BigDecimal::zero());
             $driver = WaybillDriverFixture::withBase(Uuid::v7(), 'owner', new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), $base);
             $vehicle->enter($driver);
             $this->linkedVehicle = $vehicle;

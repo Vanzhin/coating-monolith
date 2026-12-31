@@ -54,13 +54,12 @@ final readonly class GetVehicleQueryHandler implements QueryHandlerInterface
             $vehicle->getRegistrationNumber()->value(),
             array_map(static fn (FuelType $fuelType): string => $fuelType->value, $vehicle->getFuelTypes()),
             $vehicle->getConsumptionRate()?->value(),
-            $vehicle->currentOdometer(), (string) $vehicle->fuelRemaining(), $this->locationTransformer->fromLocation($vehicle->initialLocation()),
+            $vehicle->currentOdometer(), (string) $vehicle->fuelRemaining(), $this->locationTransformer->fromLocation($vehicle->currentLocation()),
             $vehicle->getDefaultFuelType()->value, null !== $vehicle->driver(), $vehicle->driver()?->getDriverDetails()->fullName->fullString(),
             $this->locationTransformer->fromLocation($routeStartLocation),
             $previous?->date,
             $vehicle->getType()?->value,
             $suggestedWaybillNumber,
-            $this->locationTransformer->fromLocation($vehicle->currentLocation()),
         );
     }
 }

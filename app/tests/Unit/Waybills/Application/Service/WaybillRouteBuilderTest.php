@@ -15,7 +15,7 @@ use App\Waybills\Application\Service\WaybillRouteBuilder;
 use App\Waybills\Application\Service\WaybillValuesBuilder;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
-use App\Tests\Support\WaybillDriverFixture;
+use App\Waybills\Domain\Aggregate\Location\Location as CatalogLocation;
 use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
@@ -103,7 +103,7 @@ final class WaybillRouteBuilderTest extends TestCase
         $pairId = Uuid::v7();
         $inputs = [new TripInput($id, $date, $destination, $origin, $pairId, $date, $destination)];
         if (RouteLogOrigin::Automatic === $origin) {
-            $back = new Destination($waybill->vehicle()->initialLocation(), 10);
+            $back = new Destination($waybill->vehicle()->currentLocation(), 10);
             $inputs[] = new TripInput(null, $date, $back, $origin, $pairId, $date, $back);
         }
         $repository = $this->createMock(WaybillRepositoryInterface::class);
@@ -223,7 +223,7 @@ final class WaybillRouteBuilderTest extends TestCase
         $mapper = new WaybillFormMapper();
         $input = $mapper->withRoutePreview($mapper->input((new WaybillDTOTransformer())->fromWaybill($waybill, 1)), $this->preview(new Route($waybill->vehicle(), $outward, $back)));
         $input['trips'][0]['distance'] = '12';
-        $settings = new RouteSettings($waybill->vehicle()->initialLocation(), $outward->destination);
+        $settings = new RouteSettings($waybill->vehicle()->currentLocation()->withId(null), $outward->destination);
         $period = WaybillPeriod::fromDates(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31'));
         $filler = new WaybillRouteFiller();
         $odometer = new OdometerRange(100, 142);
@@ -288,7 +288,7 @@ final class WaybillRouteBuilderTest extends TestCase
         self::assertSame('Россия, г. Ручная, Транспортная, 1', $logs[1]->departure()->name);
         self::assertSame($logs[0], $logs[1]->previous);
 
-        $settings = new RouteSettings($waybill->vehicle()->initialLocation(), new Destination($this->location('Клиент'), 10));
+        $settings = new RouteSettings($waybill->vehicle()->currentLocation(), new Destination($this->location('Клиент'), 10));
         $period = WaybillPeriod::fromDates(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31'));
         $filled = (new WaybillRouteFiller())->fill($settings, $period, $fixed, new OdometerRange(100, 140), new ProductionCalendar());
 
@@ -328,7 +328,7 @@ final class WaybillRouteBuilderTest extends TestCase
         $pairId = Uuid::v7();
         $inputs = [
             $this->automaticInput('2024-12-31', new Destination($this->location('Клиент'), 10), $pairId),
-            $this->automaticInput('2024-12-30', new Destination($waybill->vehicle()->initialLocation(), 10), $pairId),
+            $this->automaticInput('2024-12-30', new Destination($waybill->vehicle()->currentLocation(), 10), $pairId),
             new TripInput(null, new \DateTimeImmutable('2026-01-29'), new Destination($this->location('Ручная'), 10)),
         ];
 
@@ -432,7 +432,7 @@ final class WaybillRouteBuilderTest extends TestCase
     {
         $waybill = $this->draft();
         $manual = new RouteLog(Uuid::v7(), $waybill->vehicle(), null, new \DateTimeImmutable('2026-01-10'), new Destination($this->location('Клиент'), 10), RouteLogOrigin::Manual);
-        $back = new RouteLog(Uuid::v7(), $waybill->vehicle(), $manual, $manual->date, new Destination($waybill->vehicle()->initialLocation(), 10), RouteLogOrigin::Automatic);
+        $back = new RouteLog(Uuid::v7(), $waybill->vehicle(), $manual, $manual->date, new Destination($waybill->vehicle()->currentLocation(), 10), RouteLogOrigin::Automatic);
         $waybill->setTrips($manual, $back);
         $pairId = Uuid::v7();
         $inputs = [
@@ -524,7 +524,7 @@ final class WaybillRouteBuilderTest extends TestCase
         $waybill = $this->draft();
         $pairId = Uuid::v7();
         $input = new TripInput(Uuid::v7(), new \DateTimeImmutable('2026-01-10'), new Destination($this->location('Клиент'), 10), RouteLogOrigin::Automatic, $pairId);
-        $back = $this->automaticInput('2026-01-10', new Destination($waybill->vehicle()->initialLocation(), 10), $pairId);
+        $back = $this->automaticInput('2026-01-10', new Destination($waybill->vehicle()->currentLocation(), 10), $pairId);
 
         $this->expectException(AppException::class);
         $this->expectExceptionMessage('Исходные данные автоматической поездки не переданы.');
@@ -738,7 +738,7 @@ final class WaybillRouteBuilderTest extends TestCase
     private function staleAutomaticInputs(Waybill $waybill): array
     {
         $pairId = Uuid::v7();
-        $base = $waybill->vehicle()->initialLocation();
+        $base = $waybill->vehicle()->currentLocation();
 
         return [
             new TripInput(null, new \DateTimeImmutable('2026-01-29'), new Destination($this->location('Ручная'), 10)),
@@ -759,7 +759,7 @@ final class WaybillRouteBuilderTest extends TestCase
     private function pair(Vehicle $vehicle, ?RouteLog $previous, string $date = '2026-01-10'): array
     {
         $outward = new RouteLog(Uuid::v7(), $vehicle, $previous, new \DateTimeImmutable($date), new Destination($this->location('Клиент'), 10), RouteLogOrigin::Automatic);
-        $back = new RouteLog(Uuid::v7(), $vehicle, $outward, new \DateTimeImmutable($date), new Destination($vehicle->initialLocation(), 10), RouteLogOrigin::Automatic);
+        $back = new RouteLog(Uuid::v7(), $vehicle, $outward, new \DateTimeImmutable($date), new Destination($vehicle->currentLocation()->withId(null), 10), RouteLogOrigin::Automatic);
 
         return [$outward, $back];
     }
@@ -767,8 +767,11 @@ final class WaybillRouteBuilderTest extends TestCase
     private function draft(string $initialLocation = 'База'): Waybill
     {
         $base = $this->location($initialLocation);
-        $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), $base, 100, BigDecimal::of('30'));
-        $vehicle->enter(WaybillDriverFixture::withBase(Uuid::v7(), 'owner', new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), $base));
+        $driver = new DriverProfile(Uuid::v7(), 'owner', new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'));
+        $catalogBase = new CatalogLocation(Uuid::v7(), $driver, $base, new \DateTimeImmutable());
+        $driver->changeBase($catalogBase);
+        $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), $catalogBase, 100, BigDecimal::of('30'));
+        $vehicle->enter($driver);
 
         return Waybill::createDraft(Uuid::v7(), 1, $vehicle, new DateTimeInterval(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31')));
     }

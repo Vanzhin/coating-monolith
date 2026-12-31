@@ -111,6 +111,13 @@ final class WaybillRepositoryTest extends KernelTestCase
                 $this->connection->executeStatement($query->getStatement(), $query->getParameters(), $query->getTypes());
             }
         });
+        $migration = new \App\Shared\Infrastructure\Database\Migrations\Version20261231000000($this->connection, new NullLogger());
+        $migration->up(new Schema());
+        $this->connection->transactional(function () use ($migration): void {
+            foreach ($migration->getSql() as $query) {
+                $this->connection->executeStatement($query->getStatement(), $query->getParameters(), $query->getTypes());
+            }
+        });
         $config = static::getContainer()->get(EntityManagerInterface::class)->getConfiguration();
         $this->em = new EntityManager($this->connection, $config);
         $this->repository = new WaybillRepository($this->em, $this->connection);
@@ -1036,9 +1043,9 @@ final class WaybillRepositoryTest extends KernelTestCase
     {
         $registration = sprintf('a%03dbc77', ++$this->registrationSequence);
         $base = $this->location('База');
-        $vehicle = new Vehicle(Uuid::v7(), 'КамАЗ', new RegistrationNumber($registration), new \DateTimeImmutable('2025-01-01'), $base, 100, BigDecimal::of(10), new PositiveNumber(32.5));
         $driver = new DriverProfile(Uuid::v7(), 'owner-'.$number, new DriverDetails(FullName::of('Иванов', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01T12:34:56.123456+03:00'), '11223344595'));
         $baseLocation = new CatalogLocation(Uuid::v7(), $driver, $base, new \DateTimeImmutable());
+        $vehicle = new Vehicle(Uuid::v7(), 'КамАЗ', new RegistrationNumber($registration), new \DateTimeImmutable('2025-01-01'), $baseLocation, 100, BigDecimal::of(10), new PositiveNumber(32.5));
         $driver->changeBase($baseLocation);
         $vehicle->enter($driver);
         $this->em->persist($driver);
@@ -1051,7 +1058,7 @@ final class WaybillRepositoryTest extends KernelTestCase
 
     private function sheet(Vehicle $vehicle, string $from, string $to, bool $detailed = false, string $owner = 'owner'): Waybill
     {
-        $base = $this->location('База');
+        $base = $vehicle->currentLocation();
         $destination = $this->location('Клиент');
         $date = new \DateTimeImmutable($from.'T12:34:56.123456+03:00');
         $first = $detailed ? new RouteLog(Uuid::v7(), $vehicle, null, $date, new Destination($destination, 15), RouteLogOrigin::Automatic) : null;

@@ -89,6 +89,7 @@ final class LockWaybillTest extends KernelTestCase
         }
         $this->applyTemporaryMigration(\App\Shared\Infrastructure\Database\Migrations\Version20261224000000::class);
         $this->applyTemporaryMigration(\App\Shared\Infrastructure\Database\Migrations\Version20261230000000::class);
+        $this->applyTemporaryMigration(\App\Shared\Infrastructure\Database\Migrations\Version20261231000000::class);
         $this->bus = $container->get(CommandBusInterface::class);
         $this->vehicles = $container->get(VehicleRepositoryInterface::class);
         $this->waybills = $container->get(WaybillRepositoryInterface::class);
@@ -327,19 +328,20 @@ final class LockWaybillTest extends KernelTestCase
     {
         $base ??= new Location('Россия', new Settlement('База', SettlementType::City), 'Транспортная', '1');
         $destination ??= new Location('Россия', new Settlement('Клиент', SettlementType::City), 'Транспортная', '1');
-        $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), $base, 100000, BigDecimal::of(10));
         $driver ??= $this->createDriver();
+        $baseLocation = null === $base->id ? new CatalogLocation(Uuid::v7(), $driver, $base, new \DateTimeImmutable()) : $this->em->find(CatalogLocation::class, $base->id);
+        self::assertInstanceOf(CatalogLocation::class, $baseLocation);
+        $this->em->persist($baseLocation);
+        $this->em->flush();
+        $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), $baseLocation, 100000, BigDecimal::of(10));
         if ($withBase) {
-            $baseLocation = null === $base->id ? new CatalogLocation(Uuid::v7(), $driver, $base, new \DateTimeImmutable()) : $this->em->find(CatalogLocation::class, $base->id);
-            $this->em->persist($baseLocation);
-            $this->em->flush();
             $driver->changeBase($baseLocation);
         }
         $vehicle->enter($driver);
         $this->vehicles->add($vehicle);
         $day = new \DateTimeImmutable('2026-10-01');
         $first = new RouteLog(Uuid::v7(), $vehicle, null, $day, new Destination($destination, 15), RouteLogOrigin::Manual);
-        $last = new RouteLog(Uuid::v7(), $vehicle, $first, $day, new Destination($base, 15), RouteLogOrigin::Manual);
+        $last = new RouteLog(Uuid::v7(), $vehicle, $first, $day, new Destination($baseLocation->snapshot(), 15), RouteLogOrigin::Manual);
         $route = new Route($vehicle, $first, $last);
         $sheet = Waybill::create(
             Uuid::v7(), 1, $vehicle,

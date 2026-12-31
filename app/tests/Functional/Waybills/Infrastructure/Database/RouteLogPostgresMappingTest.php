@@ -18,6 +18,8 @@ use App\Shared\Infrastructure\Database\Migrations\Version20261130000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261208000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261210000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261212000000;
+use App\Tests\Support\WaybillDriverFixture;
+use App\Waybills\Domain\Aggregate\Location\Location as CatalogLocation;
 use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\RouteLog;
@@ -61,10 +63,24 @@ final class RouteLogPostgresMappingTest extends KernelTestCase
         $config->setMiddlewares([new Middleware($this->queries, null)]);
         $this->connection = DriverManager::getConnection($params, $config);
         $this->em = new EntityManager($this->connection, $configuredEm->getConfiguration());
+        $this->connection->executeStatement('SET search_path TO pg_temp');
 
         // 00002 добавляет driver_id, необходимый существующему ORM-маппингу Vehicle.
         foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000003::class, Version20261121000004::class, Version20261121000005::class, Version20261121000006::class, Version20261121000007::class, Version20261121000008::class, Version20261121000009::class, Version20261130000000::class, Version20261208000000::class, Version20261210000000::class, Version20261212000000::class] as $migrationClass) {
             $this->applyTemporaryMigration($migrationClass);
+        }
+        foreach (['20261121000010', '20261122000000', '20261122000001', '20261224000000', '20261230000000', '20261231000000'] as $version) {
+            $class = 'App\\Shared\\Infrastructure\\Database\\Migrations\\Version'.$version;
+            $migration = new $class($this->connection, new NullLogger());
+            $migration->up(new Schema());
+            $this->connection->transactional(function () use ($migration): void {
+                foreach ($migration->getSql() as $query) {
+                    $sql = str_replace('CREATE TABLE IF NOT EXISTS', 'CREATE TEMPORARY TABLE IF NOT EXISTS', $query->getStatement());
+                    $sql = str_replace('CREATE TABLE waybills_driver_destination', 'CREATE TEMPORARY TABLE waybills_driver_destination', $sql);
+                    $sql = str_replace('waybills_location_address_hash', 'pg_temp.waybills_location_address_hash', $sql);
+                    $this->connection->executeStatement($sql, $query->getParameters(), $query->getTypes());
+                }
+            });
         }
     }
 
@@ -375,7 +391,13 @@ final class RouteLogPostgresMappingTest extends KernelTestCase
 
     private function vehicle(): Vehicle
     {
-        return new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('a123bc77'), new \DateTimeImmutable('2026-01-01'), new Location('Россия', new Settlement('База', SettlementType::City), 'Транспортная', '1'), 100, BigDecimal::of('20'));
+        $driver = WaybillDriverFixture::forOwner('owner');
+        $base = new CatalogLocation(Uuid::v7(), $driver, new Location('Россия', new Settlement('База', SettlementType::City), 'Транспортная', '1'), new \DateTimeImmutable());
+        $this->em->persist($driver);
+        $this->em->persist($base);
+        $this->em->flush();
+
+        return new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('a123bc77'), new \DateTimeImmutable('2026-01-01'), $base, 100, BigDecimal::of('20'));
     }
 
     private function trip(Vehicle $vehicle, ?RouteLog $previous, \DateTimeImmutable $date, Location $location, int $distance, ?string $enterprise, RouteLogOrigin $origin): RouteLog

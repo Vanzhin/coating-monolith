@@ -30,6 +30,7 @@ use App\Shared\Infrastructure\Database\Migrations\Version20261210000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261212000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261224000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261230000000;
+use App\Shared\Infrastructure\Database\Migrations\Version20261231000000;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Shared\Infrastructure\Exception\ForbiddenException;
 use App\Waybills\Application\UseCase\Command\EnterVehicle\EnterVehicleCommand;
@@ -74,7 +75,7 @@ final class VehicleOccupancyUseCasesTest extends KernelTestCase
 
         $connection->executeStatement('CREATE TEMPORARY TABLE audit_tracked_class (id UUID PRIMARY KEY, entity_class TEXT NOT NULL, fields JSON NOT NULL)');
         $connection->executeStatement('SET search_path TO pg_temp');
-        foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000003::class, Version20261121000004::class, Version20261121000005::class, Version20261121000006::class, Version20261121000007::class, Version20261121000008::class, Version20261121000009::class, Version20261121000010::class, Version20261122000000::class, Version20261122000001::class, Version20261130000000::class, Version20261208000000::class, Version20261210000000::class, Version20261212000000::class, Version20261224000000::class, Version20261230000000::class] as $migrationClass) {
+        foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000003::class, Version20261121000004::class, Version20261121000005::class, Version20261121000006::class, Version20261121000007::class, Version20261121000008::class, Version20261121000009::class, Version20261121000010::class, Version20261122000000::class, Version20261122000001::class, Version20261130000000::class, Version20261208000000::class, Version20261210000000::class, Version20261212000000::class, Version20261224000000::class, Version20261230000000::class, Version20261231000000::class] as $migrationClass) {
             $migration = new $migrationClass($connection, new NullLogger());
             $migration->up(new Schema());
             $connection->transactional(function () use ($migration, $connection): void {
@@ -87,12 +88,15 @@ final class VehicleOccupancyUseCasesTest extends KernelTestCase
             });
         }
 
-        $first = $this->vehicle('a123bc77');
-        $second = $this->vehicle('a124bc77');
+        $driver = $this->driver('first');
+        $this->driver('second');
+        $this->em->flush();
+        $base = $this->em->find(CatalogLocation::class, (string) $driver->getBase()->id);
+        self::assertInstanceOf(CatalogLocation::class, $base);
+        $first = $this->vehicle('a123bc77', $base);
+        $second = $this->vehicle('a124bc77', $base);
         $this->firstVehicleId = $first->getId();
         $this->secondVehicleId = $second->getId();
-        $this->driver('first');
-        $this->driver('second');
         $this->em->persist($first);
         $this->em->persist($second);
         $this->em->flush();
@@ -194,11 +198,11 @@ final class VehicleOccupancyUseCasesTest extends KernelTestCase
         $this->commands->execute(new EnterVehicleCommand((string) Uuid::v7()));
     }
 
-    private function vehicle(string $number): Vehicle
+    private function vehicle(string $number, CatalogLocation $base): Vehicle
     {
         return new Vehicle(
             Uuid::v7(), 'Модель', new RegistrationNumber($number),
-            new \DateTimeImmutable('2026-01-01'), new Location('Россия', new Settlement('База', SettlementType::City), 'Транспортная', '1'), 100, BigDecimal::of('30'),
+            new \DateTimeImmutable('2026-01-01'), $base, 100, BigDecimal::of('30'),
         );
     }
 

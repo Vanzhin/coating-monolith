@@ -545,7 +545,7 @@ final class WaybillFormMapper
             'number' => '',
             'suggestedNumber' => null !== $vehicle->suggestedWaybillNumber && $vehicle->suggestedWaybillNumber <= Waybill::MAX_NUMBER ? $vehicle->suggestedWaybillNumber : null,
             'numberSequenceExhausted' => null !== $vehicle->suggestedWaybillNumber && $vehicle->suggestedWaybillNumber > Waybill::MAX_NUMBER,
-            'initialLocation' => get_object_vars($vehicle->routeStartLocation ?? $vehicle->currentLocation ?? $vehicle->initialLocation),
+            'initialLocation' => get_object_vars($vehicle->routeStartLocation ?? $vehicle->currentLocation),
             'predecessorDate' => $vehicle->routeStartDate?->format('Y-m-d') ?? '',
             'blankTrip' => $this->blankTrip(),
             'initialOdometer' => (string) $vehicle->odometer,

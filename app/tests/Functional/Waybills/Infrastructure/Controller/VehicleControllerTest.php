@@ -15,6 +15,7 @@ use App\Users\Domain\Service\UserPasswordHasherInterface;
 use App\Waybills\Application\UseCase\Query\GetVehicle\GetVehicleQuery;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
+use App\Waybills\Domain\Aggregate\Location\Location as CatalogLocation;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Settlement;
 use App\Waybills\Domain\Aggregate\Route\SettlementType;
@@ -36,6 +37,7 @@ final class VehicleControllerTest extends WebTestCase
     private string $prefix;
     private int $region;
     private int $registrationSequence = 0;
+    private string $baseId;
 
     protected function setUp(): void
     {
@@ -54,7 +56,7 @@ final class VehicleControllerTest extends WebTestCase
         $connection->executeStatement('CREATE TEMPORARY TABLE notification (id UUID PRIMARY KEY, owner_id VARCHAR(26) NOT NULL, is_read BOOLEAN NOT NULL)');
         $connection->executeStatement('CREATE TEMPORARY TABLE audit_tracked_class (id UUID PRIMARY KEY, entity_class TEXT NOT NULL, fields JSON NOT NULL)');
         $connection->executeStatement('SET search_path TO pg_temp');
-        foreach (['20261121000000', '20261121000001', '20261121000002', '20261121000003', '20261121000004', '20261121000005', '20261121000006', '20261121000007', '20261121000008', '20261121000009', '20261121000010', '20261122000000', '20261122000001', '20261130000000', '20261208000000', '20261210000000', '20261212000000', '20261224000000', '20261230000000'] as $version) {
+        foreach (['20261121000000', '20261121000001', '20261121000002', '20261121000003', '20261121000004', '20261121000005', '20261121000006', '20261121000007', '20261121000008', '20261121000009', '20261121000010', '20261122000000', '20261122000001', '20261130000000', '20261208000000', '20261210000000', '20261212000000', '20261224000000', '20261230000000', '20261231000000'] as $version) {
             $class = 'App\\Shared\\Infrastructure\\Database\\Migrations\\Version'.$version;
             $migration = new $class($connection, new NullLogger());
             $migration->up(new Schema());
@@ -72,8 +74,13 @@ final class VehicleControllerTest extends WebTestCase
         (new \ReflectionProperty($user, 'isActive'))->setValue($user, true);
         (new \ReflectionProperty($user, 'roles'))->setValue($user, ['ROLE_ADMIN']);
         $this->em->persist($user);
-        $this->em->persist(new DriverProfile(Uuid::v7(), $user->getUlid(), new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595')));
+        $profile = new DriverProfile(Uuid::v7(), $user->getUlid(), new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'));
+        $this->em->persist($profile);
         $this->em->flush();
+        $base = new CatalogLocation(Uuid::v7(), $profile, new Location('Россия', new Settlement('База', SettlementType::City), 'Транспортная', '1'), new \DateTimeImmutable());
+        $this->em->persist($base);
+        $this->em->flush();
+        $this->baseId = $base->getId();
         $this->client->loginUser($user);
     }
 
@@ -143,9 +150,9 @@ final class VehicleControllerTest extends WebTestCase
         $em->clear();
         $vehicle = $em->find(Vehicle::class, $id);
         self::assertInstanceOf(Vehicle::class, $vehicle);
-        self::assertSame('Россия, г. База, просп. Примерный, д. 2, корп. 1', $vehicle->initialLocation()->toString());
-        self::assertSame(0.0, $vehicle->initialLocation()->latitude);
-        self::assertSame(0.0, $vehicle->initialLocation()->longitude);
+        self::assertSame('Россия, г. База, просп. Примерный, д. 2, корп. 1', $vehicle->currentLocation()->toString());
+        self::assertSame(0.0, $vehicle->currentLocation()->latitude);
+        self::assertSame(0.0, $vehicle->currentLocation()->longitude);
 
         $editUrl = '/cabinet/waybill/vehicle/'.$id.'/edit';
         $this->client->request('POST', $editUrl, [
@@ -156,9 +163,9 @@ final class VehicleControllerTest extends WebTestCase
         $em->clear();
         $vehicle = $em->find(Vehicle::class, $id);
         self::assertInstanceOf(Vehicle::class, $vehicle);
-        self::assertSame('Россия, г. База, просп. Примерный, д. 2, корп. 1', $vehicle->initialLocation()->toString());
-        self::assertSame(0.0, $vehicle->initialLocation()->latitude);
-        self::assertSame(0.0, $vehicle->initialLocation()->longitude);
+        self::assertSame('Россия, г. База, просп. Примерный, д. 2, корп. 1', $vehicle->currentLocation()->toString());
+        self::assertSame(0.0, $vehicle->currentLocation()->latitude);
+        self::assertSame(0.0, $vehicle->currentLocation()->longitude);
     }
 
     public function test_vehicle_creation_requires_a_type(): void
@@ -302,6 +309,6 @@ final class VehicleControllerTest extends WebTestCase
 
     private function vehicle(string $model, string $registration): Vehicle
     {
-        return new Vehicle(Uuid::v7(), $model, new RegistrationNumber($registration), new \DateTimeImmutable('2026-01-01'), new Location('Россия', new Settlement('База', SettlementType::City), 'Транспортная', '1'), 0, BigDecimal::zero());
+        return new Vehicle(Uuid::v7(), $model, new RegistrationNumber($registration), new \DateTimeImmutable('2026-01-01'), $this->em->getReference(CatalogLocation::class, $this->baseId), 0, BigDecimal::zero());
     }
 }

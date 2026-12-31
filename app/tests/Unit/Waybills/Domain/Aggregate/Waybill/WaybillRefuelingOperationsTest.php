@@ -253,7 +253,7 @@ final class WaybillRefuelingOperationsTest extends TestCase
     private function draft(): array
     {
         $base = $this->location('База');
-        $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), $base, 100, BigDecimal::of('30'), null, FuelType::Ai95, FuelType::Ai95, FuelType::Ai92);
+        $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), \App\Tests\Unit\Waybills\Domain\CatalogLocationFixture::fromSnapshot($base), 100, BigDecimal::of('30'), null, FuelType::Ai95, FuelType::Ai95, FuelType::Ai92);
         $vehicle->enter(WaybillDriverFixture::withBase(Uuid::v7(), 'owner', new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), $base));
 
         return [Waybill::createDraft(Uuid::v7(), 1, $vehicle, new DateTimeInterval(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31'))), $vehicle];

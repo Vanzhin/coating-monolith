@@ -11,7 +11,7 @@ use App\Waybills\Application\DTO\TripInput;
 use App\Waybills\Application\Service\WaybillValuesBuilder;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
-use App\Tests\Support\WaybillDriverFixture;
+use App\Waybills\Domain\Aggregate\Location\Location as CatalogLocation;
 use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Settlement;
@@ -31,8 +31,11 @@ final class WaybillDirectUpdateValuesTest extends TestCase
     public function test_direct_update_preserves_explicit_dates_and_location_snapshot(): void
     {
         $base = new Location('Россия', new Settlement('База', SettlementType::City), 'Транспортная', '1');
-        $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), $base, 100, BigDecimal::of(30));
-        $vehicle->enter(WaybillDriverFixture::withBase(Uuid::v7(), 'owner', new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), $base));
+        $driver = new DriverProfile(Uuid::v7(), 'owner', new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'));
+        $catalogBase = new CatalogLocation(Uuid::v7(), $driver, $base, new \DateTimeImmutable());
+        $driver->changeBase($catalogBase);
+        $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), $catalogBase, 100, BigDecimal::of(30));
+        $vehicle->enter($driver);
         $waybill = Waybill::createDraft(Uuid::v7(), 1, $vehicle, new DateTimeInterval(new \DateTimeImmutable('2026-01-01 Europe/Berlin'), new \DateTimeImmutable('2026-01-31 Europe/Berlin')));
         $from = new \DateTimeImmutable('2026-01-01 08:00:00 UTC');
         $to = new \DateTimeImmutable('2026-01-31 18:00:00 UTC');

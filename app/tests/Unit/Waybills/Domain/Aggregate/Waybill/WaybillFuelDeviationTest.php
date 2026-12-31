@@ -58,7 +58,7 @@ final class WaybillFuelDeviationTest extends TestCase
     private function waybill(string $initial): Waybill
     {
         $base = new Location('Россия', new Settlement('Москва', SettlementType::City), 'База', '1');
-        $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), $base, 100, BigDecimal::of($initial), new PositiveNumber(10));
+        $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), \App\Tests\Unit\Waybills\Domain\CatalogLocationFixture::fromSnapshot($base), 100, BigDecimal::of($initial), new PositiveNumber(10));
         $destination = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Клиент', '2');
         $trip = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination($destination, 10), RouteLogOrigin::Manual);
 

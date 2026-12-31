@@ -17,7 +17,7 @@ use App\Waybills\Application\Service\WaybillValues;
 use App\Waybills\Application\Service\WaybillValuesBuilder;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
-use App\Tests\Support\WaybillDriverFixture;
+use App\Waybills\Domain\Aggregate\Location\Location as CatalogLocation;
 use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
@@ -58,14 +58,14 @@ final class WaybillFormMapperTest extends TestCase
         self::assertSame(42, $input['suggestedNumber']);
         self::assertFalse($input['numberSequenceExhausted']);
         self::assertSame('42150', $input['initialOdometer']);
-        self::assertSame($vehicle->initialLocation->address, $input['initialLocation']['address']);
+        self::assertSame($vehicle->currentLocation->address, $input['initialLocation']['address']);
         self::assertSame('', $input['odometerEnd']);
         self::assertSame('Модель', $input['vehicleModel']);
         self::assertSame('Легковой', $input['vehicleType']);
         self::assertSame('A123BC77', $input['vehicleRegistrationNumber']);
         self::assertArrayNotHasKey('vehicleLabel', $input);
 
-        $withoutSuggestion = new VehicleDTO($vehicle->id, $vehicle->model, $vehicle->registrationNumber, $vehicle->fuelTypes, null, 42150, '30', $vehicle->initialLocation, 'АИ-95');
+        $withoutSuggestion = new VehicleDTO($vehicle->id, $vehicle->model, $vehicle->registrationNumber, $vehicle->fuelTypes, null, 42150, '30', $vehicle->currentLocation, 'АИ-95');
         $unknown = $mapper->createInput($withoutSuggestion);
         self::assertNull($unknown['suggestedNumber']);
         self::assertFalse($unknown['numberSequenceExhausted']);
@@ -76,11 +76,11 @@ final class WaybillFormMapperTest extends TestCase
         $location = (new LocationViewDTOTransformer())->fromLocation($this->location('База'));
         $withRate = new VehicleDTO(
             id: (string) Uuid::v7(), model: 'Модель', registrationNumber: 'A123BC77', fuelTypes: ['АИ-95'],
-            consumptionRate: 9.5, odometer: 42150, fuelRemaining: '30', initialLocation: $location,
+            consumptionRate: 9.5, odometer: 42150, fuelRemaining: '30', currentLocation: $location,
         );
         $withoutRate = new VehicleDTO(
             id: (string) Uuid::v7(), model: 'Модель', registrationNumber: 'A123BC77', fuelTypes: ['АИ-95'],
-            consumptionRate: null, odometer: 42150, fuelRemaining: '30', initialLocation: $location,
+            consumptionRate: null, odometer: 42150, fuelRemaining: '30', currentLocation: $location,
         );
         $mapper = new WaybillFormMapper();
 
@@ -107,8 +107,7 @@ final class WaybillFormMapperTest extends TestCase
     {
         $vehicle = new VehicleDTO(
             (string) Uuid::v7(), 'Модель', 'A123BC77', ['АИ-95'], null, 42150, '30',
-            (new LocationViewDTOTransformer())->fromLocation($this->location('База')), 'АИ-95',
-            currentLocation: (new LocationViewDTOTransformer())->fromLocation(new Location('Россия', new Settlement('Курган', SettlementType::City), 'Пичугина', '6', latitude: 55.44, longitude: 65.34)),
+            (new LocationViewDTOTransformer())->fromLocation(new Location('Россия', new Settlement('Курган', SettlementType::City), 'Пичугина', '6', latitude: 55.44, longitude: 65.34)), 'АИ-95',
         );
 
         $input = (new WaybillFormMapper())->createInput($vehicle);
@@ -249,7 +248,7 @@ final class WaybillFormMapperTest extends TestCase
         $mapper = new WaybillFormMapper();
         $location = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Лесная', '1', latitude: 55.0, longitude: 37.0, id: Uuid::v7());
         $first = new RouteLog(Uuid::v7(), $waybill->vehicle(), null, new \DateTimeImmutable('2026-01-10'), new Destination($location, 5), RouteLogOrigin::Manual);
-        $return = new RouteLog(Uuid::v7(), $waybill->vehicle(), $first, new \DateTimeImmutable('2026-01-10'), new Destination($waybill->vehicle()->initialLocation(), 5), RouteLogOrigin::Manual);
+        $return = new RouteLog(Uuid::v7(), $waybill->vehicle(), $first, new \DateTimeImmutable('2026-01-10'), new Destination($waybill->vehicle()->currentLocation(), 5), RouteLogOrigin::Manual);
         $second = new RouteLog(Uuid::v7(), $waybill->vehicle(), $return, new \DateTimeImmutable('2026-01-11'), new Destination($location, 5), RouteLogOrigin::Manual);
         $input = $mapper->input((new WaybillDTOTransformer())->fromWaybill($waybill, 1));
         $input['trips'] = [
@@ -672,7 +671,7 @@ final class WaybillFormMapperTest extends TestCase
     {
         $vehicle = new VehicleDTO((string) Uuid::v7(), 'Модель', 'A123BC77', ['АИ-95'], null, 100, '30', (new LocationViewDTOTransformer())->fromLocation($this->location('База')), 'АИ-95', suggestedWaybillNumber: 42);
         $mapper = new WaybillFormMapper();
-        $exhausted = new VehicleDTO($vehicle->id, $vehicle->model, $vehicle->registrationNumber, $vehicle->fuelTypes, null, 100, '30', $vehicle->initialLocation, 'АИ-95', suggestedWaybillNumber: Waybill::MAX_NUMBER + 1);
+        $exhausted = new VehicleDTO($vehicle->id, $vehicle->model, $vehicle->registrationNumber, $vehicle->fuelTypes, null, 100, '30', $vehicle->currentLocation, 'АИ-95', suggestedWaybillNumber: Waybill::MAX_NUMBER + 1);
         $exhaustedInput = $mapper->createInput($exhausted);
         self::assertSame('', $exhaustedInput['number']);
         self::assertNull($exhaustedInput['suggestedNumber']);
@@ -964,8 +963,11 @@ final class WaybillFormMapperTest extends TestCase
     private function draft(): Waybill
     {
         $base = $this->location('База');
-        $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), $base, 100, BigDecimal::of('30.00000000000000000001'));
-        $vehicle->enter(WaybillDriverFixture::withBase(Uuid::v7(), 'owner', new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), $base));
+        $driver = new DriverProfile(Uuid::v7(), 'owner', new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'));
+        $catalogBase = new CatalogLocation(Uuid::v7(), $driver, $base, new \DateTimeImmutable());
+        $driver->changeBase($catalogBase);
+        $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), $catalogBase, 100, BigDecimal::of('30.00000000000000000001'));
+        $vehicle->enter($driver);
         $from = new \DateTimeImmutable('2026-01-01 08:00:00.987654', new \DateTimeZone('Europe/Berlin'));
         $to = new \DateTimeImmutable('2026-01-31 18:00:00.123456', new \DateTimeZone('Europe/Berlin'));
 

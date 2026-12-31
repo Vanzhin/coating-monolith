@@ -307,7 +307,7 @@ final class WaybillTest extends TestCase
     public function test_route_for_another_vehicle_is_rejected_without_changing_the_sheet(): void
     {
         $sheet = $this->sheet();
-        $vehicle = new Vehicle(Uuid::v7(), 'Другая модель', new RegistrationNumber('B124CC77'), new \DateTimeImmutable('2025-01-01'), $this->location('База'), 0, BigDecimal::zero());
+        $vehicle = new Vehicle(Uuid::v7(), 'Другая модель', new RegistrationNumber('B124CC77'), new \DateTimeImmutable('2025-01-01'), \App\Tests\Unit\Waybills\Domain\CatalogLocationFixture::fromSnapshot($this->location('База')), 0, BigDecimal::zero());
         $trip = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-10-01'), new Destination($this->location('Другая точка'), 30), RouteLogOrigin::Manual);
         try {
             $sheet->revise($sheet->period(), 100030, $sheet->fuel(), new Route($vehicle, $trip, $trip));
@@ -353,7 +353,7 @@ final class WaybillTest extends TestCase
     {
         if (null === $this->vehicle) {
             $base = $this->location('База');
-            $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), $base, 100000, BigDecimal::of(10), new PositiveNumber(10));
+            $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), \App\Tests\Unit\Waybills\Domain\CatalogLocationFixture::fromSnapshot($base), 100000, BigDecimal::of(10), new PositiveNumber(10));
             $vehicle->enter(WaybillDriverFixture::withBase(Uuid::v7(), 'owner', new DriverDetails(FullName::of('Иванов', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), $base));
             $this->vehicle = $vehicle;
         }

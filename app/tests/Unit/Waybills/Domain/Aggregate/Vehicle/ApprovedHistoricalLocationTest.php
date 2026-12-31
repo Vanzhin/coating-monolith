@@ -10,6 +10,7 @@ use App\Shared\Infrastructure\Exception\AppException;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
 use App\Tests\Support\WaybillDriverFixture;
+use App\Tests\Unit\Waybills\Domain\CatalogLocationFixture;
 use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
@@ -38,17 +39,18 @@ final class ApprovedHistoricalLocationTest extends TestCase
         $this->assertApprovedDestinationPreserved($this->historicalLocation('Большая   Садовая'));
     }
 
-    public function test_direct_call_rejects_new_incomplete_destination_without_mutation(): void
+    public function test_direct_call_rejects_mismatched_catalog_location_without_mutation(): void
     {
         $vehicle = $this->vehicle();
         $initial = $vehicle->currentLocation();
         $trip = $this->trip($vehicle, $this->historicalLocation(''));
 
         try {
-            $vehicle->approveRoute(new Route($vehicle, $trip, $trip), null, BigDecimal::of(25));
-            self::fail('Неполная новая точка должна быть отклонена.');
-        } catch (AppException) {
-            self::assertSame($initial, $vehicle->currentLocation());
+            $vehicle->approveRoute(new Route($vehicle, $trip, $trip), null, BigDecimal::of(25), lastLocation: CatalogLocationFixture::fromSnapshot(new Location('Россия', new Settlement('Москва', SettlementType::City), 'Новая', '2')));
+            self::fail('Несоответствующая точка справочника должна быть отклонена.');
+        } catch (AppException $exception) {
+            self::assertStringContainsString('не соответствует точке справочника', $exception->getMessage());
+            self::assertTrue($initial->hasSameSnapshot($vehicle->currentLocation()));
             self::assertSame(100, $vehicle->currentOdometer());
             self::assertTrue($vehicle->fuelRemaining()->isEqualTo(30));
         }
@@ -61,7 +63,7 @@ final class ApprovedHistoricalLocationTest extends TestCase
         $waybill = $this->restoredDraft($vehicle, $trip);
 
         $this->expectException(AppException::class);
-        $vehicle->approveRoute($waybill->route(), null, BigDecimal::of(25), $waybill);
+        $vehicle->approveRoute($waybill->route(), null, BigDecimal::of(25), $waybill, $this->catalogFor($trip->destination->location));
     }
 
     public function test_approved_waybill_cannot_confirm_another_route(): void
@@ -73,7 +75,7 @@ final class ApprovedHistoricalLocationTest extends TestCase
         $otherTrip = $this->trip($vehicle, $this->historicalLocation(''));
 
         $this->expectException(AppException::class);
-        $vehicle->approveRoute(new Route($vehicle, $otherTrip, $otherTrip), null, BigDecimal::of(25), $waybill);
+        $vehicle->approveRoute(new Route($vehicle, $otherTrip, $otherTrip), null, BigDecimal::of(25), $waybill, $this->catalogFor($otherTrip->destination->location));
     }
 
     public function test_approved_waybill_cannot_confirm_another_vehicle(): void
@@ -85,7 +87,7 @@ final class ApprovedHistoricalLocationTest extends TestCase
         $otherTrip = $this->trip($otherVehicle, $this->historicalLocation(''));
 
         $this->expectException(AppException::class);
-        $otherVehicle->approveRoute(new Route($otherVehicle, $otherTrip, $otherTrip), null, BigDecimal::of(25), $waybill);
+        $otherVehicle->approveRoute(new Route($otherVehicle, $otherTrip, $otherTrip), null, BigDecimal::of(25), $waybill, $this->catalogFor($otherTrip->destination->location));
     }
 
     private function assertApprovedDestinationPreserved(Location $historical): void
@@ -96,17 +98,19 @@ final class ApprovedHistoricalLocationTest extends TestCase
         $waybill->setTrips($trip);
         $waybill->approve(Uuid::v7(), $vehicle);
 
-        $vehicle->approveRoute($waybill->route(), null, BigDecimal::of(25), $waybill);
+        $catalog = $this->catalogFor($historical);
+        $vehicle->approveRoute($waybill->route(), null, BigDecimal::of(25), $waybill, $catalog);
 
         self::assertSame($historical, $waybill->trips()[0]->destination->location);
-        self::assertSame($historical, $vehicle->currentLocation());
+        self::assertTrue($catalog->snapshot()->hasSameSnapshot($vehicle->currentLocation()));
+        self::assertNotSame($historical->street, $vehicle->currentLocation()->street);
         self::assertSame(101, $vehicle->currentOdometer());
         self::assertTrue($vehicle->fuelRemaining()->isEqualTo(25));
     }
 
     private function restoredDraft(Vehicle $vehicle, RouteLog $trip): Waybill
     {
-        $base = $vehicle->initialLocation();
+        $base = $vehicle->currentLocation();
         $vehicle->enter(WaybillDriverFixture::withBase(Uuid::v7(), 'owner', new DriverDetails(FullName::of('Иванов', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), $base));
         $waybill = Waybill::createDraft(Uuid::v7(), 1, $vehicle, new DateTimeInterval(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31')));
         // Имитируем загрузку сохранённого черновика до восстановления его поездок.
@@ -126,6 +130,7 @@ final class ApprovedHistoricalLocationTest extends TestCase
     private function historicalLocation(string $street): Location
     {
         return Location::fromArray([
+            'id' => (string) Uuid::v7(),
             'country' => 'Россия',
             'city' => ['name' => 'Москва', 'type' => SettlementType::City->value],
             'street' => $street,
@@ -133,8 +138,13 @@ final class ApprovedHistoricalLocationTest extends TestCase
         ]);
     }
 
+    private function catalogFor(Location $historical): \App\Waybills\Domain\Aggregate\Location\Location
+    {
+        return CatalogLocationFixture::fromSnapshot(new Location('Россия', new Settlement('Москва', SettlementType::City), 'Новая', '2', id: $historical->id));
+    }
+
     private function vehicle(): Vehicle
     {
-        return new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), new Location('Россия', new Settlement('Москва', SettlementType::City), 'Ленина', '1'), 100, BigDecimal::of(30));
+        return new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), \App\Tests\Unit\Waybills\Domain\CatalogLocationFixture::fromSnapshot(new Location('Россия', new Settlement('Москва', SettlementType::City), 'Ленина', '1')), 100, BigDecimal::of(30));
     }
 }

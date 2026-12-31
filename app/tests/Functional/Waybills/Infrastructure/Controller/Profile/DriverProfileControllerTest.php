@@ -4,17 +4,6 @@ declare(strict_types=1);
 
 namespace App\Tests\Functional\Waybills\Infrastructure\Controller\Profile;
 
-use App\Shared\Infrastructure\Database\Migrations\Version20261121000000;
-use App\Shared\Infrastructure\Database\Migrations\Version20261121000001;
-use App\Shared\Infrastructure\Database\Migrations\Version20261121000002;
-use App\Shared\Infrastructure\Database\Migrations\Version20261121000003;
-use App\Shared\Infrastructure\Database\Migrations\Version20261121000004;
-use App\Shared\Infrastructure\Database\Migrations\Version20261122000000;
-use App\Shared\Infrastructure\Database\Migrations\Version20261130000000;
-use App\Shared\Infrastructure\Database\Migrations\Version20261210000000;
-use App\Shared\Infrastructure\Database\Migrations\Version20261212000000;
-use App\Shared\Infrastructure\Database\Migrations\Version20261224000000;
-use App\Shared\Infrastructure\Database\Migrations\Version20261230000000;
 use App\Users\Domain\Entity\User;
 use App\Users\Domain\Entity\ValueObject\Email;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
@@ -47,21 +36,18 @@ final class DriverProfileControllerTest extends WebTestCase
         $connection->executeStatement('CREATE TEMPORARY TABLE notification (id UUID PRIMARY KEY, owner_id VARCHAR(26) NOT NULL, is_read BOOLEAN NOT NULL)');
         $connection->executeStatement('CREATE TEMPORARY TABLE audit_tracked_class (id UUID PRIMARY KEY, entity_class TEXT NOT NULL, fields JSON NOT NULL)');
         $connection->executeStatement('SET search_path TO pg_temp');
-        foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000003::class, Version20261121000004::class, Version20261122000000::class, Version20261130000000::class, Version20261210000000::class, Version20261212000000::class, Version20261224000000::class] as $migrationClass) {
-            $migration = new $migrationClass($connection, new NullLogger());
+        foreach (['20261121000000', '20261121000001', '20261121000002', '20261121000003', '20261121000004', '20261121000005', '20261121000006', '20261121000007', '20261121000008', '20261121000009', '20261121000010', '20261122000000', '20261122000001', '20261130000000', '20261208000000', '20261210000000', '20261212000000', '20261224000000', '20261230000000', '20261231000000'] as $version) {
+            $class = 'App\\Shared\\Infrastructure\\Database\\Migrations\\Version'.$version;
+            $migration = new $class($connection, new NullLogger());
             $migration->up(new Schema());
-            foreach ($migration->getSql() as $query) {
-                $sql = str_replace('CREATE TABLE IF NOT EXISTS', 'CREATE TEMPORARY TABLE IF NOT EXISTS', $query->getStatement());
-                $sql = str_replace('waybills_location_address_hash', 'pg_temp.waybills_location_address_hash', $sql);
-                $connection->executeQuery($sql, $query->getParameters(), $query->getTypes());
-            }
-        }
-        $migration = new Version20261230000000($connection, new NullLogger());
-        $migration->up(new Schema());
-        foreach ($migration->getSql() as $query) {
-            $sql = str_replace('CREATE TABLE waybills_driver_destination', 'CREATE TEMPORARY TABLE waybills_driver_destination', $query->getStatement());
-            $sql = str_replace('waybills_location_address_hash', 'pg_temp.waybills_location_address_hash', $sql);
-            $connection->executeQuery($sql, $query->getParameters(), $query->getTypes());
+            $connection->transactional(function () use ($migration, $connection): void {
+                foreach ($migration->getSql() as $query) {
+                    $sql = str_replace('CREATE TABLE IF NOT EXISTS', 'CREATE TEMPORARY TABLE IF NOT EXISTS', $query->getStatement());
+                    $sql = str_replace('CREATE TABLE waybills_driver_destination', 'CREATE TEMPORARY TABLE waybills_driver_destination', $sql);
+                    $sql = str_replace('waybills_location_address_hash', 'pg_temp.waybills_location_address_hash', $sql);
+                    $connection->executeStatement($sql, $query->getParameters(), $query->getTypes());
+                }
+            });
         }
         $user = new User(new Email('driver-'.bin2hex(random_bytes(8)).'@example.com'));
         (new \ReflectionProperty($user, 'isActive'))->setValue($user, true);

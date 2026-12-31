@@ -8,6 +8,7 @@ use App\Shared\Domain\Aggregate\Aggregate;
 use App\Shared\Domain\Aggregate\ValueObject\PositiveNumber;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
+use App\Waybills\Domain\Aggregate\Location\Location as CatalogLocation;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
 use App\Waybills\Domain\Aggregate\Route\RouteLog;
@@ -25,21 +26,19 @@ class Vehicle extends Aggregate
     private int $currentOdometer;
     private BigDecimal $fuelRemaining;
     private ?DriverProfile $driver = null;
-    private Location $currentLocation;
 
     public function __construct(
         private Uuid $id,
         string $model,
         private RegistrationNumber $registrationNumber,
         private \DateTimeImmutable $initialAt,
-        private Location $initialLocation,
+        private CatalogLocation $currentLocation,
         private int $initialOdometer,
         private BigDecimal $initialFuelRemaining,
         private ?PositiveNumber $consumptionRate = null,
         FuelType $defaultFuelType = FuelType::Ai95,
         FuelType ...$fuelTypes,
     ) {
-        $this->initialLocation = $initialLocation->validated();
         if ($initialOdometer < 0) {
             throw new AppException('Начальное показание одометра должно быть неотрицательным.');
         }
@@ -49,7 +48,6 @@ class Vehicle extends Aggregate
         $this->rename($model);
         $this->changeFuelTypes($defaultFuelType, ...([] === $fuelTypes ? [$defaultFuelType] : $fuelTypes));
         $this->setConsumptionRate($consumptionRate);
-        $this->currentLocation = $this->initialLocation;
     }
 
     /**
@@ -61,7 +59,7 @@ class Vehicle extends Aggregate
         string $model,
         RegistrationNumber $registrationNumber,
         \DateTimeImmutable $initialAt,
-        Location $initialLocation,
+        CatalogLocation $currentLocation,
         int $initialOdometer,
         BigDecimal $initialFuelRemaining,
         VehicleType $type,
@@ -69,7 +67,7 @@ class Vehicle extends Aggregate
         FuelType $defaultFuelType = FuelType::Ai95,
         FuelType ...$fuelTypes,
     ): self {
-        $vehicle = new self($id, $model, $registrationNumber, $initialAt, $initialLocation, $initialOdometer, $initialFuelRemaining, $consumptionRate, $defaultFuelType, ...$fuelTypes);
+        $vehicle = new self($id, $model, $registrationNumber, $initialAt, $currentLocation, $initialOdometer, $initialFuelRemaining, $consumptionRate, $defaultFuelType, ...$fuelTypes);
         $vehicle->type = $type;
 
         return $vehicle;
@@ -143,14 +141,9 @@ class Vehicle extends Aggregate
         return $this->initialAt;
     }
 
-    public function initialLocation(): Location
-    {
-        return $this->initialLocation;
-    }
-
     public function currentLocation(): Location
     {
-        return $this->currentLocation;
+        return $this->currentLocation->snapshot();
     }
 
     public function initialOdometer(): int
@@ -193,7 +186,7 @@ class Vehicle extends Aggregate
         return $remaining;
     }
 
-    public function approveRoute(Route $route, ?RouteLog $lastApprovedLog, BigDecimal $fuelRemaining, ?Waybill $approvedWaybill = null): void
+    public function approveRoute(Route $route, ?RouteLog $lastApprovedLog, BigDecimal $fuelRemaining, ?Waybill $approvedWaybill = null, ?CatalogLocation $lastLocation = null): void
     {
         if ($route->vehicle()->getId() !== $this->getId()) {
             throw new AppException('Маршрут относится к другому автомобилю.');
@@ -217,13 +210,13 @@ class Vehicle extends Aggregate
             if ($route->distance() > PHP_INT_MAX - $this->currentOdometer) {
                 throw new AppException('Показание одометра слишком велико.');
             }
-            $location = $last->destination->location;
-            if (null === $approvedWaybill && ($location->isReference() || !$location->hasSameSnapshot($this->currentLocation))) {
-                $location = $location->validated();
+            $destinationId = $last->destination->location->id;
+            if (null === $lastLocation || null === $destinationId || (string) $destinationId !== $lastLocation->getId()) {
+                throw new AppException('Последняя точка маршрута не соответствует точке справочника.');
             }
 
             $this->currentOdometer += $route->distance();
-            $this->currentLocation = $location;
+            $this->currentLocation = $lastLocation;
         }
         $this->fuelRemaining = $fuelRemaining;
     }

@@ -28,6 +28,7 @@ use App\Shared\Infrastructure\Database\Migrations\Version20261210000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261212000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261224000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261230000000;
+use App\Shared\Infrastructure\Database\Migrations\Version20261231000000;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Tests\Support\CreateWaybillFixtureTrait;
 use App\Tests\Support\RoutePreviewFixtureTrait;
@@ -116,6 +117,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
         }
         $this->applyTemporaryMigration(Version20261224000000::class);
         $this->applyTemporaryMigration(Version20261230000000::class);
+        $this->applyTemporaryMigration(Version20261231000000::class);
     }
 
     protected function tearDown(): void
@@ -230,18 +232,38 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $date = new \DateTimeImmutable('2026-01-10');
         $destination = new Destination(self::address('Клиент'), 10);
         $outward = new RouteLog(Uuid::v7(), $vehicle, null, $date, $destination, RouteLogOrigin::Automatic);
-        $back = new RouteLog(Uuid::v7(), $vehicle, $outward, $date, new Destination($vehicle->initialLocation(), 10), RouteLogOrigin::Automatic);
+        $back = new RouteLog(Uuid::v7(), $vehicle, $outward, $date, new Destination($vehicle->currentLocation(), 10), RouteLogOrigin::Automatic);
         $expectedManualIds = [(string) $outward->id, (string) $back->id];
         $repository = new WaybillRepository($this->em, $this->connection);
+        $registry = new class($this->em, $this->connection) extends AbstractManagerRegistry {
+            public function __construct(private EntityManager $em, private Connection $connection)
+            {
+                parent::__construct('test', ['default' => 'connection'], ['default' => 'manager'], 'default', 'default');
+            }
+
+            protected function getService(string $name): object
+            {
+                return 'manager' === $name ? $this->em : $this->connection;
+            }
+
+            protected function resetService(string $name): void
+            {
+            }
+        };
+        $fetcher = $this->createStub(AuthUserFetcherInterface::class);
+        $fetcher->method('getAuthUserId')->willReturn('owner');
+        $locations = new LocationCatalog(new LocationRepository($registry), new LocationAccessControl(static::getContainer()->get(AccessGuard::class), $fetcher), new HmacLocationSnapshotSigner('test'), new DriverProfileRepository($registry));
         $builder = new WaybillRouteBuilder($repository);
         $mapper = new WaybillFormMapper();
         $input = $mapper->withRoutePreview($mapper->input((new WaybillDTOTransformer())->fromWaybill($draft, 1)), $this->preview(new Route($vehicle, $outward, $back)));
         $input['trips'][0]['distance'] = '12';
-        $settings = new RouteSettings($vehicle->initialLocation(), $destination);
+        $settings = new RouteSettings($vehicle->currentLocation(), $destination);
         $filler = new WaybillRouteFiller();
 
         for ($attempt = 0; $attempt < 2; ++$attempt) {
-            $fixed = $builder->buildFixed($draft, $period, null, true, ...(new WaybillValuesBuilder())->buildForUpdate($mapper->updateCommand((string) $draft->getId(), $input)->input, $draft)->trips);
+            $values = (new WaybillValuesBuilder())->buildForUpdate($mapper->updateCommand((string) $draft->getId(), $input)->input, $draft);
+            $trips = $locations->restoreTripCoordinates($draft, $settings, null, ...$values->trips);
+            $fixed = $builder->buildFixed($draft, $period, null, true, ...$trips);
             self::assertNotNull($fixed);
             $filled = $filler->fill($settings, $period, $fixed, new OdometerRange(100, 142), new ProductionCalendar());
             self::assertTrue($filled->isSuccessful(), $filled->error() ?? '');
@@ -250,7 +272,9 @@ final class WaybillOrmMappingTest extends KernelTestCase
             $input = $mapper->withRoutePreview($input, $this->preview($route));
         }
 
-        $route = $builder->build($draft, $period, null, true, ...(new WaybillValuesBuilder())->buildForUpdate($mapper->updateCommand((string) $draft->getId(), $input)->input, $draft)->trips);
+        $values = (new WaybillValuesBuilder())->buildForUpdate($mapper->updateCommand((string) $draft->getId(), $input)->input, $draft);
+        $trips = $locations->resolveTrips($draft, null, ...$values->trips);
+        $route = $builder->build($draft, $period, null, true, ...$trips);
         self::assertNotNull($route);
         $trips = iterator_to_array($route->logs(), false);
         $expectedIds = array_map(static fn (RouteLog $trip): string => (string) $trip->id, $trips);
@@ -344,7 +368,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
     public function test_repository_rolls_back_waybill_if_trip_insert_fails(): void
     {
         [$vehicle, $driver] = $this->vehicle('30');
-        $otherVehicle = new Vehicle(Uuid::v7(), 'Другой', new RegistrationNumber('B124CC77'), new \DateTimeImmutable('2025-01-01'), self::address('Другая база'), 0, BigDecimal::zero());
+        $otherVehicle = new Vehicle(Uuid::v7(), 'Другой', new RegistrationNumber('B124CC77'), new \DateTimeImmutable('2025-01-01'), $this->catalogLocation($driver, self::address('Другая база')), 0, BigDecimal::zero());
         $existingTrip = new RouteLog(Uuid::v7(), $otherVehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination(self::address('Назначение'), 1), RouteLogOrigin::Manual);
         $this->em->persist($driver);
         $this->em->persist($vehicle);
@@ -689,7 +713,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
         $draftForApproval = $repository->findOneById($id);
         self::assertInstanceOf(Waybill::class, $draftForApproval);
         $saver = new WaybillDraftSaver($repository, $vehicles, $access, new WaybillRouteBuilder($repository), new RefuelingOperationBuilder(), $locations, new WaybillValuesBuilder());
-        $approve = new ApproveWaybillCommandHandler($repository, $vehicles, $access, $saver);
+        $approve = new ApproveWaybillCommandHandler($repository, $vehicles, $access, $saver, $locations);
         try {
             $this->connection->transactional(fn () => $approve(new ApproveWaybillCommand($id)));
             self::fail('Нельзя утвердить лист без данных о топливе.');
@@ -941,7 +965,7 @@ final class WaybillOrmMappingTest extends KernelTestCase
     public function test_failed_refueling_insert_rolls_back_sheet_and_trips(): void
     {
         [$vehicle, $driver] = $this->vehicle('30');
-        $other = new Vehicle(Uuid::v7(), 'Другой', new RegistrationNumber('B124CC77'), new \DateTimeImmutable('2025-01-01'), self::address('Другая база'), 0, BigDecimal::zero());
+        $other = new Vehicle(Uuid::v7(), 'Другой', new RegistrationNumber('B124CC77'), new \DateTimeImmutable('2025-01-01'), $this->catalogLocation($driver, self::address('Другая база')), 0, BigDecimal::zero());
         $existing = new FuelOperation(Uuid::v7(), $other, new \DateTimeImmutable('2026-01-10'), FuelType::Ai95, BigDecimal::of('5'), FuelOperationType::Refueling);
         $this->em->persist($driver);
         $this->em->persist($vehicle);
@@ -975,11 +999,21 @@ final class WaybillOrmMappingTest extends KernelTestCase
     private function vehicle(string $fuel = '30.00000000000000000001'): array
     {
         $base = new Location('Россия', new Settlement('База', SettlementType::City), 'Транспортная', '1');
-        $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), $base, 100, BigDecimal::of($fuel), new PositiveNumber(8));
         $driver = $this->driver('owner', 'Водитель', $base);
+        $baseLocation = $this->em->find(CatalogLocation::class, (string) $driver->getBase()->id);
+        self::assertInstanceOf(CatalogLocation::class, $baseLocation);
+        $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), $baseLocation, 100, BigDecimal::of($fuel), new PositiveNumber(8));
         $vehicle->enter($driver);
 
         return [$vehicle, $driver];
+    }
+
+    private function catalogLocation(DriverProfile $driver, Location $address): CatalogLocation
+    {
+        $location = new CatalogLocation(Uuid::v7(), $driver, $address, new \DateTimeImmutable());
+        $this->em->persist($location);
+
+        return $location;
     }
 
     private function driver(string $owner, string $name, Location $base): DriverProfile

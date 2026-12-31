@@ -175,7 +175,7 @@ final class WaybillSealTest extends TestCase
     /** @return array{Waybill, Vehicle, DriverProfile} */
     private function draft(): array
     {
-        $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), $this->location('База'), 100, BigDecimal::of('30'), new PositiveNumber(8));
+        $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), \App\Tests\Unit\Waybills\Domain\CatalogLocationFixture::fromSnapshot($this->location('База')), 100, BigDecimal::of('30'), new PositiveNumber(8));
         $driver = $this->driver('first', 'Первый водитель', 'Первая база');
         $vehicle->enter($driver);
         $period = new DateTimeInterval(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31'));

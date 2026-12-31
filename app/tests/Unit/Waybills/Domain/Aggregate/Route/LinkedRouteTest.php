@@ -86,7 +86,7 @@ final class LinkedRouteTest extends TestCase
         $first = $this->log($vehicle, null, '2026-01-01', 'Б', 2);
         $next = $this->log($vehicle, $first, '2026-01-01', 'В', 2);
 
-        self::assertSame($vehicle->initialLocation(), $first->departure());
+        self::assertTrue($vehicle->currentLocation()->hasSameSnapshot($first->departure()));
         self::assertSame($first->destination->location, $next->departure());
         self::assertSame(2, $first->distanceInKilometers());
         self::assertSame(2, $next->distanceInKilometers());
@@ -308,7 +308,7 @@ final class LinkedRouteTest extends TestCase
 
     private function vehicle(): Vehicle
     {
-        return new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01 00:00:00+00:00'), $this->location('А'), 100, BigDecimal::of('20'));
+        return new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01 00:00:00+00:00'), \App\Tests\Unit\Waybills\Domain\CatalogLocationFixture::fromSnapshot($this->location('А')), 100, BigDecimal::of('20'));
     }
 
     private function log(Vehicle $vehicle, ?RouteLog $previous, string $date, string $destination, int $distance = 1): RouteLog

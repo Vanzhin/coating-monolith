@@ -38,9 +38,9 @@ final class WaybillOdometerSnapshotTest extends TestCase
         self::assertSame(100000, $sheet->odometerStart());
         self::assertSame('30', (string) $sheet->fuelStart());
         $sheet->lock();
-        $vehicle->approveRoute($october, null, BigDecimal::of('25'));
+        $vehicle->approveRoute($october, null, BigDecimal::of('25'), lastLocation: \App\Tests\Unit\Waybills\Domain\CatalogLocationFixture::fromSnapshot($lastOctober->destination->location));
         [$november] = $this->roundTrip($vehicle, $lastOctober, '2026-11-10', 10, 10);
-        $vehicle->approveRoute($november, $lastOctober, BigDecimal::of('20'));
+        $vehicle->approveRoute($november, $lastOctober, BigDecimal::of('20'), lastLocation: \App\Tests\Unit\Waybills\Domain\CatalogLocationFixture::fromSnapshot($november->last()->destination->location));
         $vehicle->rename('Другая модель');
 
         self::assertSame(100070, $vehicle->currentOdometer());
@@ -61,7 +61,7 @@ final class WaybillOdometerSnapshotTest extends TestCase
     {
         $vehicle = $this->vehicle();
         [$october, $lastOctober] = $this->roundTrip($vehicle, null, '2026-10-10', 20, 30);
-        $vehicle->approveRoute($october, null, BigDecimal::of('25'));
+        $vehicle->approveRoute($october, null, BigDecimal::of('25'), lastLocation: \App\Tests\Unit\Waybills\Domain\CatalogLocationFixture::fromSnapshot($lastOctober->destination->location));
         [$november] = $this->roundTrip($vehicle, $lastOctober, '2026-11-10', 10, 10);
 
         $sheet = $this->sheet($vehicle, $november, '2026-11-01', '2026-11-30', 100070, new Fuel(25, 25, new Refuelings(), 'АИ-95'));
@@ -76,7 +76,7 @@ final class WaybillOdometerSnapshotTest extends TestCase
     {
         $vehicle = $this->vehicle();
         [$route] = $this->roundTrip($vehicle, null, '2026-10-10', 20, 30);
-        $vehicle->approveRoute($route, null, BigDecimal::of('25'));
+        $vehicle->approveRoute($route, null, BigDecimal::of('25'), lastLocation: \App\Tests\Unit\Waybills\Domain\CatalogLocationFixture::fromSnapshot($route->last()->destination->location));
         $restored = Waybill::restore(
             Uuid::v7(), 1, $vehicle, 100000, BigDecimal::of('30'),
             $this->period('2026-10-01', '2026-10-31'), 100050, $this->fuel(), $route,
@@ -144,7 +144,7 @@ final class WaybillOdometerSnapshotTest extends TestCase
         $vehicle = $this->vehicle();
         [$route] = $this->roundTrip($vehicle, null, '2026-10-10', 20, 30);
         $sheet = $this->sheet($vehicle, $route, '2026-10-01', '2026-10-31', 100050);
-        $vehicle->approveRoute($route, null, BigDecimal::of('25'));
+        $vehicle->approveRoute($route, null, BigDecimal::of('25'), lastLocation: \App\Tests\Unit\Waybills\Domain\CatalogLocationFixture::fromSnapshot($route->last()->destination->location));
 
         $vehicle->rename('Другая модель');
         self::assertSame(100000, $sheet->odometerStart());
@@ -223,9 +223,9 @@ final class WaybillOdometerSnapshotTest extends TestCase
     {
         $vehicle = new Vehicle(
             Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'),
-            new \DateTimeImmutable('2025-01-01 00:00:00+00:00'), new Location('Россия', new Settlement('Москва', SettlementType::City), 'Лесная', '1'), 100000, BigDecimal::of('30'),
+            new \DateTimeImmutable('2025-01-01 00:00:00+00:00'), \App\Tests\Unit\Waybills\Domain\CatalogLocationFixture::fromSnapshot(new Location('Россия', new Settlement('Москва', SettlementType::City), 'Лесная', '1')), 100000, BigDecimal::of('30'),
         );
-        $vehicle->enter(WaybillDriverFixture::withBase(Uuid::v7(), 'owner', $this->driver(), $vehicle->initialLocation()));
+        $vehicle->enter(WaybillDriverFixture::withBase(Uuid::v7(), 'owner', $this->driver(), $vehicle->currentLocation()));
 
         return $vehicle;
     }
@@ -233,7 +233,7 @@ final class WaybillOdometerSnapshotTest extends TestCase
     /** @return array{Route, RouteLog} */
     private function roundTrip(Vehicle $vehicle, ?RouteLog $previous, string $date, int $outward, int $back): array
     {
-        $base = $vehicle->initialLocation();
+        $base = $vehicle->currentLocation();
         $destination = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Складская', '2');
         $day = new \DateTimeImmutable($date);
         $first = new RouteLog(Uuid::v7(), $vehicle, $previous, $day, new Destination($destination, $outward), RouteLogOrigin::Manual);

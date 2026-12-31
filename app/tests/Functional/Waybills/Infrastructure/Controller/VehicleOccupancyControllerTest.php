@@ -26,6 +26,7 @@ use App\Shared\Infrastructure\Database\Migrations\Version20261210000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261212000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261224000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261230000000;
+use App\Shared\Infrastructure\Database\Migrations\Version20261231000000;
 use App\Users\Domain\Entity\User;
 use App\Users\Domain\Entity\ValueObject\Email;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
@@ -54,6 +55,7 @@ final class VehicleOccupancyControllerTest extends WebTestCase
     private User $first;
     private User $second;
     private string $vehicleId;
+    private string $baseId;
 
     private function base(): Location
     {
@@ -76,7 +78,7 @@ final class VehicleOccupancyControllerTest extends WebTestCase
         $connection->executeStatement('CREATE TEMPORARY TABLE notification (id UUID PRIMARY KEY, owner_id VARCHAR(26) NOT NULL, is_read BOOLEAN NOT NULL)');
         $connection->executeStatement('CREATE TEMPORARY TABLE audit_tracked_class (id UUID PRIMARY KEY, entity_class TEXT NOT NULL, fields JSON NOT NULL)');
         $connection->executeStatement('SET search_path TO pg_temp');
-        foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000003::class, Version20261121000004::class, Version20261121000005::class, Version20261121000006::class, Version20261121000007::class, Version20261121000008::class, Version20261121000009::class, Version20261121000010::class, Version20261122000000::class, Version20261122000001::class, Version20261130000000::class, Version20261208000000::class, Version20261210000000::class, Version20261212000000::class, Version20261224000000::class, Version20261230000000::class] as $migrationClass) {
+        foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000003::class, Version20261121000004::class, Version20261121000005::class, Version20261121000006::class, Version20261121000007::class, Version20261121000008::class, Version20261121000009::class, Version20261121000010::class, Version20261122000000::class, Version20261122000001::class, Version20261130000000::class, Version20261208000000::class, Version20261210000000::class, Version20261212000000::class, Version20261224000000::class, Version20261230000000::class, Version20261231000000::class] as $migrationClass) {
             $migration = new $migrationClass($connection, new NullLogger());
             $migration->up(new Schema());
             $connection->transactional(function () use ($migration, $connection): void {
@@ -91,11 +93,6 @@ final class VehicleOccupancyControllerTest extends WebTestCase
 
         $this->first = $this->user();
         $this->second = $this->user();
-        $vehicle = new Vehicle(
-            Uuid::v7(), 'Тестовая машина', new RegistrationNumber('a123bc77'),
-            new \DateTimeImmutable('2026-01-01'), $this->base(), 100, BigDecimal::of('30.1'),
-        );
-        $this->vehicleId = $vehicle->getId();
         foreach ([$this->first, $this->second] as $user) {
             $em->persist($user);
             $driver = new DriverProfile(
@@ -106,7 +103,15 @@ final class VehicleOccupancyControllerTest extends WebTestCase
             $base = new CatalogLocation(Uuid::v7(), $driver, $this->base(), new \DateTimeImmutable());
             $em->persist($base);
             $driver->changeBase($base);
+            if ($user === $this->first) {
+                $this->baseId = $base->getId();
+            }
         }
+        $vehicle = new Vehicle(
+            Uuid::v7(), 'Тестовая машина', new RegistrationNumber('a123bc77'),
+            new \DateTimeImmutable('2026-01-01'), $em->getReference(CatalogLocation::class, $this->baseId), 100, BigDecimal::of('30.1'),
+        );
+        $this->vehicleId = $vehicle->getId();
         $em->persist($vehicle);
         $em->flush();
         $this->client->loginUser($this->first);
@@ -135,14 +140,14 @@ final class VehicleOccupancyControllerTest extends WebTestCase
 
         $occupiedVehicle = new Vehicle(
             Uuid::v7(), 'Available 00 occupied', new RegistrationNumber('b111cc77'),
-            new \DateTimeImmutable('2026-01-01'), $this->base(), 0, BigDecimal::zero(),
+            new \DateTimeImmutable('2026-01-01'), $this->catalogBase(), 0, BigDecimal::zero(),
         );
         $occupiedVehicle->enter($secondProfile);
         $em->persist($occupiedVehicle);
         for ($i = 1; $i <= 10; ++$i) {
             $em->persist(new Vehicle(
                 Uuid::v7(), sprintf('Available %02d free', $i), new RegistrationNumber(sprintf('b%03dcc77', $i)),
-                new \DateTimeImmutable('2026-01-01'), $this->base(), 0, BigDecimal::zero(),
+                new \DateTimeImmutable('2026-01-01'), $this->catalogBase(), 0, BigDecimal::zero(),
             ));
         }
         $em->flush();
@@ -264,7 +269,7 @@ final class VehicleOccupancyControllerTest extends WebTestCase
         $em = static::getContainer()->get(EntityManagerInterface::class);
         $vehicle = new Vehicle(
             Uuid::v7(), 'Другая машина', new RegistrationNumber('x121ta777'),
-            new \DateTimeImmutable('2026-01-01'), $this->base(), 100,
+            new \DateTimeImmutable('2026-01-01'), $this->catalogBase(), 100,
             BigDecimal::of('30.00000000000000000001'), null, FuelType::Ai95, FuelType::Ai92, FuelType::Ai95,
         );
         $em->persist($vehicle);
@@ -325,7 +330,7 @@ final class VehicleOccupancyControllerTest extends WebTestCase
         self::assertSame([FuelType::Ai92, FuelType::Ai95], $vehicle->getFuelTypes());
         self::assertSame(FuelType::Ai95, $vehicle->getDefaultFuelType());
         self::assertSame('2026-01-02 10:30', $vehicle->initialAt()->setTimezone(new \DateTimeZone(date_default_timezone_get()))->format('Y-m-d H:i'));
-        self::assertSame('Россия, г. Москва, База, 1', $vehicle->initialLocation()->toString());
+        self::assertSame('Россия, г. Москва, База, 1', $vehicle->currentLocation()->toString());
         self::assertSame(123, $vehicle->initialOdometer());
         self::assertSame('30.00000000000000000001', (string) $vehicle->initialFuelRemaining());
         self::assertNull($vehicle->driver());
@@ -416,7 +421,7 @@ final class VehicleOccupancyControllerTest extends WebTestCase
         self::assertSame(FuelType::Ai92, $vehicle->getDefaultFuelType());
         self::assertSame(8.5, $vehicle->getConsumptionRate()?->value());
         self::assertSame('2026-01-01', $vehicle->initialAt()->format('Y-m-d'));
-        self::assertSame('Россия, г. База, Транспортная, 1', $vehicle->initialLocation()->toString());
+        self::assertSame('Россия, г. База, Транспортная, 1', $vehicle->currentLocation()->toString());
         self::assertSame(100, $vehicle->initialOdometer());
         self::assertSame('30.1', (string) $vehicle->initialFuelRemaining());
         self::assertSame(100, $vehicle->currentOdometer());
@@ -456,7 +461,7 @@ final class VehicleOccupancyControllerTest extends WebTestCase
         $em = static::getContainer()->get(EntityManagerInterface::class);
         $second = new Vehicle(
             Uuid::v7(), 'Вторая машина', new RegistrationNumber('b123cc77'),
-            new \DateTimeImmutable('2026-01-01'), $this->base(), 0, BigDecimal::zero(),
+            new \DateTimeImmutable('2026-01-01'), $this->catalogBase(), 0, BigDecimal::zero(),
         );
         $em->persist($second);
         $em->flush();
@@ -520,7 +525,7 @@ final class VehicleOccupancyControllerTest extends WebTestCase
     {
         $secondVehicle = new Vehicle(
             Uuid::v7(), 'Вторая машина', new RegistrationNumber('a124bc77'),
-            new \DateTimeImmutable('2026-01-01'), $this->base(), 100, BigDecimal::of('30'),
+            new \DateTimeImmutable('2026-01-01'), $this->catalogBase(), 100, BigDecimal::of('30'),
         );
         $em = static::getContainer()->get(EntityManagerInterface::class);
         $em->persist($secondVehicle);
@@ -590,7 +595,7 @@ final class VehicleOccupancyControllerTest extends WebTestCase
         $em = static::getContainer()->get(EntityManagerInterface::class);
         $em->persist(new Vehicle(
             Uuid::v7(), 'Другая машина', new RegistrationNumber('x121ta777'),
-            new \DateTimeImmutable('2026-01-01'), $this->base(), 0, BigDecimal::zero(),
+            new \DateTimeImmutable('2026-01-01'), $this->catalogBase(), 0, BigDecimal::zero(),
         ));
         $em->flush();
 
@@ -629,7 +634,7 @@ final class VehicleOccupancyControllerTest extends WebTestCase
         for ($i = 0; $i < 10; ++$i) {
             $em->persist(new Vehicle(
                 Uuid::v7(), 'Машина '.sprintf('%02d', $i), new RegistrationNumber(sprintf('b%03daa77', $i + 1)),
-                new \DateTimeImmutable('2026-01-01'), $this->base(), 0, BigDecimal::zero(),
+                new \DateTimeImmutable('2026-01-01'), $this->catalogBase(), 0, BigDecimal::zero(),
             ));
         }
         $em->flush();
@@ -653,6 +658,11 @@ final class VehicleOccupancyControllerTest extends WebTestCase
         self::assertSelectorTextContains('.wb-empty-title', 'Автомобили не найдены.');
         self::assertSelectorExists('form[method="get"] input[name="q"][value="missing"]');
         self::assertSelectorExists('.pagination a[href="/cabinet/waybill/vehicle?page=1&q=missing"]');
+    }
+
+    private function catalogBase(): CatalogLocation
+    {
+        return $this->em->getReference(CatalogLocation::class, $this->baseId);
     }
 
     private function user(): User

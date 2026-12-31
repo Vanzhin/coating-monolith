@@ -199,7 +199,7 @@ final class WaybillTripsTest extends TestCase
             Uuid::v7(), 'owner',
             new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'),
         );
-        $driver->changeBase(new CatalogLocation(Uuid::v7(), $driver, $vehicle->initialLocation(), new \DateTimeImmutable()));
+        $driver->changeBase(new CatalogLocation(Uuid::v7(), $driver, $vehicle->currentLocation(), new \DateTimeImmutable()));
         $driver->addDestination(new CatalogLocation(Uuid::v7(), $driver, $destination->location, new \DateTimeImmutable()), new PositiveNumber($destination->distance));
         $sharedDestination = $driver->getDestinations()[0];
         $first = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-10 10:00:00+03:00'), $sharedDestination, RouteLogOrigin::Manual);
@@ -491,7 +491,7 @@ final class WaybillTripsTest extends TestCase
     {
         return new Vehicle(
             Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'),
-            new \DateTimeImmutable('2025-01-01 00:00:00+00:00'), $this->location('А'), 100, BigDecimal::of('30'),
+            new \DateTimeImmutable('2025-01-01 00:00:00+00:00'), \App\Tests\Unit\Waybills\Domain\CatalogLocationFixture::fromSnapshot($this->location('А')), 100, BigDecimal::of('30'),
         );
     }
 
@@ -500,7 +500,7 @@ final class WaybillTripsTest extends TestCase
         $driver = WaybillDriverFixture::withBase(
             Uuid::v7(), 'owner',
             new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'),
-            $vehicle->initialLocation(),
+            $vehicle->currentLocation(),
         );
         $vehicle->enter($driver);
 

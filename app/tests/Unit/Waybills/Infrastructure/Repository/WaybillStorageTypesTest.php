@@ -7,7 +7,9 @@ namespace App\Tests\Unit\Waybills\Infrastructure\Repository;
 use App\Shared\Domain\Aggregate\ValueObject\PositiveNumber;
 use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Exception\AppException;
+use App\Tests\Support\WaybillDriverFixture;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
+use App\Waybills\Domain\Aggregate\Location\Location as CatalogLocation;
 use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\RouteLog;
@@ -74,7 +76,10 @@ final class WaybillStorageTypesTest extends TestCase
 
     private function vehicle(string $registration): Vehicle
     {
-        return new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber($registration), new \DateTimeImmutable('2025-01-01'), $this->location('База'), 0, BigDecimal::zero());
+        $driver = WaybillDriverFixture::forOwner('owner');
+        $base = new CatalogLocation(Uuid::v7(), $driver, $this->location('База'), new \DateTimeImmutable());
+
+        return new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber($registration), new \DateTimeImmutable('2025-01-01'), $base, 0, BigDecimal::zero());
     }
 
     private function location(string $city): Location

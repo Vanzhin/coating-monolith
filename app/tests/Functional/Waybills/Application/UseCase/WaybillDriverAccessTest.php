@@ -33,6 +33,7 @@ use App\Shared\Infrastructure\Database\Migrations\Version20261210000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261212000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261224000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261230000000;
+use App\Shared\Infrastructure\Database\Migrations\Version20261231000000;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Shared\Infrastructure\Exception\ForbiddenException;
 use App\Waybills\Application\DTO\PagedWaybillsDTO;
@@ -107,7 +108,7 @@ final class WaybillDriverAccessTest extends KernelTestCase
         $connection->executeStatement('CREATE TEMPORARY TABLE audit_tracked_class (id UUID PRIMARY KEY, entity_class TEXT NOT NULL, fields JSON NOT NULL)');
         $connection->executeStatement('SET search_path TO pg_temp');
 
-        foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000003::class, Version20261121000004::class, Version20261121000005::class, Version20261121000006::class, Version20261121000007::class, Version20261121000008::class, Version20261121000009::class, Version20261122000000::class, Version20261130000000::class, Version20261208000000::class, Version20261210000000::class, Version20261212000000::class, Version20261224000000::class, Version20261230000000::class] as $migrationClass) {
+        foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000003::class, Version20261121000004::class, Version20261121000005::class, Version20261121000006::class, Version20261121000007::class, Version20261121000008::class, Version20261121000009::class, Version20261122000000::class, Version20261130000000::class, Version20261208000000::class, Version20261210000000::class, Version20261212000000::class, Version20261224000000::class, Version20261230000000::class, Version20261231000000::class] as $migrationClass) {
             $migration = new $migrationClass($connection, new NullLogger());
             $migration->up(new Schema());
             $connection->transactional(function () use ($migration, $connection): void {
@@ -120,7 +121,6 @@ final class WaybillDriverAccessTest extends KernelTestCase
             });
         }
 
-        $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('a123bc77'), new \DateTimeImmutable('2026-01-01'), self::address('База'), 100, BigDecimal::of('30'));
         $first = $this->driver('first');
         $this->em->persist($first);
         $this->em->persist($this->driver('second'));
@@ -129,6 +129,7 @@ final class WaybillDriverAccessTest extends KernelTestCase
         $this->em->persist($base);
         $this->em->flush();
         $first->changeBase($base);
+        $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('a123bc77'), new \DateTimeImmutable('2026-01-01'), $base, 100, BigDecimal::of('30'));
         $vehicle->enter($first);
         $this->vehicleId = $vehicle->getId();
         $approved = Waybill::create(Uuid::v7(), 1, $vehicle, WaybillPeriod::fromDates(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31')), 100, new Fuel(30, 30, new Refuelings(), 'АИ-95'), new Route($vehicle));
@@ -363,7 +364,9 @@ final class WaybillDriverAccessTest extends KernelTestCase
 
     public function test_vehicle_query_preserves_search_pagination_and_available_driver_filter(): void
     {
-        $free = new Vehicle(Uuid::v7(), 'Модель 2', new RegistrationNumber('b124cc77'), new \DateTimeImmutable('2026-01-01'), self::address('База'), 100, BigDecimal::of('30'));
+        $base = $this->em->find(CatalogLocation::class, (string) $this->profile('first')->getBase()->id);
+        self::assertInstanceOf(CatalogLocation::class, $base);
+        $free = new Vehicle(Uuid::v7(), 'Модель 2', new RegistrationNumber('b124cc77'), new \DateTimeImmutable('2026-01-01'), $base, 100, BigDecimal::of('30'));
         $this->em->persist($free);
         $this->em->flush();
         $this->authenticateAs('first');

@@ -72,7 +72,7 @@ final readonly class PreviewWaybillRouteQueryHandler implements QueryHandlerInte
             ?? throw new AppException('Для автоматического заполнения укажите конечный одометр.');
 
         $previous = $this->waybills->findPredecessor($waybill);
-        $departure = null === $previous ? $this->locations->actualize($vehicle->initialLocation()) : null;
+        $departure = null === $previous ? $vehicle->currentLocation() : null;
         $trips = $this->locations->restoreTripCoordinates($waybill, $settings, $previous, ...$values->trips);
         $period = $values->period;
         $absences = $values->absences;

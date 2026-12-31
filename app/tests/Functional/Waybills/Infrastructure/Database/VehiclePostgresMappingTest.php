@@ -23,6 +23,7 @@ use App\Shared\Infrastructure\Database\Migrations\Version20261210000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261212000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261224000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261230000000;
+use App\Shared\Infrastructure\Database\Migrations\Version20261231000000;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
 use App\Waybills\Domain\Aggregate\Location\Location as CatalogLocation;
@@ -57,7 +58,7 @@ final class VehiclePostgresMappingTest extends KernelTestCase
         $connection->executeStatement('SET search_path TO pg_temp');
 
         // Run the real migration SQL against connection-local temporary tables, never the existing tables.
-        foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000003::class, Version20261121000004::class, Version20261121000005::class, Version20261121000006::class, Version20261121000007::class, Version20261121000008::class, Version20261121000009::class, Version20261122000000::class, Version20261122000001::class, Version20261130000000::class, Version20261208000000::class, Version20261210000000::class, Version20261212000000::class, Version20261224000000::class, Version20261230000000::class] as $migrationClass) {
+        foreach ([Version20261121000000::class, Version20261121000001::class, Version20261121000002::class, Version20261121000003::class, Version20261121000004::class, Version20261121000005::class, Version20261121000006::class, Version20261121000007::class, Version20261121000008::class, Version20261121000009::class, Version20261122000000::class, Version20261122000001::class, Version20261130000000::class, Version20261208000000::class, Version20261210000000::class, Version20261212000000::class, Version20261224000000::class, Version20261230000000::class, Version20261231000000::class] as $migrationClass) {
             $migration = new $migrationClass($connection, new NullLogger());
             $migration->up(new Schema());
             $connection->transactional(static function () use ($connection, $migration): void {
@@ -82,7 +83,7 @@ final class VehiclePostgresMappingTest extends KernelTestCase
         $instant = new \DateTimeImmutable('2026-01-02 03:04:05.123456+03:00');
         $vehicle = new Vehicle(
             Uuid::v7(), 'Модель', new RegistrationNumber('a123bc77'), $instant,
-            new Location('Россия', new Settlement('Москва', SettlementType::City), 'База', '1'), 100, BigDecimal::of('30.00000000000000000001'),
+            $base, 100, BigDecimal::of('30.00000000000000000001'),
             null, FuelType::Ai95, FuelType::Ai92, FuelType::Ai95,
         );
         $vehicle->changeType(VehicleType::Passenger);
@@ -102,6 +103,7 @@ final class VehiclePostgresMappingTest extends KernelTestCase
         self::assertSame('30.00000000000000000001', (string) $loaded->initialFuelRemaining());
         self::assertSame('30.00000000000000000001', (string) $loaded->fuelRemaining());
         self::assertSame($instant->format('U.u'), $loaded->initialAt()->format('U.u'));
+        self::assertSame($base->getId(), (string) $loaded->currentLocation()->id);
         self::assertSame(VehicleType::Passenger, $loaded->getType());
         self::assertSame([FuelType::Ai92, FuelType::Ai95, FuelType::Diesel], $loaded->getFuelTypes());
         self::assertSame(FuelType::Diesel, $loaded->getDefaultFuelType());

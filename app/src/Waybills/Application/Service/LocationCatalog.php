@@ -496,9 +496,9 @@ final readonly class LocationCatalog
     private function tripLinkedIds(?Waybill $waybill, ?RouteSettings $settings, ?RouteLog $previous): array
     {
         $ids = $this->linkedIds($settings);
-        $initialLocation = $waybill?->vehicle()->initialLocation();
-        if (null !== $initialLocation?->id) {
-            $ids[(string) $initialLocation->id] = true;
+        $currentLocation = $waybill?->vehicle()->currentLocation();
+        if (null !== $currentLocation?->id) {
+            $ids[(string) $currentLocation->id] = true;
         }
         if (null !== $previous && null !== $previous->destination->location->id) {
             $ids[(string) $previous->destination->location->id] = true;
@@ -512,7 +512,7 @@ final readonly class LocationCatalog
         return $ids;
     }
 
-    private function resolveAddress(Location $address, bool $inferMissingCoordinates): CatalogLocation
+    public function resolveAddress(Location $address, bool $inferMissingCoordinates = true): CatalogLocation
     {
         [$address, $existing] = $this->planAddress($address, $inferMissingCoordinates);
         if (null !== $existing) {
@@ -607,7 +607,7 @@ final readonly class LocationCatalog
             $candidates[] = $previous->destination->location;
         }
         if (null !== $waybill) {
-            $candidates[] = $waybill->vehicle()->initialLocation();
+            $candidates[] = $waybill->vehicle()->currentLocation();
             foreach ($waybill->trips() as $trip) {
                 $candidates[] = $trip->destination->location;
             }

@@ -20,7 +20,7 @@ final readonly class CreateVehicleCommand extends Command
         public string $model,
         public string $registrationNumber,
         public \DateTimeImmutable $initialAt,
-        public Location $initialLocation,
+        public Location $currentLocation,
         public int $initialOdometer,
         public BigDecimal $initialFuelRemaining,
         public ?PositiveNumber $consumptionRate,

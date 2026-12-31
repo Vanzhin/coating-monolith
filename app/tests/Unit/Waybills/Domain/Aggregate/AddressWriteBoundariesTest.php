@@ -49,7 +49,7 @@ final class AddressWriteBoundariesTest extends TestCase
         }
     }
 
-    public function test_vehicle_rejects_restored_incomplete_initial_location(): void
+    public function test_incomplete_catalog_location_cannot_be_used_to_create_vehicle(): void
     {
         $this->expectException(AppException::class);
         $this->vehicle($this->legacy());
@@ -175,7 +175,7 @@ final class AddressWriteBoundariesTest extends TestCase
 
     private function vehicle(Location $location): Vehicle
     {
-        return new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2026-01-01'), $location, 0, BigDecimal::zero());
+        return new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2026-01-01'), \App\Tests\Unit\Waybills\Domain\CatalogLocationFixture::fromSnapshot($location), 0, BigDecimal::zero());
     }
 
     private function details(): DriverDetails

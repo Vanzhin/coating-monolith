@@ -132,7 +132,7 @@ final readonly class Route
         return $this->first?->departure()
             ?? $this->predecessor?->destination->location
             ?? $this->startLocation
-            ?? $this->vehicle->initialLocation();
+            ?? $this->vehicle->currentLocation();
     }
 
     public function first(): ?RouteLog
@@ -212,7 +212,7 @@ final readonly class Route
             if ($log === $this->first) {
                 $previous = $log->previous;
                 if (null === $previous) {
-                    return $this->vehicle->initialLocation();
+                    return $log->departure();
                 }
 
                 return $previous->date <= $endOfDay ? $previous->destination->location : null;
@@ -287,7 +287,7 @@ final readonly class Route
 
         $next = $logs[$offset + $length] ?? null;
         if (null !== $next) {
-            $newDeparture = $tail?->destination->location ?? $this->vehicle->initialLocation();
+            $newDeparture = $tail?->destination->location ?? $this->startLocation();
             if (!$next->departure()->samePlace($newDeparture)) {
                 throw new AppException('Изменение затрагивает следующую поездку. Исправьте её явно.');
             }
