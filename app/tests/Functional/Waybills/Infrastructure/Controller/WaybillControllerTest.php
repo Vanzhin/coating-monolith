@@ -121,7 +121,13 @@ final class WaybillControllerTest extends WebTestCase
             $this->applyTemporaryMigration($migrationClass);
         }
         $this->applyTemporaryMigration(\App\Shared\Infrastructure\Database\Migrations\Version20261224000000::class);
-        $this->applyTemporaryMigration(Version20261230000000::class);
+        $searchPath = $this->connection->fetchOne('SHOW search_path');
+        $this->connection->executeStatement('SET LOCAL search_path TO pg_temp');
+        try {
+            $this->applyTemporaryMigration(Version20261230000000::class);
+        } finally {
+            $this->connection->executeStatement("SELECT set_config('search_path', ?, true)", [$searchPath]);
+        }
         $this->applyTemporaryMigration(\App\Shared\Infrastructure\Database\Migrations\Version20261231000000::class);
         foreach (['user_user', 'user_channel', 'notification', 'audit_tracked_class', 'waybills_vehicle', 'waybills_driver_profile', 'waybills_driver_destination', 'waybills_location', 'waybills_waybill', 'waybills_route_log'] as $table) {
             self::assertNotNull($this->connection->fetchOne('SELECT to_regclass(?)', ['pg_temp.'.$table]));
@@ -553,8 +559,9 @@ final class WaybillControllerTest extends WebTestCase
     public function test_add_button_opens_creation_for_the_current_drivers_vehicle(): void
     {
         $em = static::getContainer()->get(EntityManagerInterface::class);
-        $otherDriver = new DriverProfile(Uuid::v7(), 'other-driver', new DriverDetails(FullName::of('Другой', 'водитель'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), $this->address('База'));
+        $otherDriver = new DriverProfile(Uuid::v7(), 'other-driver', new DriverDetails(FullName::of('Другой', 'водитель'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'));
         $otherBase = new CatalogLocation(Uuid::v7(), $otherDriver, $this->address('База'), new \DateTimeImmutable());
+        $otherDriver->changeBase($otherBase);
         $em->persist($otherBase);
         $otherVehicle = new Vehicle(Uuid::v7(), 'А автомобиль другого водителя', new RegistrationNumber('B124CC77'), new \DateTimeImmutable('2025-01-01'), $otherBase, 0, BigDecimal::zero());
         $otherVehicle->enter($otherDriver);
@@ -2297,8 +2304,9 @@ final class WaybillControllerTest extends WebTestCase
         $em = static::getContainer()->get(EntityManagerInterface::class);
         $vehicle = $em->find(Vehicle::class, $this->vehicleId);
         $this->replaceDestinations($vehicle->driver(), new Destination($this->address('Плановый клиент'), 15));
-        $otherDriver = new DriverProfile(Uuid::v7(), 'other-driver', new DriverDetails(FullName::of('Другой', 'водитель'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), $this->address('Чужая база'));
+        $otherDriver = new DriverProfile(Uuid::v7(), 'other-driver', new DriverDetails(FullName::of('Другой', 'водитель'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'));
         $otherBase = new CatalogLocation(Uuid::v7(), $otherDriver, $this->address('Чужая база'), new \DateTimeImmutable());
+        $otherDriver->changeBase($otherBase);
         $em->persist($otherBase);
         $otherVehicle = new Vehicle(Uuid::v7(), 'Секретная модель', new RegistrationNumber('B124CC77'), new \DateTimeImmutable('2025-01-01'), $otherBase, 0, BigDecimal::zero());
         $otherVehicle->enter($otherDriver);
@@ -3306,6 +3314,7 @@ final class WaybillControllerTest extends WebTestCase
     {
         self::markTestSkipped('Сценарий одинаковых баз разных водителей отложен по согласованию.');
 
+        // @phpstan-ignore deadCode.unreachable (Сценарий сохранён до согласованного возобновления.)
         $em = static::getContainer()->get(EntityManagerInterface::class);
         $vehicle = $em->find(Vehicle::class, $this->vehicleId);
         $baseId = Uuid::v7();
@@ -6610,25 +6619,6 @@ final class WaybillControllerTest extends WebTestCase
         $em->clear();
 
         return $draft->getId();
-    }
-
-    private function getAsWaybillDriver(string $url): Crawler
-    {
-        $user = static::getContainer()->get(AuthUserFetcherInterface::class)->getAuthUser();
-        self::assertInstanceOf(User::class, $user);
-        $dispatcher = static::getContainer()->get(EventDispatcherInterface::class);
-        $listener = static function (ControllerEvent $event) use ($user): void {
-            if ($event->getRequest()->isMethod('GET')) {
-                (new \ReflectionProperty($user, 'roles'))->setValue($user, ['ROLE_USER']);
-                static::getContainer()->get(TokenStorageInterface::class)->setToken(new UsernamePasswordToken($user, 'main', $user->getRoles()));
-            }
-        };
-        $dispatcher->addListener(KernelEvents::CONTROLLER, $listener);
-        try {
-            return $this->client->request('GET', $url);
-        } finally {
-            $dispatcher->removeListener(KernelEvents::CONTROLLER, $listener);
-        }
     }
 
     /** @param array<string, mixed> $input */

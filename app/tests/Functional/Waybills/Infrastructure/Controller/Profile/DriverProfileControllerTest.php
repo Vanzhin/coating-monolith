@@ -280,7 +280,6 @@ final class DriverProfileControllerTest extends WebTestCase
         $id = $this->createProfileWithRoute($data);
         $payload = ['id' => $id, '_token' => $this->csrfToken('waybills_route_destination'), 'originalLocationId' => $id, 'index' => '0', 'distance' => '10'];
         $headers = ['HTTP_X_WAYBILL_ASYNC' => '1', 'HTTP_ACCEPT' => 'application/json'];
-        unset($payload['latitude'], $payload['longitude']);
         $this->client->request('POST', '/cabinet/waybills/profile/destinations', $payload, server: $headers);
         self::assertResponseIsSuccessful();
         $connection = static::getContainer()->get(EntityManagerInterface::class)->getConnection();

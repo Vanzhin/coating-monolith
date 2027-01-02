@@ -11,7 +11,10 @@ use Twig\TwigFunction;
 
 require_once __DIR__.'/../../../../vendor/autoload.php';
 
-/** @param array<string, mixed> $dataOverrides @param array<string, mixed> $resultOverrides */
+/**
+ * @param array<string, mixed> $dataOverrides
+ * @param array<string, mixed> $resultOverrides
+ */
 function renderLocationFormFixture(string $kind, bool $review = false, array $dataOverrides = [], array $resultOverrides = []): string
 {
     $twig = new Environment(new ChainLoader([

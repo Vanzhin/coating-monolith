@@ -31,7 +31,7 @@ final class CatalogLocationFixture
         foreach (['country', 'street', 'streetType', 'house', 'enterprise', 'latitude', 'longitude'] as $field) {
             (new \ReflectionProperty(CatalogLocation::class, $field))->setValue($catalog, $location->{$field});
         }
-        (new \ReflectionProperty(CatalogLocation::class, 'city'))->setValue($catalog, $location->city?->name ?? '');
+        (new \ReflectionProperty(CatalogLocation::class, 'city'))->setValue($catalog, $location->city->name ?? '');
         (new \ReflectionProperty(CatalogLocation::class, 'cityType'))->setValue($catalog, $location->city?->type);
 
         return $catalog;

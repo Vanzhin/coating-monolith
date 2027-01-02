@@ -6,11 +6,11 @@ namespace App\Tests\Functional\Waybills\Infrastructure\Repository;
 
 use App\Shared\Application\Security\AccessGuard;
 use App\Shared\Domain\Aggregate\Collection\StringCollection;
+use App\Shared\Domain\Aggregate\ValueObject\PositiveNumber;
 use App\Shared\Domain\Security\AuthUserFetcherInterface;
 use App\Shared\Domain\Security\AuthUserInterface;
 use App\Shared\Domain\ValueObject\DateTimeInterval;
 use App\Shared\Domain\ValueObject\FullName;
-use App\Shared\Domain\Aggregate\ValueObject\PositiveNumber;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000000;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000001;
 use App\Shared\Infrastructure\Database\Migrations\Version20261121000002;
@@ -69,7 +69,6 @@ use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
 use App\Waybills\Domain\Aggregate\Route\RouteLog;
 use App\Waybills\Domain\Aggregate\Route\RouteLogOrigin;
-use App\Waybills\Domain\Aggregate\Route\RouteSettings;
 use App\Waybills\Domain\Aggregate\Route\Settlement;
 use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelOperation;
@@ -1067,7 +1066,7 @@ final class WaybillConcurrencyTest extends KernelTestCase
         $locations = new LocationRepository(self::registryFor($this->secondManager, $this->second));
         $locked = $locations->findOneById((string) $id, forUpdate: true);
         self::assertSame($cached, $locked);
-        self::assertSame('Новое название', $locked?->snapshot()->enterprise);
+        self::assertSame('Новое название', $locked->snapshot()->enterprise);
 
         $this->first->executeStatement("SET lock_timeout = '100ms'");
         try {

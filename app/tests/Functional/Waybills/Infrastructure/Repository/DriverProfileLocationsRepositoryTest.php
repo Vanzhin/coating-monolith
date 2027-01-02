@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace App\Tests\Functional\Waybills\Infrastructure\Repository;
 
-use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Domain\Aggregate\ValueObject\PositiveNumber;
 use App\Shared\Domain\Security\SystemUser;
+use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Tests\Support\AuthenticatesActorTrait;
 use App\Waybills\Application\UseCase\Command\AddDriverDestination\AddDriverDestinationCommand;
@@ -122,6 +122,7 @@ final class DriverProfileLocationsRepositoryTest extends KernelTestCase
         $this->profiles->add($profile);
         $locationId = Uuid::v7();
 
+        $caught = null;
         try {
             $this->profiles->withLockedOwner($owner, function (?DriverProfile $locked) use ($locationId): void {
                 self::assertNotNull($locked);
@@ -132,10 +133,11 @@ final class DriverProfileLocationsRepositoryTest extends KernelTestCase
                 $this->profiles->add($locked);
                 throw new AppException('Отмена сохранения');
             });
-            self::fail('Ожидался откат транзакции.');
         } catch (AppException $exception) {
-            self::assertSame('Отмена сохранения', $exception->getMessage());
+            $caught = $exception;
         }
+        self::assertInstanceOf(AppException::class, $caught, 'Ожидался откат транзакции.');
+        self::assertSame('Отмена сохранения', $caught->getMessage());
 
         $connection = $this->em->getConnection();
         self::assertSame(0, (int) $connection->fetchOne('SELECT COUNT(*) FROM waybills_location WHERE id = ?', [(string) $locationId]));
