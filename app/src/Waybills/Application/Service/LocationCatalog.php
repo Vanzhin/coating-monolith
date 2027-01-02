@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace App\Waybills\Application\Service;
 
+use App\Shared\Domain\Repository\Pager;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Shared\Infrastructure\Exception\ForbiddenException;
-use App\Shared\Domain\Repository\Pager;
 use App\Waybills\Application\DTO\TripInput;
 use App\Waybills\Application\Service\AccessControl\LocationAccessControl;
 use App\Waybills\Domain\Aggregate\Location\Location as CatalogLocation;

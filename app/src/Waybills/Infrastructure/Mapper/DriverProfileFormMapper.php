@@ -53,6 +53,7 @@ final class DriverProfileFormMapper
         if ($profile->driverDetails?->licenseIssuedAt->format('Y-m-d') === $dateText) {
             $date = $profile->driverDetails->licenseIssuedAt;
         }
+
         return new DriverDetails(
             FullName::of((string) ($data['lastName'] ?? ''), (string) ($data['firstName'] ?? ''), isset($data['middleName']) ? (string) $data['middleName'] : null),
             (string) ($data['licenseNumber'] ?? ''),
@@ -65,5 +66,4 @@ final class DriverProfileFormMapper
     {
         return is_array($data) && (array_key_exists('latitude', $data) || array_key_exists('longitude', $data));
     }
-
 }

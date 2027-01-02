@@ -6,9 +6,9 @@ namespace App\Tests\Unit\Waybills\Domain\Aggregate\Vehicle;
 
 use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Exception\AppException;
+use App\Tests\Support\WaybillDriverFixture;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
-use App\Tests\Support\WaybillDriverFixture;
 use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;

@@ -1339,7 +1339,7 @@ final class WaybillUseCasesTest extends KernelTestCase
             $this->vehicles,
             static::getContainer()->get(\App\Waybills\Application\Service\AccessControl\WaybillAccessControl::class),
             static::getContainer()->get(\App\Waybills\Application\Service\WaybillDraftSaver::class),
-            static::getContainer()->get(\App\Waybills\Application\Service\LocationCatalog::class),
+            static::getContainer()->get(LocationCatalog::class),
         );
 
         $result = $connection->transactional(fn () => $handler(new ApproveWaybillCommand($id)));

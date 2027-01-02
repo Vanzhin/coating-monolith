@@ -15,8 +15,8 @@ use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Settlement;
 use App\Waybills\Domain\Aggregate\Route\SettlementType;
-use App\Waybills\Domain\Repository\LocationRepositoryInterface;
 use App\Waybills\Domain\Repository\DriverProfileRepositoryInterface;
+use App\Waybills\Domain\Repository\LocationRepositoryInterface;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
 

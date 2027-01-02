@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Waybills\Domain\Aggregate\Location;
 
-use App\Shared\Infrastructure\Exception\AppException;
 use App\Shared\Domain\ValueObject\FullName;
+use App\Shared\Infrastructure\Exception\AppException;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
 use App\Waybills\Domain\Aggregate\Location\Location;

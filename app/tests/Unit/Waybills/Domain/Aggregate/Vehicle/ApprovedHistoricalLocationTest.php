@@ -7,10 +7,9 @@ namespace App\Tests\Unit\Waybills\Domain\Aggregate\Vehicle;
 use App\Shared\Domain\ValueObject\DateTimeInterval;
 use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Exception\AppException;
-use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
-use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
 use App\Tests\Support\WaybillDriverFixture;
 use App\Tests\Unit\Waybills\Domain\CatalogLocationFixture;
+use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
@@ -145,6 +144,6 @@ final class ApprovedHistoricalLocationTest extends TestCase
 
     private function vehicle(): Vehicle
     {
-        return new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), \App\Tests\Unit\Waybills\Domain\CatalogLocationFixture::fromSnapshot(new Location('Россия', new Settlement('Москва', SettlementType::City), 'Ленина', '1')), 100, BigDecimal::of(30));
+        return new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), CatalogLocationFixture::fromSnapshot(new Location('Россия', new Settlement('Москва', SettlementType::City), 'Ленина', '1')), 100, BigDecimal::of(30));
     }
 }

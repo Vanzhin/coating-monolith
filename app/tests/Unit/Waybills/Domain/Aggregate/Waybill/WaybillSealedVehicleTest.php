@@ -6,9 +6,8 @@ namespace App\Tests\Unit\Waybills\Domain\Aggregate\Waybill;
 
 use App\Shared\Domain\Aggregate\ValueObject\PositiveNumber;
 use App\Shared\Domain\ValueObject\FullName;
-use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
-use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
 use App\Tests\Support\WaybillDriverFixture;
+use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
