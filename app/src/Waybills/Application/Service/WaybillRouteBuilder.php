@@ -63,7 +63,7 @@ final class WaybillRouteBuilder
         }
         $this->assertTripIdsAvailable($existing, ...$inputs);
         $inputs = $this->convertEditedAutomaticPairs($existing, $inputs);
-        $expectedDeparture = $previous?->destination->location ?? $departure ?? $waybill->vehicle()->initialLocation();
+        $expectedDeparture = $previous?->destination->location ?? $departure ?? $waybill->vehicle()->currentLocation();
         $first = null;
         $last = null;
         foreach ($inputs as $input) {

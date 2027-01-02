@@ -14,7 +14,13 @@ function card() {
     const add = { dataset: {} };
     const remove = { dataset: { deleteUrlTemplate: `/routes/${placeholder}` } };
     const roles = { 'location-edit': edit, 'route-add': add, 'route-remove': remove };
-    return { edit, add, remove, dataset: {}, querySelector(selector) { return roles[selector.match(/"(.+)"/)[1]]; } };
+    const trigger = { hidden: true };
+    const menu = { querySelector: () => [edit, add, remove].find((action) => !action.hidden && !action.disabled) ?? null };
+    return { edit, add, remove, trigger, dataset: {}, querySelector(selector) {
+        if (selector === '.address-card__menu') return menu;
+        if (selector === '.address-card__more') return trigger;
+        return roles[selector.match(/"(.+)"/)?.[1]];
+    } };
 }
 
 test('switching a card replaces every URL, id and address, then clearing hides actions', () => {
@@ -31,10 +37,12 @@ test('switching a card replaces every URL, id and address, then clearing hides a
     assert.equal(element.remove.dataset.bsLocationId, 'new');
     assert.equal(element.add.hidden, true);
     assert.equal(element.remove.hidden, false);
+    assert.equal(element.trigger.hidden, false);
     update(element, {}, screen);
     assert.equal(element.edit.hidden, true);
     assert.equal(element.add.hidden, true);
     assert.equal(element.remove.hidden, true);
+    assert.equal(element.trigger.hidden, true);
 });
 
 test('blank dynamic card and departure get actions when a non-favourite location is assigned', () => {
@@ -85,6 +93,7 @@ test('locked card without action controls can still display favourite status', (
 test('edit modal uses the POST endpoint', () => {
     const controllerSource = fs.readFileSync(path.join(assets, 'controllers/location_edit_controller.js'), 'utf8')
         .replace("import { Controller } from '@hotwired/stimulus';", 'class Controller {}')
+        .replace("import { withPending } from '../pending';", fs.readFileSync(path.join(assets, 'pending.js'), 'utf8').replace('export async function', 'async function'))
         .replace("import { showToast } from '../flash_toast.js';", 'function showToast() {}')
         .replace("import { conflictValues } from '../location_conflict.js';", fs.readFileSync(path.join(assets, 'location_conflict.js'), 'utf8').replaceAll('export ', ''))
         .replace("import { clearCoordinatesOnAddressChange } from '../location_address.js';", 'function clearCoordinatesOnAddressChange() {}')

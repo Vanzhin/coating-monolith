@@ -2,12 +2,12 @@
     <div class="modal fade wb-modal" id="locationCreateModal" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-lg">
             <div class="modal-content">
-                <div class="modal-header"><h5 class="modal-title" data-location-create-modal-target="title">Новая точка маршрута</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button></div>
+                <div class="modal-header"><h5 class="modal-title" data-location-create-modal-target="title">Новый адрес</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button></div>
                 <div class="modal-body">
                     <div class="alert alert-danger d-none" data-location-create-modal-target="errorBox"></div>
                     <div data-location-create-modal-target="searchPanel" hidden>
                         {% include 'cabinet/waybill/location/_search.html.twig' with {searchId: 'locationPickerSearch', target: 'location-create-modal', hiddenName: 'locationPickerId', createEvent: true, requireSelection: false} only %}
-                        <div class="form-text">Выберите существующую точку или создайте новую.</div>
+                        <div class="form-text">Выберите существующий адрес или создайте новый.</div>
                     </div>
                     <div data-location-create-modal-target="formPanel">
                         <div class="row g-3" data-controller="location-fields" data-location-create-modal-target="addressFields" data-action="input->location-fields#manualInput change->location-fields#manualInput">
@@ -19,7 +19,7 @@
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Отмена</button>
                     <button type="button" class="btn btn-soft-success" data-action="click->location-create-modal#showCreate" data-location-create-modal-target="createButton" hidden><i class="bi bi-plus-lg me-1"></i>Создать</button>
                     <button type="button" class="btn btn-outline-secondary" data-action="click->location-create-modal#showSearch" data-location-create-modal-target="backButton" hidden>Назад к поиску</button>
-                    <button type="button" class="btn btn-primary" data-action="click->location-create-modal#submit" data-location-create-modal-target="submitButton">Создать</button>
+                    <button type="button" class="btn btn-primary" data-action="click->location-create-modal#submit" data-location-create-modal-target="submitButton">{% include 'components/_pending_button_content.html.twig' with {label: 'Создать'} only %}</button>
                 </div>
             </div>
         </div>

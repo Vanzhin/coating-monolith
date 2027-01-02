@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Профиль водителя — вариант с вкладками</title>
+  <link rel="stylesheet" href="../../app/assets/styles/tokens.css">
+  <link rel="stylesheet" href="../../app/assets/styles/bootstrap-icons.css">
+  <link rel="stylesheet" href="../../app/assets/styles/components/waybill.css">
+  <link rel="stylesheet" href="../../app/assets/styles/components/address-card.css">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 14px/1.5 system-ui, sans-serif; color: var(--bs-body-color, #212529); background: var(--bs-body-bg, #fff); }
+    main { max-width: 860px; margin: auto; padding: 28px 20px 60px; }
+    h1 { font-size: 22px; margin: 0 0 6px; }
+    .intro, .caption, .hint { color: var(--wb-sec); }
+    .example { margin-top: 32px; }
+    .example > h2 { font-size: 15px; margin: 0 0 10px; }
+    .screen { border: 1px solid var(--wb-border); border-radius: var(--wb-radius); padding: 20px; }
+    .screen h3 { margin: 0; font-size: 20px; }
+    .caption { margin: 3px 0 16px; }
+    .preview-tabs { display: flex; width: fit-content; max-width: 100%; margin-bottom: 16px; background: var(--wb-card); }
+    .preview-tabs .wb-tab { white-space: nowrap; }
+    .preview-tabs .wb-tab.is-active { background: var(--wb-bg); }
+    .preview-tabs .wb-tab[aria-disabled="true"] { opacity: .48; cursor: not-allowed; }
+    .fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .field-value { color: var(--wb-faint); font-size: 14px; }
+    .preview-actions { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
+    .preview-button { border: 0; border-radius: var(--wb-radius-sm); background: var(--wb-primary); color: #fff; padding: 10px 15px; font: inherit; font-weight: 600; }
+    .hint { margin: 0; font-size: 13px; }
+    .empty { padding: 18px; text-align: center; color: var(--wb-sec); }
+    .empty strong { display: block; color: var(--wb-text); }
+    @media (max-width: 600px) {
+      main { padding: 20px 12px 40px; }
+      .screen { padding: 14px; }
+      .preview-tabs { display: flex; width: 100%; }
+      .preview-tabs .wb-tab { flex: 1 1 0; padding: 8px 4px; font-size: 12px; text-align: center; white-space: normal; }
+      .fields { grid-template-columns: 1fr; }
+      .preview-actions { align-items: flex-start; flex-direction: column; }
+    }
+  </style>
+</head>
+<body class="wb-module">
+<main>
+  <h1>Карточка водителя: вкладки</h1>
+  <p class="intro">Одна форма для создания и редактирования. Ниже — три состояния для сравнения. Это статический макет: кнопки ничего не сохраняют.</p>
+
+  <section class="example">
+    <h2>Создание: другие вкладки пока недоступны</h2>
+    <div class="screen">
+      <h3>Новая карточка водителя</h3>
+      <p class="caption">Данные водителя, базовый адрес и направления</p>
+      <nav class="wb-tabs preview-tabs" aria-label="Разделы карточки">
+        <span class="wb-tab is-active" aria-current="page">Водитель</span>
+        <span class="wb-tab" aria-disabled="true">Базовый адрес</span>
+        <span class="wb-tab" aria-disabled="true">Направления</span>
+      </nav>
+      <div class="wb-card">
+        <div class="wb-sec-head"><span class="wb-sec-tile"><i class="bi bi-person-vcard" aria-hidden="true"></i></span><h4 class="wb-sec-title">Водитель</h4></div>
+        <div class="fields">
+          <div class="wb-field"><div class="wb-field-body"><span class="wb-field-label">Фамилия</span><span class="field-value">Например, Иванов</span></div></div>
+          <div class="wb-field"><div class="wb-field-body"><span class="wb-field-label">Имя</span><span class="field-value">Например, Иван</span></div></div>
+          <div class="wb-field"><div class="wb-field-body"><span class="wb-field-label">Отчество</span><span class="field-value">Необязательно</span></div></div>
+          <div class="wb-field"><div class="wb-field-body"><span class="wb-field-label">Водительское удостоверение</span><span class="field-value">99 12 123456</span></div></div>
+          <div class="wb-field"><div class="wb-field-body"><span class="wb-field-label">Дата выдачи</span><span class="field-value">дд.мм.гггг</span></div></div>
+          <div class="wb-field"><div class="wb-field-body"><span class="wb-field-label">СНИЛС</span><span class="field-value">000-000-000 00</span></div></div>
+        </div>
+      </div>
+      <div class="preview-actions"><button class="preview-button" type="button">Сохранить</button><p class="hint">Сохраните водителя, чтобы открыть адрес и направления.</p></div>
+    </div>
+  </section>
+
+  <section class="example">
+    <h2>Редактирование: все вкладки доступны</h2>
+    <div class="screen">
+      <h3>Карточка водителя</h3>
+      <p class="caption">Данные водителя, базовый адрес и направления</p>
+      <nav class="wb-tabs preview-tabs" aria-label="Разделы карточки">
+        <span class="wb-tab">Водитель</span>
+        <span class="wb-tab is-active" aria-current="page">Базовый адрес</span>
+        <span class="wb-tab">Направления</span>
+      </nav>
+      <div class="wb-card">
+        <div class="wb-sec-head"><span class="wb-sec-tile"><i class="bi bi-geo-alt" aria-hidden="true"></i></span><h4 class="wb-sec-title">Базовый адрес</h4></div>
+        <div class="empty"><strong>Базовый адрес не указан</strong><span>Выберите существующий адрес или создайте новый.</span></div>
+      </div>
+      <div class="preview-actions"><button class="preview-button" type="button">Добавить базовый адрес</button></div>
+    </div>
+  </section>
+
+  <section class="example">
+    <h2>Редактирование: направления</h2>
+    <div class="screen">
+      <h3>Карточка водителя</h3>
+      <p class="caption">Данные водителя, базовый адрес и направления</p>
+      <nav class="wb-tabs preview-tabs" aria-label="Разделы карточки">
+        <span class="wb-tab">Водитель</span>
+        <span class="wb-tab">Базовый адрес</span>
+        <span class="wb-tab is-active" aria-current="page">Направления</span>
+      </nav>
+      <div class="wb-card">
+        <div class="wb-sec-head"><span class="wb-sec-tile"><i class="bi bi-signpost-split" aria-hidden="true"></i></span><h4 class="wb-sec-title">Направления</h4></div>
+        <div class="empty"><strong>Направления не добавлены</strong><span>Добавьте частые адреса и расстояния до них.</span></div>
+      </div>
+      <div class="preview-actions"><button class="preview-button" type="button">Добавить направление</button></div>
+    </div>
+  </section>
+</main>
+</body>
+</html>

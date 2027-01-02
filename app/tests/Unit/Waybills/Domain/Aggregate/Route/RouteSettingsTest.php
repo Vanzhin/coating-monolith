@@ -14,6 +14,14 @@ use PHPUnit\Framework\TestCase;
 
 final class RouteSettingsTest extends TestCase
 {
+    public function test_restores_destination_coordinates_without_base(): void
+    {
+        $settings = new RouteSettings(null, new Destination($this->location('Завод', latitude: 56.9, longitude: 60.7), 10));
+
+        self::assertNull($settings->base);
+        self::assertSame(56.9, $settings->restoreCoordinatesForUnchangedLocation($this->location('Завод'))->latitude);
+    }
+
     public function test_stores_configured_destination_and_distance(): void
     {
         $destination = new Destination($this->location('А'), 14, 'Предприятие');

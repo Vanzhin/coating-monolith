@@ -19,8 +19,8 @@ final readonly class WaybillDTOTransformer
 
     public function departureOf(Waybill $waybill, ?RouteLog $previous): Location
     {
-        return ($waybill->isLocked() ? $waybill->approvedDeparture() : null)
-            ?? $previous?->destination->location ?? $waybill->vehicle()->initialLocation();
+        return ($waybill->isLocked() ? ($waybill->approvedDeparture() ?? $waybill->route()->first()?->departure()) : null)
+            ?? $previous?->destination->location ?? $waybill->vehicle()->currentLocation();
     }
 
     /** @param array<string, LocationViewDTO> $locations */

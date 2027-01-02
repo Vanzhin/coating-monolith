@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Waybills\Application\Service;
 
+use App\Shared\Domain\Repository\Pager;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Shared\Infrastructure\Exception\ForbiddenException;
 use App\Waybills\Application\DTO\TripInput;
@@ -15,8 +16,10 @@ use App\Waybills\Domain\Aggregate\Route\RouteLog;
 use App\Waybills\Domain\Aggregate\Route\RouteLogOrigin;
 use App\Waybills\Domain\Aggregate\Route\RouteSettings;
 use App\Waybills\Domain\Aggregate\Waybill\Waybill;
+use App\Waybills\Domain\Repository\DriverProfileRepositoryInterface;
 use App\Waybills\Domain\Repository\LocationFilter;
 use App\Waybills\Domain\Repository\LocationRepositoryInterface;
+use App\Waybills\Domain\Repository\ProfileFilter;
 use Symfony\Component\Uid\Uuid;
 
 /**
@@ -32,6 +35,7 @@ final readonly class LocationCatalog
         private LocationRepositoryInterface $locations,
         private LocationAccessControl $access,
         private LocationSnapshotSigner $signer,
+        private DriverProfileRepositoryInterface $profiles,
     ) {
     }
 
@@ -79,13 +83,22 @@ final readonly class LocationCatalog
     /** Найти точку в справочнике или создать новую; изменение адреса создаёт новую точку. */
     public function resolve(Location $address): Location
     {
-        return $this->resolveAddress($address, inferMissingCoordinates: true);
+        return $this->resolveAddress($address, inferMissingCoordinates: true)->snapshot();
     }
 
     /** Как resolve(), но не восстанавливает координаты по совпадению адреса. */
     public function resolveExact(Location $address): Location
     {
-        return $this->resolveAddress($address, inferMissingCoordinates: false);
+        return $this->resolveAddress($address, inferMissingCoordinates: false)->snapshot();
+    }
+
+    public function resolveForProfile(Location $address): CatalogLocation
+    {
+        if (null !== $address->id) {
+            $address = Location::reference($address->id);
+        }
+
+        return $this->resolveAddress($address, inferMissingCoordinates: true);
     }
 
     /**
@@ -114,7 +127,7 @@ final readonly class LocationCatalog
     public function actualizeSettings(RouteSettings $settings): RouteSettings
     {
         return new RouteSettings(
-            $this->actualize($settings->base),
+            null === $settings->base ? null : $this->actualize($settings->base),
             ...array_map(fn (Destination $destination): Destination => $this->actualizeDestination($destination), $settings->destinations()),
         );
     }
@@ -134,8 +147,7 @@ final readonly class LocationCatalog
     public function changedSeenLocation(array $proofs, RouteSettings $settings): ?Location
     {
         $seen = $this->seenLocations(...$proofs);
-        $locations = [$settings->base, ...array_map(static fn (Destination $destination): Location => $destination->location, $settings->destinations())];
-        foreach ($locations as $location) {
+        foreach ($settings->locations() as $location) {
             if (null === $location->id || !isset($seen[(string) $location->id])) {
                 continue;
             }
@@ -158,7 +170,7 @@ final readonly class LocationCatalog
         $linkedIds = $this->linkedIds($previous);
         $this->assertSettingsLocationsAccessible($settings, $linkedIds);
         $this->lockSettingsLocations($settings);
-        $base = $this->restoreOmittedFields($settings->base, $baseCoordinatesProvided);
+        $base = null === $settings->base ? null : $this->restoreOmittedFields($settings->base, $baseCoordinatesProvided);
         $submitted = [];
         foreach ($settings->destinations() as $index => $destination) {
             $submitted[] = new Destination($this->restoreOmittedFields($destination->location, $destinationCoordinatesProvided[$index] ?? true), $destination->distance);
@@ -176,7 +188,9 @@ final readonly class LocationCatalog
 
         $base = $settings->base;
 
-        return new RouteSettings($this->synchronize(null === $base->id ? $base : ($changes[(string) $base->id] ?? $base), $linkedIds, $previous, $seenLocations, $transitions), ...$destinations);
+        $base = null === $base ? null : $this->synchronize(null === $base->id ? $base : ($changes[(string) $base->id] ?? $base), $linkedIds, $previous, $seenLocations, $transitions);
+
+        return new RouteSettings($base, ...$destinations);
     }
 
     private function restoreOmittedFields(Location $address, bool $provided): Location
@@ -192,8 +206,7 @@ final readonly class LocationCatalog
     private function settingsChanges(RouteSettings $settings): array
     {
         $changes = [];
-        $locations = [$settings->base, ...array_map(static fn (Destination $destination): Location => $destination->location, $settings->destinations())];
-        foreach ($locations as $address) {
+        foreach ($settings->locations() as $address) {
             if (null === $address->id || $address->isReference()) {
                 continue;
             }
@@ -213,13 +226,12 @@ final readonly class LocationCatalog
     /** @param array<string, true> $linkedIds */
     private function assertSettingsLocationsAccessible(RouteSettings $settings, array $linkedIds): void
     {
-        $locations = [$settings->base, ...array_map(static fn (Destination $destination): Location => $destination->location, $settings->destinations())];
-        foreach ($locations as $address) {
+        foreach ($settings->locations() as $address) {
             if (null === $address->id) {
                 continue;
             }
             $location = $this->findById($address->id);
-            if (!isset($linkedIds[(string) $address->id]) && !$this->access->canEdit($location)) {
+            if (!isset($linkedIds[(string) $address->id]) && !$location->isOwnedBy($this->access->currentUserId())) {
                 throw new ForbiddenException();
             }
         }
@@ -245,7 +257,7 @@ final readonly class LocationCatalog
             if (null !== $original && $original->hasSameIdentity($address) && $original->hasSameDescription($address)) {
                 // Форма не передаёт координаты: для той же точки они берутся из справочника.
                 $address = $address->withCoordinatesFromUnchangedAddress($original);
-                $location = $this->sameAddress($original, $address) ? $original : $this->resolveAddress($address->withId(null), inferMissingCoordinates: false);
+                $location = $this->sameAddress($original, $address) ? $original : $this->resolveAddress($address->withId(null), inferMissingCoordinates: false)->snapshot();
             } elseif (null !== ($known = $this->findRouteLocation($waybill, $previous, $address)) && $this->sameAddress($known, $address)) {
                 $address->assertCompleteAddress();
                 $location = $known;
@@ -429,8 +441,7 @@ final readonly class LocationCatalog
     private function lockSettingsLocations(RouteSettings $settings): void
     {
         $ids = [];
-        $locations = [$settings->base, ...array_map(static fn (Destination $destination): Location => $destination->location, $settings->destinations())];
-        foreach ($locations as $location) {
+        foreach ($settings->locations() as $location) {
             if (null !== $location->id) {
                 $ids[(string) $location->id] = true;
             }
@@ -448,8 +459,7 @@ final readonly class LocationCatalog
             return [];
         }
         $ids = [];
-        $locations = [$settings->base, ...array_map(static fn (Destination $destination): Location => $destination->location, $settings->destinations())];
-        foreach ($locations as $location) {
+        foreach ($settings->locations() as $location) {
             if (null !== $location->id) {
                 $ids[(string) $location->id] = true;
             }
@@ -470,7 +480,7 @@ final readonly class LocationCatalog
             return $reference;
         }
         $location = $this->findById($reference->id);
-        if (!isset($linkedIds[(string) $reference->id]) && !$this->access->canEdit($location)) {
+        if (!isset($linkedIds[(string) $reference->id]) && !$location->isOwnedBy($this->access->currentUserId())) {
             throw new ForbiddenException();
         }
 
@@ -486,9 +496,9 @@ final readonly class LocationCatalog
     private function tripLinkedIds(?Waybill $waybill, ?RouteSettings $settings, ?RouteLog $previous): array
     {
         $ids = $this->linkedIds($settings);
-        $initialLocation = $waybill?->vehicle()->initialLocation();
-        if (null !== $initialLocation?->id) {
-            $ids[(string) $initialLocation->id] = true;
+        $currentLocation = $waybill?->vehicle()->currentLocation();
+        if (null !== $currentLocation?->id) {
+            $ids[(string) $currentLocation->id] = true;
         }
         if (null !== $previous && null !== $previous->destination->location->id) {
             $ids[(string) $previous->destination->location->id] = true;
@@ -502,17 +512,19 @@ final readonly class LocationCatalog
         return $ids;
     }
 
-    private function resolveAddress(Location $address, bool $inferMissingCoordinates): Location
+    public function resolveAddress(Location $address, bool $inferMissingCoordinates = true): CatalogLocation
     {
         [$address, $existing] = $this->planAddress($address, $inferMissingCoordinates);
         if (null !== $existing) {
-            return $existing;
+            return $this->findById($existing->id ?? throw new \LogicException('У существующего адреса нет идентификатора.'));
         }
 
-        $location = new CatalogLocation(Uuid::v7(), $this->access->currentUserId(), $address, new \DateTimeImmutable());
+        $profile = $this->profiles->findByFilter(new ProfileFilter($this->access->currentUserId(), Pager::fromPage(1, 1)))->items[0]
+            ?? throw new AppException('Сначала заполните карточку водителя.');
+        $location = new CatalogLocation(Uuid::v7(), $profile, $address, new \DateTimeImmutable());
         $this->locations->add($location);
 
-        return $location->snapshot();
+        return $location;
     }
 
     /**
@@ -528,7 +540,7 @@ final readonly class LocationCatalog
         }
         if (null !== $address->id) {
             $location = $this->findById($address->id);
-            if (!$this->access->canEdit($location)) {
+            if (!$location->isOwnedBy($this->access->currentUserId())) {
                 throw new ForbiddenException();
             }
             $baseline = $location->snapshot();
@@ -595,7 +607,7 @@ final readonly class LocationCatalog
             $candidates[] = $previous->destination->location;
         }
         if (null !== $waybill) {
-            $candidates[] = $waybill->vehicle()->initialLocation();
+            $candidates[] = $waybill->vehicle()->currentLocation();
             foreach ($waybill->trips() as $trip) {
                 $candidates[] = $trip->destination->location;
             }

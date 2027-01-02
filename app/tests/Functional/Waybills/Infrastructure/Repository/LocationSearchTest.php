@@ -6,16 +6,19 @@ namespace App\Tests\Functional\Waybills\Infrastructure\Repository;
 
 use App\Shared\Domain\Aggregate\Collection\StringCollection;
 use App\Shared\Domain\Aggregate\ValueObject\Email;
+use App\Shared\Domain\Aggregate\ValueObject\PositiveNumber;
+use App\Shared\Domain\Audit\TrackedClassRepositoryInterface;
 use App\Shared\Domain\Repository\Pager;
 use App\Shared\Domain\Security\AuthUserInterface;
 use App\Shared\Domain\ValueObject\FullName;
+use App\Shared\Infrastructure\Audit\CachedAuditPolicy;
+use App\Shared\Infrastructure\Exception\AppException;
 use App\Waybills\Application\UseCase\Query\GetPagedLocations\GetPagedLocationsQuery;
 use App\Waybills\Application\UseCase\Query\GetPagedLocations\GetPagedLocationsQueryHandler;
 use App\Waybills\Application\UseCase\Query\GetPagedLocations\GetPagedLocationsWithRoutesResult;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
 use App\Waybills\Domain\Aggregate\Location\Location;
-use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location as Address;
 use App\Waybills\Domain\Aggregate\Route\Settlement;
 use App\Waybills\Domain\Aggregate\Route\SettlementType;
@@ -24,6 +27,7 @@ use App\Waybills\Domain\Repository\LocationFilter;
 use App\Waybills\Domain\Repository\LocationRepositoryInterface;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Security\Core\Authentication\Token\PreAuthenticatedToken;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 use Symfony\Component\Uid\Uuid;
@@ -37,14 +41,17 @@ final class LocationSearchTest extends KernelTestCase
     protected function setUp(): void
     {
         self::bootKernel();
+        static::getContainer()->set(CachedAuditPolicy::class, new CachedAuditPolicy(static::getContainer()->get(TrackedClassRepositoryInterface::class), new ArrayAdapter()));
         $this->em = static::getContainer()->get(EntityManagerInterface::class);
         $this->repository = static::getContainer()->get(LocationRepositoryInterface::class);
         self::assertSame('test_db', $this->em->getConnection()->getParams()['host'] ?? null);
         self::assertSame('app_test', $this->em->getConnection()->getParams()['dbname'] ?? null);
         $this->em->getConnection()->beginTransaction();
         $this->em->getConnection()->executeStatement('CREATE EXTENSION IF NOT EXISTS pg_trgm');
-        $this->em->getConnection()->executeStatement('CREATE TEMPORARY TABLE waybills_location (id UUID PRIMARY KEY, owner_id TEXT NOT NULL, country TEXT NOT NULL, city TEXT NOT NULL, city_type TEXT, street_type TEXT, street TEXT NOT NULL, house TEXT NOT NULL, enterprise TEXT, latitude DOUBLE PRECISION, longitude DOUBLE PRECISION, created_at TIMESTAMPTZ NOT NULL, updated_at TIMESTAMPTZ NOT NULL) ON COMMIT DROP');
-        $this->em->getConnection()->executeStatement('CREATE TEMPORARY TABLE waybills_driver_profile (id UUID PRIMARY KEY, owner_id TEXT NOT NULL UNIQUE, driver_details JSONB NOT NULL, route_settings JSONB NOT NULL) ON COMMIT DROP');
+        $this->em->getConnection()->executeStatement('CREATE TEMPORARY TABLE audit_tracked_class (id UUID PRIMARY KEY, entity_class TEXT NOT NULL, fields JSON NOT NULL) ON COMMIT DROP');
+        $this->em->getConnection()->executeStatement('CREATE TEMPORARY TABLE waybills_driver_profile (id UUID PRIMARY KEY, owner_id TEXT NOT NULL UNIQUE, driver_details JSONB NOT NULL, base_location_id UUID) ON COMMIT DROP');
+        $this->em->getConnection()->executeStatement('CREATE TEMPORARY TABLE waybills_location (id UUID PRIMARY KEY, profile_id UUID NOT NULL REFERENCES waybills_driver_profile(id), country TEXT NOT NULL, city TEXT NOT NULL, city_type TEXT, street_type TEXT, street TEXT NOT NULL, house TEXT NOT NULL, enterprise TEXT, latitude DOUBLE PRECISION, longitude DOUBLE PRECISION, created_at TIMESTAMPTZ NOT NULL, updated_at TIMESTAMPTZ NOT NULL) ON COMMIT DROP');
+        $this->em->getConnection()->executeStatement('CREATE TEMPORARY TABLE waybills_driver_destination (id UUID PRIMARY KEY, location_id UUID NOT NULL REFERENCES waybills_location(id), distance INTEGER NOT NULL CHECK (distance > 0)) ON COMMIT DROP');
         $this->owner = (string) Uuid::v7();
     }
 
@@ -272,10 +279,20 @@ final class LocationSearchTest extends KernelTestCase
         $exact = $this->add('Екатеринбург', 'Маршрутная', '2');
         $fuzzy = $this->add('Екатеринбугр', 'Маршрутная', '3');
         $other = $this->add('Екатеринбург', 'Маршрутная', '4', owner: $otherOwner);
-        $noId = new Address('Россия', new Settlement('Екатеринбург', SettlementType::City), 'Маршрутная', '1');
-        $profile = new DriverProfile(Uuid::v7(), $this->owner, new DriverDetails(FullName::of('Иванов', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), $base->snapshot(), new Destination($exact->snapshot(), 10), new Destination($fuzzy->snapshot(), 10), new Destination($other->snapshot(), 10), new Destination($noId, 10));
-        $this->em->persist($profile);
-        $this->em->persist(new DriverProfile(Uuid::v7(), $otherOwner, new DriverDetails(FullName::of('Другой', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), $other->snapshot(), new Destination($normal->snapshot(), 10)));
+        $profile = $this->profile($this->owner);
+        $otherProfile = $this->profile($otherOwner);
+        $profile->changeBase($base);
+        $profile->addDestination($exact, new PositiveNumber(10));
+        $profile->addDestination($fuzzy, new PositiveNumber(10));
+        $otherProfile->changeBase($other);
+        foreach ([[$profile, $other], [$otherProfile, $normal]] as [$routeProfile, $foreignLocation]) {
+            try {
+                $routeProfile->addDestination($foreignLocation, new PositiveNumber(10));
+                self::fail('Чужой адрес нельзя добавить в маршрут.');
+            } catch (AppException $exception) {
+                self::assertSame('Адрес принадлежит другому профилю водителя.', $exception->getMessage());
+            }
+        }
         $this->em->flush();
         $this->em->clear();
         $this->authenticateAs($this->owner);
@@ -294,7 +311,9 @@ final class LocationSearchTest extends KernelTestCase
         self::assertSame([$base->getId(), $normal->getId(), $exact->getId(), $fuzzy->getId()], array_map(static fn (Location $item): string => $item->getId(), $ordinary->items));
 
         $profile = $this->em->find(DriverProfile::class, $profile->getId());
-        $profile->replaceDestinations(new Destination($normal->snapshot(), 10));
+        $profile->removeDestination(Uuid::fromString($exact->getId()));
+        $profile->removeDestination(Uuid::fromString($fuzzy->getId()));
+        $profile->addDestination($this->repository->findOneById($normal->getId()), new PositiveNumber(10));
         $this->em->flush();
         $this->em->clear();
         $updated = $handler(new GetPagedLocationsQuery(new LocationFilter(search: 'Екатеринбург Маршрутная'), true));
@@ -306,11 +325,10 @@ final class LocationSearchTest extends KernelTestCase
         self::assertSame([$other->getId()], array_map(static fn (Location $item): string => $item->getId(), $otherResult->items));
         self::assertNotContains($other->getId(), $otherResult->routeIds->getList());
         $noProfileOwner = (string) Uuid::v7();
-        $noProfileLocation = $this->add('Казань', 'Маршрутная', '5', owner: $noProfileOwner);
         $this->authenticateAs($noProfileOwner);
         $withoutProfile = $handler(new GetPagedLocationsQuery(new LocationFilter(search: 'Маршрутная'), true));
         self::assertSame([], $withoutProfile->routeIds->getList());
-        self::assertSame([$noProfileLocation->getId()], array_map(static fn (Location $item): string => $item->getId(), $withoutProfile->items));
+        self::assertSame([], $withoutProfile->items);
     }
 
     public function test_priority_keeps_id_tie_breaker_across_pages(): void
@@ -335,10 +353,22 @@ final class LocationSearchTest extends KernelTestCase
 
     private function add(string $city, string $street, string $house, ?string $enterprise = null, ?float $latitude = null, ?float $longitude = null, SettlementType $type = SettlementType::City, ?string $owner = null, ?StreetType $streetType = null): Location
     {
-        $location = new Location(Uuid::v7(), $owner ?? $this->owner, new Address('Россия', new Settlement($city, $type), $street, $house, $enterprise, $latitude, $longitude, streetType: $streetType), new \DateTimeImmutable());
+        $location = new Location(Uuid::v7(), $this->profile($owner ?? $this->owner), new Address('Россия', new Settlement($city, $type), $street, $house, $enterprise, $latitude, $longitude, streetType: $streetType), new \DateTimeImmutable());
         $this->repository->add($location);
 
         return $location;
+    }
+
+    private function profile(string $owner): DriverProfile
+    {
+        $profile = $this->em->getRepository(DriverProfile::class)->findOneBy(['ownerId' => $owner]);
+        if (null === $profile) {
+            $profile = new DriverProfile(Uuid::v7(), $owner, new DriverDetails(FullName::of('Иванов', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'));
+            $this->em->persist($profile);
+            $this->em->flush();
+        }
+
+        return $profile;
     }
 
     /** @return list<string> */

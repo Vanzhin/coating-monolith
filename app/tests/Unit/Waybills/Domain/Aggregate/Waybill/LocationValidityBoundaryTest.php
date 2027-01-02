@@ -7,8 +7,9 @@ namespace App\Tests\Unit\Waybills\Domain\Aggregate\Waybill;
 use App\Shared\Domain\ValueObject\DateTimeInterval;
 use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Exception\AppException;
+use App\Tests\Support\WaybillDriverFixture;
+use App\Tests\Unit\Waybills\Domain\CatalogLocationFixture;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
-use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
 use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
@@ -119,10 +120,12 @@ final class LocationValidityBoundaryTest extends TestCase
     public function test_accepts_unchanged_current_historical_location_as_departure(): void
     {
         $vehicle = $this->vehicle();
-        $historical = $this->incomplete();
-        (new \ReflectionProperty(Vehicle::class, 'currentLocation'))->setValue($vehicle, $historical);
+        $originalDeparture = $vehicle->currentLocation();
+        $catalog = CatalogLocationFixture::historical($this->incomplete());
+        $historical = $catalog->snapshot();
+        (new \ReflectionProperty(Vehicle::class, 'currentLocation'))->setValue($vehicle, $catalog);
         $draft = $this->draft($vehicle);
-        $predecessor = $this->trip($vehicle, null, $historical);
+        $predecessor = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination($historical, 1), RouteLogOrigin::Manual, $originalDeparture);
         $trip = $this->trip($vehicle, $predecessor, $this->location('Другой'));
 
         $draft->setTrips($trip);
@@ -131,12 +134,12 @@ final class LocationValidityBoundaryTest extends TestCase
         self::assertSame($historical, $draft->approvedDeparture());
     }
 
-    public function test_accepts_unchanged_historical_initial_location_as_departure(): void
+    public function test_accepts_unchanged_historical_root_departure(): void
     {
         $vehicle = $this->vehicle();
-        $historical = $this->incomplete();
-        (new \ReflectionProperty(Vehicle::class, 'initialLocation'))->setValue($vehicle, $historical);
-        (new \ReflectionProperty(Vehicle::class, 'currentLocation'))->setValue($vehicle, $historical);
+        $catalog = CatalogLocationFixture::historical($this->incomplete());
+        $historical = $catalog->snapshot();
+        (new \ReflectionProperty(Vehicle::class, 'currentLocation'))->setValue($vehicle, $catalog);
         $draft = $this->draft($vehicle);
         $trip = $this->trip($vehicle, null, $this->location('Другой'));
 
@@ -146,7 +149,7 @@ final class LocationValidityBoundaryTest extends TestCase
         self::assertSame($historical, $draft->approvedDeparture());
     }
 
-    public function test_vehicle_rejects_incomplete_last_destination_without_mutation(): void
+    public function test_vehicle_rejects_missing_catalog_location_without_mutation(): void
     {
         $vehicle = $this->vehicle();
         $trip = $this->trip($vehicle, null, $this->incomplete());
@@ -154,9 +157,10 @@ final class LocationValidityBoundaryTest extends TestCase
 
         try {
             $vehicle->approveRoute(new Route($vehicle, $trip, $trip), null, BigDecimal::of(20));
-            self::fail('Неполная новая точка должна быть отклонена.');
-        } catch (AppException) {
-            self::assertSame($initial, $vehicle->currentLocation());
+            self::fail('Отсутствующая точка справочника должна быть отклонена.');
+        } catch (AppException $exception) {
+            self::assertStringContainsString('не соответствует точке справочника', $exception->getMessage());
+            self::assertTrue($initial->hasSameSnapshot($vehicle->currentLocation()));
             self::assertSame(100, $vehicle->currentOdometer());
             self::assertTrue($vehicle->fuelRemaining()->isEqualTo(30));
         }
@@ -165,25 +169,26 @@ final class LocationValidityBoundaryTest extends TestCase
     public function test_vehicle_preserves_unchanged_historical_current_location(): void
     {
         $vehicle = $this->vehicle();
-        $historical = $this->incomplete();
-        (new \ReflectionProperty(Vehicle::class, 'currentLocation'))->setValue($vehicle, $historical);
+        $catalog = CatalogLocationFixture::historical($this->incomplete());
+        $historical = $catalog->snapshot();
+        (new \ReflectionProperty(Vehicle::class, 'currentLocation'))->setValue($vehicle, $catalog);
         $out = $this->trip($vehicle, null, $this->location('Другой'));
         $back = $this->trip($vehicle, $out, $historical);
 
-        $vehicle->approveRoute(new Route($vehicle, $out, $back), null, BigDecimal::of(20));
+        $vehicle->approveRoute(new Route($vehicle, $out, $back), null, BigDecimal::of(20), lastLocation: $catalog);
 
-        self::assertSame($historical, $vehicle->currentLocation());
+        self::assertTrue($historical->hasSameSnapshot($vehicle->currentLocation()));
         self::assertSame(102, $vehicle->currentOdometer());
     }
 
     private function vehicle(): Vehicle
     {
-        return new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), $this->location('База'), 100, BigDecimal::of(30));
+        return new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), CatalogLocationFixture::fromSnapshot($this->location('База')), 100, BigDecimal::of(30));
     }
 
     private function draft(Vehicle $vehicle): Waybill
     {
-        $vehicle->enter(new DriverProfile(Uuid::v7(), 'owner', new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), $this->location('База')));
+        $vehicle->enter(WaybillDriverFixture::withBase(Uuid::v7(), 'owner', new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), $this->location('База')));
 
         return Waybill::createDraft(Uuid::v7(), 1, $vehicle, new DateTimeInterval(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31')));
     }

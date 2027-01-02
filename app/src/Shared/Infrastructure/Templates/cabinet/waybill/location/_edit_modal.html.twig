@@ -4,26 +4,26 @@
     <div class="modal fade wb-modal" id="locationEditModal" tabindex="-1" aria-labelledby="locationEditModalLabel" aria-hidden="true">
         <div class="modal-dialog modal-lg modal-dialog-centered"><div class="modal-content">
             <form method="post" action="" data-location-edit-target="form" data-action="submit->location-edit#submit">
-                <div class="modal-header"><h5 class="modal-title" id="locationEditModalLabel">Точка маршрута</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button></div>
+                <div class="modal-header"><h5 class="modal-title" id="locationEditModalLabel">Адрес</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button></div>
                 <div class="modal-body">
                     <input type="hidden" name="_token" value="{{ editToken }}">
                     <input type="hidden" name="locationProof" value="" data-location-edit-target="proof">
                     <div class="alert alert-danger d-none" data-location-edit-target="errorBox"></div>
                     <div class="alert alert-warning d-none" data-location-edit-target="conflictBox">
-                        <div class="small mb-2">Точку уже изменили. Актуальные значения:</div>
+                        <div class="small mb-2">Адрес уже изменили. Актуальные значения:</div>
                         <pre class="small mb-2" data-location-edit-target="conflictAddress"></pre>
                         <div class="small mb-2">После объединения будет сохранено:</div>
                         <pre class="small mb-2" data-location-edit-target="conflictProposed"></pre>
                         <button type="button" class="btn btn-sm btn-warning" data-action="click->location-edit#retryWithCurrent">Сохранить мои изменения поверх актуальной версии</button>
                     </div>
-                    <div class="wb-hint mb-3">Точка сохраняется сразу и не зависит от сохранения листа. Расстояние до базы не меняется.</div>
+                    <div class="wb-hint mb-3">Адрес сохраняется сразу и не зависит от сохранения листа. Расстояние до базы не меняется.</div>
                     <div class="row g-3" data-controller="location-fields" data-location-edit-target="addressFields" data-action="input->location-fields#manualInput change->location-fields#manualInput">
                         {% include 'cabinet/waybill/location/_address_fields.html.twig' with {values: {country: 'Россия'}, idPrefix: 'location-edit', namePrefix: 'location', targetController: 'location-edit', styled: true, settlementTypes: settlementTypes, coordinates: true} only %}
                     </div>
                 </div>
                 <div class="modal-footer border-0 pt-0 d-flex gap-2">
                     <button type="button" class="btn btn-secondary flex-fill" data-bs-dismiss="modal">Отмена</button>
-                    <button type="submit" class="btn btn-primary flex-fill">Сохранить точку</button>
+                    <button type="submit" class="btn btn-primary flex-fill" data-location-edit-target="submit">{% include 'components/_pending_button_content.html.twig' with {label: 'Сохранить адрес'} only %}</button>
                 </div>
             </form>
         </div></div>

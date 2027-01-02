@@ -1,6 +1,13 @@
 const placeholder = '00000000-0000-0000-0000-000000000000';
 const fields = ['country', 'cityType', 'city', 'streetType', 'street', 'house', 'enterprise', 'latitude', 'longitude'];
 
+export function refreshLocationCardActions(card) {
+    const menu = card?.querySelector?.('.address-card__menu');
+    const trigger = card?.querySelector?.('.address-card__more');
+    if (!menu || !trigger) return;
+    trigger.hidden = !menu.querySelector('.address-card__action:not([hidden]):not(:disabled)');
+}
+
 export function updateLocationRouteState(card, screen) {
     const id = card.dataset.locationCardId ?? '';
     const inRoutes = id !== '' && (screen?.dataset.routeLocationIds ?? '').split(',').includes(id);
@@ -14,13 +21,14 @@ export function updateLocationRouteState(card, screen) {
     if (status) {
         status.hidden = !id;
         status.setAttribute('aria-pressed', String(inRoutes));
-        const label = inRoutes ? 'В моих маршрутах' : 'Не в моих маршрутах';
+        const label = inRoutes ? 'В моих адресах' : 'Не в моих адресах';
         status.setAttribute('aria-label', label);
         status.title = label;
         const icon = status.querySelector('i');
         icon?.classList.toggle('bi-star', !inRoutes);
         icon?.classList.toggle('bi-star-fill', inRoutes);
     }
+    refreshLocationCardActions(card);
 }
 
 export function updateLocationCard(card, location, screen) {
@@ -60,4 +68,5 @@ export function updateLocationCard(card, location, screen) {
         if (edit) edit.dataset[`location${suffix}`] = location?.[field] ?? '';
         if (add) add.dataset[`route${suffix}`] = location?.[field] ?? '';
     }
+    refreshLocationCardActions(card);
 }

@@ -15,7 +15,7 @@ final readonly class VehicleDTO
         public int|float|null $consumptionRate,
         public ?int $odometer,
         public int|float|string|null $fuelRemaining,
-        public LocationViewDTO $initialLocation,
+        public LocationViewDTO $currentLocation,
         public string $defaultFuelType = '',
         public bool $occupied = false,
         public ?string $driverName = null,
@@ -23,7 +23,6 @@ final readonly class VehicleDTO
         public ?\DateTimeImmutable $routeStartDate = null,
         public ?string $type = null,
         public ?int $suggestedWaybillNumber = null,
-        public ?LocationViewDTO $currentLocation = null,
     ) {
     }
 }

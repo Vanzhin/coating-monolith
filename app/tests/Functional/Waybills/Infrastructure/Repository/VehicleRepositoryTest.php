@@ -5,8 +5,12 @@ declare(strict_types=1);
 namespace App\Tests\Functional\Waybills\Infrastructure\Repository;
 
 use App\Shared\Domain\Aggregate\ValueObject\PositiveNumber;
+use App\Shared\Domain\Audit\TrackedClassRepositoryInterface;
 use App\Shared\Domain\Repository\Pager;
+use App\Shared\Infrastructure\Audit\CachedAuditPolicy;
 use App\Shared\Infrastructure\Exception\AppException;
+use App\Tests\Support\WaybillDriverFixture;
+use App\Waybills\Domain\Aggregate\Location\Location as CatalogLocation;
 use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
@@ -21,27 +25,59 @@ use App\Waybills\Domain\Repository\VehicleFilter;
 use App\Waybills\Domain\Repository\VehicleRepositoryInterface;
 use Brick\Math\BigDecimal;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use Doctrine\DBAL\Schema\Schema;
 use Doctrine\ORM\EntityManagerInterface;
+use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Uid\Uuid;
 
 final class VehicleRepositoryTest extends KernelTestCase
 {
     private EntityManagerInterface $em;
     private VehicleRepositoryInterface $repository;
+    private string $baseId;
+    private string $driverId;
 
     protected function setUp(): void
     {
         self::bootKernel();
-        $this->em = static::getContainer()->get(EntityManagerInterface::class);
-        $this->repository = static::getContainer()->get(VehicleRepositoryInterface::class);
-        $this->em->getConnection()->beginTransaction();
+        $container = static::getContainer();
+        $container->set(CachedAuditPolicy::class, new CachedAuditPolicy($container->get(TrackedClassRepositoryInterface::class), new ArrayAdapter()));
+        $this->em = $container->get(EntityManagerInterface::class);
+        $this->repository = $container->get(VehicleRepositoryInterface::class);
+        $connection = $this->em->getConnection();
+        self::assertSame('test_db', $connection->getParams()['host'] ?? null);
+        self::assertSame('app_test', $connection->getParams()['dbname'] ?? null);
+        $connection->executeStatement('CREATE TEMPORARY TABLE audit_tracked_class (id UUID PRIMARY KEY, entity_class TEXT NOT NULL, fields JSON NOT NULL)');
+        $connection->executeStatement('SET search_path TO pg_temp');
+        foreach (['20261121000000', '20261121000001', '20261121000002', '20261121000003', '20261121000004', '20261121000005', '20261121000006', '20261121000007', '20261121000008', '20261121000009', '20261121000010', '20261122000000', '20261122000001', '20261130000000', '20261208000000', '20261210000000', '20261212000000', '20261224000000', '20261230000000', '20261231000000'] as $version) {
+            $class = 'App\\Shared\\Infrastructure\\Database\\Migrations\\Version'.$version;
+            $migration = new $class($connection, new NullLogger());
+            $migration->up(new Schema());
+            $connection->transactional(function () use ($migration, $connection): void {
+                foreach ($migration->getSql() as $query) {
+                    $sql = str_replace('CREATE TABLE IF NOT EXISTS', 'CREATE TEMPORARY TABLE IF NOT EXISTS', $query->getStatement());
+                    $sql = str_replace('CREATE TABLE waybills_driver_destination', 'CREATE TEMPORARY TABLE waybills_driver_destination', $sql);
+                    $sql = str_replace('waybills_location_address_hash', 'pg_temp.waybills_location_address_hash', $sql);
+                    $connection->executeStatement($sql, $query->getParameters(), $query->getTypes());
+                }
+            });
+        }
+        $connection->beginTransaction();
+        $driver = WaybillDriverFixture::forOwner('owner');
+        $base = new CatalogLocation(Uuid::v7(), $driver, new Location('Россия', new Settlement('База', SettlementType::City), 'Транспортная', '1'), new \DateTimeImmutable());
+        $this->em->persist($driver);
+        $this->em->persist($base);
+        $this->em->flush();
+        $this->driverId = $driver->getId();
+        $this->baseId = $base->getId();
     }
 
     protected function tearDown(): void
     {
-        if ($this->em->getConnection()->isTransactionActive()) {
-            $this->em->getConnection()->rollBack();
+        if (isset($this->em)) {
+            $this->em->getConnection()->close();
         }
         parent::tearDown();
     }
@@ -64,8 +100,12 @@ final class VehicleRepositoryTest extends KernelTestCase
         self::assertSame('42.75', (string) $loaded->fuelRemaining());
         self::assertSame('База', $loaded->currentLocation()->city?->name);
 
-        $trip = new RouteLog(Uuid::v7(), $loaded, null, new \DateTimeImmutable('2026-11-02'), new Destination(new Location('Россия', new Settlement('Назначение', SettlementType::City), 'Транспортная', '1'), 44), RouteLogOrigin::Manual);
-        $loaded->approveRoute(new Route($loaded, $trip, $trip), null, BigDecimal::of(10));
+        $driver = $this->em->find(\App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile::class, $this->driverId);
+        $destination = new CatalogLocation(Uuid::v7(), $driver, new Location('Россия', new Settlement('Назначение', SettlementType::City), 'Транспортная', '1'), new \DateTimeImmutable());
+        $this->em->persist($destination);
+        $this->em->flush();
+        $trip = new RouteLog(Uuid::v7(), $loaded, null, new \DateTimeImmutable('2026-11-02'), new Destination($destination->snapshot(), 44), RouteLogOrigin::Manual);
+        $loaded->approveRoute(new Route($loaded, $trip, $trip), null, BigDecimal::of(10), null, $destination);
         $loaded->setConsumptionRate(null);
         $this->repository->add($loaded);
         $this->em->clear();
@@ -124,11 +164,11 @@ final class VehicleRepositoryTest extends KernelTestCase
     public function test_other_unique_constraints_are_not_translated(): void
     {
         $id = Uuid::v7();
-        $this->repository->add(new Vehicle($id, 'Первый', new RegistrationNumber('M128KK77'), new \DateTimeImmutable('2026-01-01'), new Location('Россия', new Settlement('База', SettlementType::City), 'Транспортная', '1'), 0, BigDecimal::zero()));
+        $this->repository->add(new Vehicle($id, 'Первый', new RegistrationNumber('M128KK77'), new \DateTimeImmutable('2026-01-01'), $this->base(), 0, BigDecimal::zero()));
         $this->em->clear();
 
         $this->expectException(UniqueConstraintViolationException::class);
-        $this->repository->add(new Vehicle($id, 'Второй', new RegistrationNumber('H129MM77'), new \DateTimeImmutable('2026-01-01'), new Location('Россия', new Settlement('База', SettlementType::City), 'Транспортная', '1'), 0, BigDecimal::zero()));
+        $this->repository->add(new Vehicle($id, 'Второй', new RegistrationNumber('H129MM77'), new \DateTimeImmutable('2026-01-01'), $this->base(), 0, BigDecimal::zero()));
     }
 
     public function test_vehicle_can_be_loaded_for_update_inside_transaction(): void
@@ -162,6 +202,11 @@ final class VehicleRepositoryTest extends KernelTestCase
 
     private function vehicle(string $registration, string $model = 'Модель', int $odometer = 0, string $fuel = '0', ?PositiveNumber $rate = null, ?\DateTimeImmutable $initialAt = null): Vehicle
     {
-        return new Vehicle(Uuid::v7(), $model, new RegistrationNumber($registration), $initialAt ?? new \DateTimeImmutable('2026-01-01'), new Location('Россия', new Settlement('База', SettlementType::City), 'Транспортная', '1'), $odometer, BigDecimal::of($fuel), $rate, FuelType::Ai95, FuelType::Ai95, FuelType::Ai98);
+        return new Vehicle(Uuid::v7(), $model, new RegistrationNumber($registration), $initialAt ?? new \DateTimeImmutable('2026-01-01'), $this->base(), $odometer, BigDecimal::of($fuel), $rate, FuelType::Ai95, FuelType::Ai95, FuelType::Ai98);
+    }
+
+    private function base(): CatalogLocation
+    {
+        return $this->em->getReference(CatalogLocation::class, Uuid::fromString($this->baseId));
     }
 }

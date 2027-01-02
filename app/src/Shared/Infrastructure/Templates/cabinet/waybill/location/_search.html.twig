@@ -10,6 +10,7 @@
                data-typeahead-secondary-source-value="dadata"
                data-typeahead-secondary-csrf-value="{{ csrf_token('waybill_address_suggest') }}"
                data-typeahead-create-url-value="{{ path('app_cabinet_waybill_location_quick') }}"
+               {% if mainField|default('') %}data-typeahead-main-field-value="{{ mainField }}"{% endif %}
                {% if createEvent|default(false) %}data-typeahead-create-event-value="true"{% else %}data-typeahead-create-modal-value="location-create-modal"{% endif %}
                data-typeahead-hidden-name-value="{{ hiddenName }}" data-typeahead-min-length-value="1"
                {% if requireSelection is not defined or requireSelection %}data-typeahead-require-selection-value="true"{% endif %} data-typeahead-create-label-value="+ Создать точку"

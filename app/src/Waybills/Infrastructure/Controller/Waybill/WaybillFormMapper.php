@@ -16,7 +16,10 @@ use App\Waybills\Application\UseCase\Command\CreateWaybill\CreateWaybillCommand;
 use App\Waybills\Application\UseCase\Command\UpdateWaybill\UpdateWaybillCommand;
 use App\Waybills\Application\UseCase\Query\GetWaybillDriverRoutes\GetWaybillDriverRoutesResult;
 use App\Waybills\Domain\Aggregate\Route\RouteLogOrigin;
+use App\Waybills\Domain\Aggregate\Route\SettlementType;
+use App\Waybills\Domain\Aggregate\Route\StreetType;
 use App\Waybills\Domain\Aggregate\Waybill\Waybill;
+use App\Waybills\Infrastructure\Mapper\LocationFormMapper;
 use Symfony\Component\HttpFoundation\InputBag;
 use Symfony\Component\Uid\Uuid;
 
@@ -24,6 +27,7 @@ final class WaybillFormMapper
 {
     public function __construct(
         private readonly WaybillInputMapper $inputMapper = new WaybillInputMapper(),
+        private readonly LocationFormMapper $locationMapper = new LocationFormMapper(),
     ) {
     }
 
@@ -200,22 +204,50 @@ final class WaybillFormMapper
     public function hydrateLinkedTripViews(array $input, array $locations): array
     {
         foreach ($input['trips'] ?? [] as $index => $row) {
-            if (!is_array($row) || '1' !== ($row['linked'] ?? '') || !isset($locations[$row['locationId'] ?? ''])) {
+            if (!is_array($row)) {
                 continue;
             }
-            if (array_key_exists('country', $row) || array_key_exists('city', $row) || array_key_exists('street', $row) || array_key_exists('house', $row)) {
-                continue;
+            $addressFields = ['country', 'city', 'cityType', 'streetType', 'street', 'house', 'enterprise'];
+            if ('1' === ($row['linked'] ?? '') && isset($locations[$row['locationId'] ?? ''])
+                && [] === array_intersect_key($row, array_flip($addressFields))) {
+                $location = $locations[$row['locationId']];
+                $fields = array_intersect_key(get_object_vars($location), array_flip(['country', 'city', 'cityType', 'streetType', 'street', 'house', 'enterprise', 'latitude', 'longitude']));
+                $input['trips'][$index] = array_replace($fields, $row);
+                $input['trips'][$index]['address'] = $location->address;
+                $input['trips'][$index]['seenAddress'] = implode('|', [
+                    $location->country, $location->city ?? '', $location->cityType ?? '', $location->streetType ?? '',
+                    $location->street, $location->house, $location->enterprise ?? '',
+                ]);
+            } elseif (!array_key_exists('address', $row)) {
+                $input['trips'][$index]['address'] = $this->submittedTripAddress($row);
             }
-            $location = $locations[$row['locationId']];
-            $fields = array_intersect_key(get_object_vars($location), array_flip(['country', 'city', 'cityType', 'streetType', 'street', 'house', 'enterprise', 'latitude', 'longitude']));
-            $input['trips'][$index] = array_replace($fields, $row);
-            $input['trips'][$index]['seenAddress'] = implode('|', [
-                $location->country, $location->city ?? '', $location->cityType ?? '', $location->streetType ?? '',
-                $location->street, $location->house, $location->enterprise ?? '',
-            ]);
         }
 
         return $input;
+    }
+
+    /** @param array<string, mixed> $row */
+    private function submittedTripAddress(array $row): string
+    {
+        $text = static fn (string $key): string => is_string($row[$key] ?? null) ? $row[$key] : '';
+        $cityType = $text('cityType');
+        $streetType = $text('streetType');
+        if (('' !== $cityType && null === SettlementType::tryFrom($cityType))
+            || ('' !== $streetType && null === StreetType::tryFrom($streetType))) {
+            return '';
+        }
+        if ('' === $text('country') && '' === $text('city') && '' === $text('street') && '' === $text('house')) {
+            return '';
+        }
+
+        return $this->locationMapper->fromArray([
+            'country' => $text('country'),
+            'city' => $text('city'),
+            'cityType' => $cityType,
+            'streetType' => $streetType,
+            'street' => $text('street'),
+            'house' => $text('house'),
+        ])->toString();
     }
 
     /** @param array<string, mixed> $input
@@ -470,6 +502,7 @@ final class WaybillFormMapper
                 'locationProof' => null !== $location->id && ($previous['locationId'] ?? '') === $location->id ? ($previous['locationProof'] ?? '') : $trip->locationProof,
                 'seenAddress' => implode('|', [$location->country, $location->city ?? '', $location->cityType ?? '', $location->streetType ?? '', $location->street, $location->house, $location->enterprise ?? '']),
                 'linked' => null === $location->id ? '0' : '1',
+                'address' => $location->address,
                 'country' => $location->country,
                 'city' => $location->city ?? '',
                 'cityType' => $location->cityType ?? '',
@@ -512,7 +545,7 @@ final class WaybillFormMapper
             'number' => '',
             'suggestedNumber' => null !== $vehicle->suggestedWaybillNumber && $vehicle->suggestedWaybillNumber <= Waybill::MAX_NUMBER ? $vehicle->suggestedWaybillNumber : null,
             'numberSequenceExhausted' => null !== $vehicle->suggestedWaybillNumber && $vehicle->suggestedWaybillNumber > Waybill::MAX_NUMBER,
-            'initialLocation' => get_object_vars($vehicle->routeStartLocation ?? $vehicle->currentLocation ?? $vehicle->initialLocation),
+            'initialLocation' => get_object_vars($vehicle->routeStartLocation ?? $vehicle->currentLocation),
             'predecessorDate' => $vehicle->routeStartDate?->format('Y-m-d') ?? '',
             'blankTrip' => $this->blankTrip(),
             'initialOdometer' => (string) $vehicle->odometer,

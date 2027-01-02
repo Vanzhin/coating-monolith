@@ -7,6 +7,7 @@ namespace App\Tests\Unit\Waybills\Domain\Aggregate\Waybill;
 use App\Shared\Domain\ValueObject\DateTimeInterval;
 use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Exception\AppException;
+use App\Tests\Support\WaybillDriverFixture;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
 use App\Waybills\Domain\Aggregate\Route\Destination;
@@ -65,10 +66,10 @@ final class WaybillDraftTest extends TestCase
         $driver = $this->driver($vehicle);
         $draft = Waybill::createDraft(Uuid::v7(), 1, $vehicle, $this->period());
         $vehicle->leave($driver);
-        $newDriver = new DriverProfile(
+        $newDriver = WaybillDriverFixture::withBase(
             Uuid::v7(), 'other',
             new DriverDetails(FullName::of('Другой', 'водитель'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'),
-            $vehicle->initialLocation(),
+            $vehicle->currentLocation(),
         );
         $vehicle->enter($newDriver);
 
@@ -112,12 +113,13 @@ final class WaybillDraftTest extends TestCase
         $vehicle = $this->vehicle('30.12345678901234567890');
         $this->driver($vehicle);
         $draft = Waybill::createDraft(Uuid::v7(), 1, $vehicle, $this->period());
+        $destination = \App\Tests\Unit\Waybills\Domain\CatalogLocationFixture::fromSnapshot($this->location('Б'));
         $trip = new RouteLog(
             Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-10 10:00:00+03:00'),
-            new Destination($this->location('Б'), 3), RouteLogOrigin::Manual,
+            new Destination($destination->snapshot(), 3), RouteLogOrigin::Manual,
         );
 
-        $vehicle->approveRoute(new Route($vehicle, $trip, $trip), null, BigDecimal::of('20'));
+        $vehicle->approveRoute(new Route($vehicle, $trip, $trip), null, BigDecimal::of('20'), lastLocation: $destination);
 
         self::assertSame(103, $vehicle->currentOdometer());
         self::assertSame('20', (string) $vehicle->fuelRemaining());
@@ -315,17 +317,17 @@ final class WaybillDraftTest extends TestCase
     {
         return new Vehicle(
             Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'),
-            new \DateTimeImmutable('2025-01-01 00:00:00+00:00'), $this->location('А'), 100, BigDecimal::of($fuel),
+            new \DateTimeImmutable('2025-01-01 00:00:00+00:00'), \App\Tests\Unit\Waybills\Domain\CatalogLocationFixture::fromSnapshot($this->location('А')), 100, BigDecimal::of($fuel),
         );
     }
 
     private function driver(Vehicle $vehicle): DriverProfile
     {
-        $driver = new DriverProfile(
+        $driver = WaybillDriverFixture::withBase(
             Uuid::v7(),
             'owner',
             new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'),
-            $vehicle->initialLocation(),
+            $vehicle->currentLocation(),
         );
         $vehicle->enter($driver);
 

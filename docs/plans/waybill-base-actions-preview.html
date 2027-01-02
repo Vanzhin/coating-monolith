@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Базовая точка — варианты кнопок</title>
+  <link rel="stylesheet" href="../../app/assets/styles/tokens.css">
+  <link rel="stylesheet" href="../../app/assets/styles/bootstrap-icons.css">
+  <link rel="stylesheet" href="../../app/assets/styles/components/waybill.css">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--bs-body-color); font: 14px/1.5 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    main { max-width: 820px; margin: auto; padding: 30px 20px 60px; }
+    h1 { margin: 0 0 5px; font-size: 22px; font-weight: 650; }
+    .intro { margin: 0 0 24px; color: var(--wb-sec); }
+    .example { margin: 0 0 22px; }
+    .example-label { display: flex; align-items: baseline; gap: 8px; margin: 0 0 8px; font-size: 13px; font-weight: 650; }
+    .example-label span { color: var(--wb-sec); font-weight: 400; }
+    .wb-card { padding: 16px; }
+    .wb-sec-head { margin-bottom: 12px; }
+    .wb-route-row { width: 100%; }
+    .actions { display: flex; flex: none; gap: 4px; margin-left: auto; }
+    .icon-button { display: grid; place-items: center; width: 38px; height: 38px; padding: 0; border: 0; border-radius: var(--wb-radius-sm); background: transparent; color: var(--wb-sec); font: inherit; font-size: 17px; cursor: pointer; }
+    .icon-button:hover { color: var(--wb-primary); background: var(--wb-primary-soft); }
+    .icon-button:focus-visible { outline: 2px solid var(--wb-primary); outline-offset: 1px; }
+    .legend { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 9px 0 0; color: var(--wb-sec); font-size: 12px; }
+    .legend span { display: inline-flex; align-items: center; gap: 6px; }
+    .legend i { color: var(--wb-text); font-size: 14px; }
+    .result { min-height: 21px; margin-top: 20px; color: var(--wb-sec); font-size: 13px; }
+    .note { margin: 12px 0 0; color: var(--wb-sec); font-size: 12px; }
+    @media (max-width: 520px) { main { padding: 22px 12px 40px; } .wb-route-row { gap: 8px; padding: 12px; } .actions { gap: 0; } .icon-button { width: 36px; height: 40px; } }
+  </style>
+</head>
+<body class="wb-module">
+<main>
+  <h1>Действия с базовой точкой</h1>
+  <p class="intro">Три варианта двух значков. Наведите курсор или нажмите на значок, чтобы увидеть его назначение. Это макет: данные не меняются.</p>
+
+  <section class="example" aria-labelledby="variant-a">
+    <h2 class="example-label" id="variant-a">Вариант А <span>Две стрелки и карандаш</span></h2>
+    <div class="wb-card">
+      <div class="wb-sec-head"><span class="wb-sec-tile"><i class="bi bi-geo-alt" aria-hidden="true"></i></span><h3 class="wb-sec-title">Базовая точка</h3></div>
+      <div class="wb-route-row">
+        <span class="wb-route-icon" aria-hidden="true"><i class="bi bi-geo-alt"></i></span>
+        <span class="wb-route-body"><strong class="wb-route-title">Екатеринбург</strong><small class="wb-route-addr">Россия, Екатеринбург, ул. Ирбитская, 13</small></span>
+        <div class="actions">
+          <button class="icon-button" type="button" title="Сменить базовую точку" aria-label="Сменить базовую точку" data-preview-action="Сменить базовую точку"><i class="bi bi-arrow-left-right" aria-hidden="true"></i></button>
+          <button class="icon-button" type="button" title="Изменить адрес точки" aria-label="Изменить адрес точки" data-preview-action="Изменить адрес точки"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+        </div>
+      </div>
+      <p class="legend"><span><i class="bi bi-arrow-left-right" aria-hidden="true"></i> Сменить базовую точку</span><span><i class="bi bi-pencil" aria-hidden="true"></i> Изменить адрес точки</span></p>
+    </div>
+  </section>
+
+  <section class="example" aria-labelledby="variant-b">
+    <h2 class="example-label" id="variant-b">Вариант Б <span>Стрелки по кругу и карандаш в квадрате</span></h2>
+    <div class="wb-card">
+      <div class="wb-sec-head"><span class="wb-sec-tile"><i class="bi bi-geo-alt" aria-hidden="true"></i></span><h3 class="wb-sec-title">Базовая точка</h3></div>
+      <div class="wb-route-row">
+        <span class="wb-route-icon" aria-hidden="true"><i class="bi bi-geo-alt"></i></span>
+        <span class="wb-route-body"><strong class="wb-route-title">Екатеринбург</strong><small class="wb-route-addr">Россия, Екатеринбург, ул. Ирбитская, 13</small></span>
+        <div class="actions">
+          <button class="icon-button" type="button" title="Сменить базовую точку" aria-label="Сменить базовую точку" data-preview-action="Сменить базовую точку"><i class="bi bi-arrow-repeat" aria-hidden="true"></i></button>
+          <button class="icon-button" type="button" title="Изменить адрес точки" aria-label="Изменить адрес точки" data-preview-action="Изменить адрес точки"><i class="bi bi-pencil-square" aria-hidden="true"></i></button>
+        </div>
+      </div>
+      <p class="legend"><span><i class="bi bi-arrow-repeat" aria-hidden="true"></i> Сменить базовую точку</span><span><i class="bi bi-pencil-square" aria-hidden="true"></i> Изменить адрес точки</span></p>
+    </div>
+  </section>
+
+  <section class="example" aria-labelledby="variant-c">
+    <h2 class="example-label" id="variant-c">Вариант В <span>Указатель направлений и карандаш</span></h2>
+    <div class="wb-card">
+      <div class="wb-sec-head"><span class="wb-sec-tile"><i class="bi bi-geo-alt" aria-hidden="true"></i></span><h3 class="wb-sec-title">Базовая точка</h3></div>
+      <div class="wb-route-row">
+        <span class="wb-route-icon" aria-hidden="true"><i class="bi bi-geo-alt"></i></span>
+        <span class="wb-route-body"><strong class="wb-route-title">Екатеринбург</strong><small class="wb-route-addr">Россия, Екатеринбург, ул. Ирбитская, 13</small></span>
+        <div class="actions">
+          <button class="icon-button" type="button" title="Сменить базовую точку" aria-label="Сменить базовую точку" data-preview-action="Сменить базовую точку"><i class="bi bi-signpost-split" aria-hidden="true"></i></button>
+          <button class="icon-button" type="button" title="Изменить адрес точки" aria-label="Изменить адрес точки" data-preview-action="Изменить адрес точки"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+        </div>
+      </div>
+      <p class="legend"><span><i class="bi bi-signpost-split" aria-hidden="true"></i> Сменить базовую точку</span><span><i class="bi bi-pencil" aria-hidden="true"></i> Изменить адрес точки</span></p>
+    </div>
+  </section>
+  <p class="result" id="result" aria-live="polite"></p>
+  <p class="note">Легенда под карточкой есть только в макете. В рабочей форме назначение будет доступно в подсказке при наведении и программе чтения с экрана.</p>
+</main>
+<script>
+  document.querySelectorAll('[data-preview-action]').forEach((button) => {
+    button.addEventListener('click', () => {
+      document.querySelector('#result').textContent = `Выбрано: ${button.dataset.previewAction}. В макете ничего не сохраняется.`;
+    });
+  });
+</script>
+</body>
+</html>

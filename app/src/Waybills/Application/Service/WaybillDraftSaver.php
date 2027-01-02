@@ -49,7 +49,7 @@ final readonly class WaybillDraftSaver
         $ownerId = $vehicle->driver()?->getOwnerId() ?? throw new \LogicException('У автомобиля путевого листа нет водителя.');
         $this->waybills->lockNumberCounter($ownerId);
         $previous = $this->waybills->findPredecessor($waybill);
-        $departure = null === $previous ? $this->locations->actualize($vehicle->initialLocation()) : null;
+        $departure = null === $previous ? $vehicle->currentLocation() : null;
         $trips = $this->locations->resolveTrips($waybill, $previous, ...$values->trips);
         $route = $this->routes->buildWithDeparture($waybill, $values->period, $previous, $input->routePresent, $departure, ...$trips);
         $operations = $this->refuelings->build($waybill, $values->refuelings);

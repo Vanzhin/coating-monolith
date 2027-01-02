@@ -8,7 +8,7 @@ final readonly class WaybillRouteSettingsDTO
 {
     /** @param list<WaybillDestinationDTO> $destinations */
     public function __construct(
-        public LocationViewDTO $base,
+        public ?LocationViewDTO $base,
         public array $destinations,
     ) {
     }

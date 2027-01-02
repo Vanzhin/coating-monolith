@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace App\Tests\Functional\Waybills\Infrastructure\Repository;
 
+use App\Shared\Domain\Audit\TrackedClassRepositoryInterface;
 use App\Shared\Domain\ValueObject\FullName;
-use App\Shared\Infrastructure\Database\Migrations\Version20261121000002;
-use App\Shared\Infrastructure\Database\Migrations\Version20261122000000;
+use App\Shared\Infrastructure\Audit\CachedAuditPolicy;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
@@ -15,40 +15,49 @@ use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Settlement;
 use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Domain\Repository\DriverProfileRepositoryInterface;
-use Doctrine\DBAL\Schema\Schema;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
-use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Uid\Uuid;
 
 final class DriverProfileRollbackTest extends KernelTestCase
 {
+    private EntityManagerInterface $em;
+
+    protected function tearDown(): void
+    {
+        if (isset($this->em)) {
+            $this->em->getConnection()->close();
+        }
+        parent::tearDown();
+    }
+
     #[DataProvider('lockModes')]
     public function test_rollback_clears_flushed_objects_and_allows_retry(bool $byOwner): void
     {
         self::bootKernel();
-        $em = static::getContainer()->get(EntityManagerInterface::class);
+        static::getContainer()->set(CachedAuditPolicy::class, new CachedAuditPolicy(static::getContainer()->get(TrackedClassRepositoryInterface::class), new ArrayAdapter()));
+        $em = $this->em = static::getContainer()->get(EntityManagerInterface::class);
         $connection = $em->getConnection();
         self::assertSame('test_db', $connection->getParams()['host'] ?? null);
         self::assertSame('app_test', $connection->getParams()['dbname'] ?? null);
 
-        foreach ([Version20261121000002::class, Version20261122000000::class] as $migrationClass) {
-            $migration = new $migrationClass($connection, new NullLogger());
-            $migration->up(new Schema());
-            $sql = $migration->getSql()[0];
-            $connection->executeStatement(str_replace('CREATE TABLE IF NOT EXISTS', 'CREATE TEMPORARY TABLE', $sql->getStatement()));
-        }
-        $connection->executeStatement('ALTER TABLE pg_temp.waybills_location ADD COLUMN street_type TEXT');
+        $connection->executeStatement('CREATE TEMPORARY TABLE audit_tracked_class (id UUID PRIMARY KEY, entity_class TEXT NOT NULL, fields JSON NOT NULL)');
+        $connection->executeStatement('CREATE TEMPORARY TABLE waybills_driver_profile (id UUID PRIMARY KEY, owner_id TEXT NOT NULL UNIQUE, driver_details JSONB NOT NULL, base_location_id UUID)');
+        $connection->executeStatement('CREATE TEMPORARY TABLE waybills_location (id UUID PRIMARY KEY, profile_id UUID NOT NULL REFERENCES waybills_driver_profile(id), country TEXT NOT NULL, city TEXT NOT NULL, city_type TEXT, street_type TEXT, street TEXT NOT NULL, house TEXT NOT NULL, enterprise TEXT, latitude DOUBLE PRECISION, longitude DOUBLE PRECISION, created_at TIMESTAMPTZ NOT NULL, updated_at TIMESTAMPTZ NOT NULL)');
+        $connection->executeStatement('CREATE TEMPORARY TABLE waybills_driver_destination (id UUID PRIMARY KEY, location_id UUID NOT NULL REFERENCES waybills_location(id), distance INTEGER NOT NULL CHECK (distance > 0))');
 
         $repository = static::getContainer()->get(DriverProfileRepositoryInterface::class);
         $id = Uuid::v7();
         $owner = (string) Uuid::v7();
         $base = $this->address('1');
-        $profile = new DriverProfile($id, $owner, $this->details('Прежняя'), $base);
-        $location = new CatalogLocation(Uuid::v7(), $owner, $base, new \DateTimeImmutable());
+        $profile = new DriverProfile($id, $owner, $this->details('Прежняя'));
+        $location = new CatalogLocation(Uuid::v7(), $profile, $base, new \DateTimeImmutable());
         $em->persist($profile);
         $em->persist($location);
+        $em->flush();
+        $profile->changeBase($location);
         $em->flush();
         $locationId = $location->getId();
         $failure = new AppException('Проверка второй точки');
@@ -73,13 +82,18 @@ final class DriverProfileRollbackTest extends KernelTestCase
         self::assertNotSame($location, $reloadedLocation);
         self::assertSame('Прежняя', $reloaded?->getDriverDetails()->fullName->lastName->value);
         self::assertSame('1', $reloadedLocation?->snapshot()->house);
+        self::assertSame($locationId, (string) $reloaded?->getBase()?->id);
+        self::assertSame('1', $reloaded?->getBase()?->house);
 
         $this->locked($repository, $byOwner, (string) $id, $owner, function (DriverProfile $locked): void {
             $locked->changeDriverDetails($this->details('Повтор'));
         });
         self::assertSame('1', $connection->fetchOne('SELECT house FROM waybills_location WHERE id = ?', [$locationId]));
         $em->clear();
-        self::assertSame('Повтор', $repository->findOneById((string) $id)?->getDriverDetails()->fullName->lastName->value);
+        $retried = $repository->findOneById((string) $id);
+        self::assertSame('Повтор', $retried?->getDriverDetails()->fullName->lastName->value);
+        self::assertSame($locationId, (string) $retried?->getBase()?->id);
+        self::assertSame('1', $retried?->getBase()?->house);
     }
 
     /** @return iterable<string, array{bool}> */

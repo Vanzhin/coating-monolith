@@ -10,6 +10,7 @@ const window = { bootstrap: { Modal: { getOrCreateInstance: () => modal } } };
 const document = { getElementById: () => ({}) };
 const source = fs.readFileSync(path.resolve(__dirname, '../../../../../assets/controllers/location_create_modal_controller.js'), 'utf8')
     .replace("import { Controller } from '@hotwired/stimulus';", 'class Controller {}')
+    .replace("import { withPending } from '../pending';", fs.readFileSync(path.resolve(__dirname, '../../../../../assets/pending.js'), 'utf8').replace('export async function', 'async function'))
     .replace(/import \{[^}]+\} from '\.\.\/location_address\.js';/, fs.readFileSync(path.resolve(__dirname, '../../../../../assets/location_address.js'), 'utf8').replaceAll('export ', ''))
     .replace('export default class extends Controller', 'class LocationCreateModalController extends Controller');
 const context = { Event, window, document, setTimeout, fetch: null };
@@ -32,7 +33,7 @@ function modalController() {
     controller.formPanelTarget = { hidden: false };
     controller.createButtonTarget = { hidden: true };
     controller.backButtonTarget = { hidden: true };
-    controller.submitButtonTarget = { hidden: false };
+    controller.submitButtonTarget = addressFields.pendingButton();
     controller.addressFields = () => addressFields(controller);
     return controller;
 }
@@ -141,7 +142,7 @@ test('picker opens the standard modal with search and create actions', () => {
 
     controller.openPicker(requester);
 
-    assert.equal(controller.titleTarget.textContent, 'Найти или создать точку');
+    assert.equal(controller.titleTarget.textContent, 'Найти или создать адрес');
     assert.equal(controller.searchPanelTarget.hidden, false);
     assert.equal(controller.formPanelTarget.hidden, true);
     assert.equal(controller.createButtonTarget.hidden, false);
@@ -300,6 +301,7 @@ test('a late response cannot replace a newer modal session', async () => {
     let created = false;
     controller.open('', { createUrlValue: '/quick', addCreated() { created = true; } });
     const request = controller.submit();
+    await new Promise(setImmediate);
     controller.open('', { createUrlValue: '/quick', addCreated() { created = true; } });
     controller.cityTarget.value = 'Новый ввод';
     resolve({ status: 201, json: async () => ({ data: { id: 'old' } }) });
@@ -321,6 +323,68 @@ test('network errors preserve the entered address', async () => {
     assert.match(controller.errorBoxTarget.textContent, /Сетевая ошибка/);
 });
 
+test('создание точки не отправляется, пока компонент не подтвердил координаты', async () => {
+    const controller = modalController();
+    controller.element = { dataset: {} };
+    controller.open('', { createUrlValue: '/quick' });
+    const fields = addressFields(controller);
+    fields.ensureCoordinates = async () => false;
+    controller.addressFields = () => fields;
+    let sent = false;
+    context.fetch = async () => { sent = true; };
+
+    await controller.submit();
+
+    assert.equal(sent, false);
+    assert.equal(controller.submitButtonTarget.disabled, false);
+});
+
+test('создание показывает ожидание во время проверки и восстанавливает кнопку при отказе', async () => {
+    const controller = modalController();
+    controller.element = { dataset: {} };
+    controller.open('', { createUrlValue: '/quick' });
+    const fields = addressFields(controller);
+    let finish;
+    let checks = 0;
+    fields.ensureCoordinates = () => { checks++; return new Promise((resolve) => { finish = resolve; }); };
+    controller.addressFields = () => fields;
+    const pending = controller.submit();
+
+    assert.equal(controller.submitButtonTarget.disabled, true);
+    assert.equal(controller.submitButtonTarget.classList.contains('is-pending'), true);
+    assert.equal(controller.submitButtonTarget.attributes['aria-busy'], 'true');
+    await controller.submit();
+    assert.equal(checks, 1);
+    finish(false);
+    await pending;
+    assert.equal(controller.submitButtonTarget.disabled, false);
+    assert.equal(controller.submitButtonTarget.classList.contains('is-pending'), false);
+    assert.equal(controller.submitButtonTarget.attributes['aria-busy'], undefined);
+});
+
+test('создание отправляет координаты, полученные перед сохранением, без второго нажатия', async () => {
+    const controller = modalController();
+    controller.element = { dataset: { quickToken: 'token' } };
+    controller.open('', { createUrlValue: '/quick', addCreated() {} });
+    const fields = addressFields(controller);
+    fields.ensureCoordinates = async () => {
+        controller.latitudeTarget.value = '57.9';
+        controller.longitudeTarget.value = '59.9';
+        return true;
+    };
+    controller.addressFields = () => fields;
+    let body;
+    context.fetch = async (_url, options) => {
+        body = JSON.parse(options.body);
+        return { status: 201, json: async () => ({ id: 'new' }) };
+    };
+
+    await controller.submit();
+
+    assert.equal(body.latitude, '57.9');
+    assert.equal(body.longitude, '59.9');
+});
+
 for (const outcome of ['created', 'error', 'network']) {
     test(`returning to search invalidates a late ${outcome} response without losing either draft`, async () => {
         const controller = modalController();
@@ -337,6 +401,7 @@ for (const outcome of ['created', 'error', 'network']) {
         controller.showCreate();
         controller.cityTarget.value = 'Черновик города';
         const request = controller.submit();
+        await new Promise(setImmediate);
         const before = modal.hidden;
         controller.showSearch();
         controller.searchInputTarget.value = 'Новый запрос';

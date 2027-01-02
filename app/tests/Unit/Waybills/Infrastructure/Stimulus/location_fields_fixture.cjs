@@ -16,5 +16,17 @@ module.exports = function addressFields(owner) {
         Object.defineProperty(fields, `${field}Target`, { get: () => owner[`${field}Target`] });
         Object.defineProperty(fields, `has${field.charAt(0).toUpperCase() + field.slice(1)}Target`, { get: () => !!owner[`${field}Target`] });
     }
+    fields.ensureCoordinates = async () => true;
     return fields;
+};
+
+module.exports.pendingButton = function pendingButton() {
+    const classes = new Set();
+    const attributes = {};
+    return {
+        hidden: false, disabled: false, tagName: 'BUTTON', dataset: {}, attributes,
+        classList: { add: (name) => classes.add(name), remove: (name) => classes.delete(name), contains: (name) => classes.has(name) },
+        setAttribute: (name, value) => { attributes[name] = value; },
+        removeAttribute: (name) => { delete attributes[name]; },
+    };
 };

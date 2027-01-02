@@ -10,6 +10,7 @@ use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
+use App\Waybills\Domain\Aggregate\Location\Location as CatalogLocation;
 use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
@@ -41,7 +42,7 @@ final class WaybillSealTest extends TestCase
         $vehicle->changeFuelTypes(FuelType::Ai92, FuelType::Ai92);
         $vehicle->setConsumptionRate(new PositiveNumber(10));
         $driver->changeDriverDetails($this->details('Новые реквизиты'));
-        $driver->changeBase($this->location('Новая база'));
+        $driver->changeBase($this->catalogLocation($driver, 'Новая база'));
 
         self::assertSame('Новая модель', $waybill->vehicleModel());
         self::assertSame(VehicleType::Passenger, $waybill->vehicleType());
@@ -83,7 +84,7 @@ final class WaybillSealTest extends TestCase
         $vehicle->changeFuelTypes(FuelType::Ai92, FuelType::Ai92);
         $vehicle->setConsumptionRate(new PositiveNumber(20));
         $currentDriver->changeDriverDetails(new DriverDetails(FullName::of('Изменённые', 'реквизиты'), '9876543210', new \DateTimeImmutable('2024-01-01'), '00000000100'));
-        $currentDriver->changeBase($this->location('Изменённая база'));
+        $currentDriver->changeBase($this->catalogLocation($currentDriver, 'Изменённая база'));
         $vehicle->leave($currentDriver);
         $vehicle->enter($this->driver('third', 'Следующий водитель', 'Следующая база'));
 
@@ -114,6 +115,21 @@ final class WaybillSealTest extends TestCase
 
         self::assertNull($waybill->vehicleConsumptionRate());
         self::assertNull($waybill->consumptionByNorm());
+    }
+
+    public function test_manual_waybill_can_be_approved_without_base_or_destinations(): void
+    {
+        [$waybill, $vehicle, $driver] = $this->draft();
+        $vehicle->leave($driver);
+        $driverWithoutBase = new DriverProfile(Uuid::v7(), 'second', $this->details('Водитель'));
+        $vehicle->enter($driverWithoutBase);
+        $this->complete($waybill, $vehicle);
+
+        $waybill->lock();
+        $driverWithoutBase->changeBase($this->catalogLocation($driverWithoutBase, 'Новая база'));
+
+        self::assertTrue($waybill->isLocked());
+        self::assertNull($waybill->base());
     }
 
     public function test_cannot_approve_without_current_driver(): void
@@ -159,7 +175,7 @@ final class WaybillSealTest extends TestCase
     /** @return array{Waybill, Vehicle, DriverProfile} */
     private function draft(): array
     {
-        $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), $this->location('База'), 100, BigDecimal::of('30'), new PositiveNumber(8));
+        $vehicle = new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2025-01-01'), \App\Tests\Unit\Waybills\Domain\CatalogLocationFixture::fromSnapshot($this->location('База')), 100, BigDecimal::of('30'), new PositiveNumber(8));
         $driver = $this->driver('first', 'Первый водитель', 'Первая база');
         $vehicle->enter($driver);
         $period = new DateTimeInterval(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31'));
@@ -175,7 +191,10 @@ final class WaybillSealTest extends TestCase
 
     private function driver(string $owner, string $name, string $base): DriverProfile
     {
-        return new DriverProfile(Uuid::v7(), $owner, $this->details($name), $this->location($base));
+        $driver = new DriverProfile(Uuid::v7(), $owner, $this->details($name));
+        $driver->changeBase($this->catalogLocation($driver, $base));
+
+        return $driver;
     }
 
     private function details(string $name): DriverDetails
@@ -186,5 +205,10 @@ final class WaybillSealTest extends TestCase
     private function location(string $name): Location
     {
         return new Location('Россия', new Settlement($name, SettlementType::City), 'Ленина', '1');
+    }
+
+    private function catalogLocation(DriverProfile $profile, string $name): CatalogLocation
+    {
+        return new CatalogLocation(Uuid::v7(), $profile, $this->location($name), new \DateTimeImmutable());
     }
 }

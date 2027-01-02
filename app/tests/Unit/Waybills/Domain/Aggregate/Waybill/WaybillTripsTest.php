@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Waybills\Domain\Aggregate\Waybill;
 
+use App\Shared\Domain\Aggregate\ValueObject\PositiveNumber;
 use App\Shared\Domain\ValueObject\DateTimeInterval;
 use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Exception\AppException;
+use App\Tests\Support\WaybillDriverFixture;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
+use App\Waybills\Domain\Aggregate\Location\Location as CatalogLocation;
 use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
@@ -195,17 +198,19 @@ final class WaybillTripsTest extends TestCase
         $driver = new DriverProfile(
             Uuid::v7(), 'owner',
             new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'),
-            $vehicle->initialLocation(), $destination,
         );
-        $first = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-10 10:00:00+03:00'), $driver->getDestinations()[0], RouteLogOrigin::Manual);
+        $driver->changeBase(new CatalogLocation(Uuid::v7(), $driver, $vehicle->currentLocation(), new \DateTimeImmutable()));
+        $driver->addDestination(new CatalogLocation(Uuid::v7(), $driver, $destination->location, new \DateTimeImmutable()), new PositiveNumber($destination->distance));
+        $sharedDestination = $driver->getDestinations()[0];
+        $first = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-10 10:00:00+03:00'), $sharedDestination, RouteLogOrigin::Manual);
         $second = $this->trip($vehicle, $first, '2026-01-10 12:00:00+03:00', 'В', 2);
         $route = new Route($vehicle, $first, $second);
 
         $draft->revise($draft->period(), 104, new Fuel(30, 25, new Refuelings(), 'АИ-95'), $route);
         $logs = iterator_to_array($draft->route()->logs(), false);
 
-        self::assertEquals($destination, $logs[0]->destination);
-        self::assertSame($driver->getDestinations()[0], $logs[0]->destination);
+        self::assertTrue($destination->location->hasSameDescription($logs[0]->destination->location));
+        self::assertSame($sharedDestination, $logs[0]->destination);
         self::assertSame('Склад', $logs[0]->destination->enterprise);
         self::assertSame(2, $logs[0]->distanceInKilometers());
         self::assertSame($logs[0]->destination->location, $logs[1]->departure());
@@ -486,16 +491,16 @@ final class WaybillTripsTest extends TestCase
     {
         return new Vehicle(
             Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'),
-            new \DateTimeImmutable('2025-01-01 00:00:00+00:00'), $this->location('А'), 100, BigDecimal::of('30'),
+            new \DateTimeImmutable('2025-01-01 00:00:00+00:00'), \App\Tests\Unit\Waybills\Domain\CatalogLocationFixture::fromSnapshot($this->location('А')), 100, BigDecimal::of('30'),
         );
     }
 
     private function draft(Vehicle $vehicle): Waybill
     {
-        $driver = new DriverProfile(
+        $driver = WaybillDriverFixture::withBase(
             Uuid::v7(), 'owner',
             new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'),
-            $vehicle->initialLocation(),
+            $vehicle->currentLocation(),
         );
         $vehicle->enter($driver);
 

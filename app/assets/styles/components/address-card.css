@@ -1,0 +1,21 @@
+.address-card { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 13px 14px; border: 0; border-radius: 10px; background: var(--bs-tertiary-bg); color: var(--bs-body-color); text-align: left; }
+.address-card__icon { flex: none; display: grid; place-items: center; width: 37px; height: 37px; border-radius: 10px; background: var(--bs-secondary-bg); color: var(--bs-primary); }
+.address-card__icon .bi { font-size: 16px; }
+.address-card__body { display: grid; flex: 1 1 auto; gap: 2px; min-width: 0; }
+.address-card__title { overflow: hidden; font-size: .95rem; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.address-card__address { display: block; margin-top: 2px; overflow: hidden; color: var(--bs-secondary-color); font-size: .78rem; text-overflow: ellipsis; white-space: nowrap; }
+.address-card__action { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 38px; height: 38px; padding: 0; }
+.address-card__action[hidden] { display: none; }
+.address-card__actions { flex: none; }
+.address-card__more { display: none; }
+.address-card__menu { position: static; display: flex; gap: 4px; min-width: 0; margin: 0; padding: 0; border: 0; background: transparent; box-shadow: none; }
+.address-card__action-label { display: none; }
+@media (max-width: 767.98px) {
+    .address-card__more { display: inline-flex; }
+    .address-card__menu { position: absolute; display: none; min-width: 180px; padding: var(--bs-dropdown-padding-y) 0; border: var(--bs-dropdown-border-width) solid var(--bs-dropdown-border-color); background: var(--bs-dropdown-bg); box-shadow: var(--bs-dropdown-box-shadow); }
+    .address-card__menu.show { display: block; }
+    .address-card__menu .address-card__action { display: flex; justify-content: flex-start; gap: 8px; width: 100%; height: auto; padding: var(--bs-dropdown-item-padding-y) var(--bs-dropdown-item-padding-x); border: 0; border-radius: 0; color: var(--bs-dropdown-link-color); text-align: left; }
+    .address-card__menu .address-card__action:hover, .address-card__menu .address-card__action:focus { color: var(--bs-dropdown-link-hover-color); background: var(--bs-dropdown-link-hover-bg); }
+    .address-card__menu .address-card__action[hidden] { display: none; }
+    .address-card__action-label { display: inline; }
+}

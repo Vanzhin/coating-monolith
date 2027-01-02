@@ -6,8 +6,8 @@ namespace App\Tests\Unit\Waybills\Domain\Aggregate\Waybill;
 
 use App\Shared\Domain\Aggregate\ValueObject\PositiveNumber;
 use App\Shared\Domain\ValueObject\FullName;
+use App\Tests\Support\WaybillDriverFixture;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
-use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
 use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
@@ -34,8 +34,8 @@ final class WaybillSealedVehicleTest extends TestCase
         $id = Uuid::v7();
         $base = new Location('Россия', new Settlement('База', SettlementType::City), 'Ленина', '1');
         $destination = new Location('Россия', new Settlement('Назначение', SettlementType::City), 'Ленина', '1');
-        $vehicle = new Vehicle($id, 'Старая модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2026-01-01'), $base, 0, BigDecimal::zero(), new PositiveNumber(8.5), FuelType::Ai95, FuelType::Ai95);
-        $vehicle->enter(new DriverProfile(Uuid::v7(), 'owner', new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), $base));
+        $vehicle = new Vehicle($id, 'Старая модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable('2026-01-01'), \App\Tests\Unit\Waybills\Domain\CatalogLocationFixture::fromSnapshot($base), 0, BigDecimal::zero(), new PositiveNumber(8.5), FuelType::Ai95, FuelType::Ai95);
+        $vehicle->enter(WaybillDriverFixture::withBase(Uuid::v7(), 'owner', new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'), $base));
         $trip = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-10'), new Destination($destination, 1), RouteLogOrigin::Manual);
         $waybill = Waybill::create(Uuid::v7(), 1, $vehicle, WaybillPeriod::fromDates(new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-01-31')), 1, new Fuel(0, 0, new Refuelings(), 'АИ-95'), new Route($vehicle, $trip, $trip));
         $waybill->lock();

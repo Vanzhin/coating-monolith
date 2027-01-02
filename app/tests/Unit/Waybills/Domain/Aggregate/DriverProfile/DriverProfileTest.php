@@ -4,91 +4,159 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Waybills\Domain\Aggregate\DriverProfile;
 
+use App\Shared\Domain\Aggregate\ValueObject\PositiveNumber;
 use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Exception\AppException;
+use App\Waybills\Domain\Aggregate\DriverProfile\DriverDestination;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
-use App\Waybills\Domain\Aggregate\Route\Destination;
+use App\Waybills\Domain\Aggregate\Location\Location as CatalogLocation;
+use App\Waybills\Domain\Aggregate\Route\DestinationSelectionOutdatedException;
 use App\Waybills\Domain\Aggregate\Route\Location;
-use App\Waybills\Domain\Aggregate\Route\RouteSettings;
 use App\Waybills\Domain\Aggregate\Route\Settlement;
 use App\Waybills\Domain\Aggregate\Route\SettlementType;
+use Doctrine\Common\Collections\ArrayCollection;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Uid\Uuid;
 
 final class DriverProfileTest extends TestCase
 {
-    public function test_driver_profile_contains_details_and_route_settings(): void
+    public function test_profile_can_be_created_without_base_and_destinations(): void
     {
         $id = Uuid::v7();
         $details = $this->details();
-        $base = $this->location('База');
-        $destination = new Destination($this->location('Точка А'), 14);
-        $profile = new DriverProfile($id, 'owner', $details, $base, $destination);
+        $profile = new DriverProfile($id, 'owner', $details);
 
         self::assertSame((string) $id, $profile->getId());
         self::assertSame('owner', $profile->getOwnerId());
         self::assertTrue($profile->isOwnedBy('owner'));
         self::assertFalse($profile->isOwnedBy('another'));
         self::assertSame($details, $profile->getDriverDetails());
-        self::assertTrue($base->hasSameSnapshot($profile->getBase()));
-        self::assertEquals([$destination], $profile->getDestinations());
+        self::assertNull($profile->getBase());
+        self::assertSame([], $profile->getDestinations());
     }
 
     public function test_rejects_empty_owner(): void
     {
         $this->expectException(AppException::class);
-        new DriverProfile(Uuid::v7(), ' ', $this->details(), $this->location('База'));
+        new DriverProfile(Uuid::v7(), ' ', $this->details());
     }
 
-    public function test_destination_cannot_be_the_base(): void
+    public function test_destinations_can_be_added_before_base(): void
     {
         $profile = $this->profile();
+        $destination = $this->location($profile, 'Точка А');
+        $profile->addDestination($destination, new PositiveNumber(14));
+
+        self::assertNull($profile->getBase());
+        self::assertSame(14, $profile->getDestinations()[0]->distance);
+        $profile->changeBase($this->location($profile, 'База'));
+        self::assertSame('База', $profile->getBase()?->city?->name);
+        self::assertSame('Точка А', $profile->getDestinations()[0]->location->city?->name);
+    }
+
+    public function test_destination_cannot_be_base(): void
+    {
+        $profile = $this->profile();
+        $base = $this->location($profile, 'База');
+        $profile->changeBase($base);
+
         $this->expectException(AppException::class);
-        $profile->replaceDestinations(new Destination($this->location('База'), 1));
+        $profile->addDestination($base, new PositiveNumber(1));
     }
 
     public function test_changing_base_to_a_destination_is_rejected_without_mutation(): void
     {
         $profile = $this->profile();
-        $destination = new Destination($this->location('Точка А'), 14);
-        $profile->replaceDestinations($destination);
-        $storedDestinations = $profile->getDestinations();
+        $base = $this->location($profile, 'База');
+        $destination = $this->location($profile, 'Точка А');
+        $profile->changeBase($base);
+        $profile->addDestination($destination, new PositiveNumber(14));
 
         try {
-            $profile->changeBase($this->location('Точка А'));
+            $profile->changeBase($destination);
             self::fail('База не должна совпадать с направлением.');
         } catch (AppException) {
-            self::assertSame('База', $profile->getBase()->city?->name);
-            self::assertSame($storedDestinations, $profile->getDestinations());
+            self::assertSame('База', $profile->getBase()?->city?->name);
+            self::assertSame(14, $profile->getDestinations()[0]->distance);
         }
     }
 
-    public function test_existing_locations_become_references_but_new_location_is_preserved(): void
+    public function test_another_profiles_location_cannot_be_used(): void
     {
-        $baseId = Uuid::v7();
-        $destinationId = Uuid::v7();
-        $base = $this->location('База')->withId($baseId);
-        $existing = $this->location('Существующая')->withId($destinationId);
-        $new = $this->location('Новая');
-        $route = DriverProfile::routeWithLocationReferences(new RouteSettings($base, new Destination($existing, 10), new Destination($new, 20)));
+        $profile = $this->profile();
+        $foreign = $this->location($this->profile('other'), 'Другая');
 
-        self::assertTrue($route->base->isReference());
-        self::assertTrue($baseId->equals($route->base->id));
-        self::assertTrue($route->destinations()[0]->location->isReference());
-        self::assertTrue($destinationId->equals($route->destinations()[0]->location->id));
-        self::assertSame($new, $route->destinations()[1]->location);
-        self::assertSame(20, $route->destinations()[1]->distance);
+        try {
+            $profile->changeBase($foreign);
+            self::fail('Чужой адрес не должен стать базой.');
+        } catch (AppException) {
+            self::assertNull($profile->getBase());
+        }
+        $this->expectException(AppException::class);
+        $profile->addDestination($foreign, new PositiveNumber(10));
     }
 
-    private function profile(): DriverProfile
+    public function test_destination_can_be_changed_and_removed_by_location_id(): void
     {
-        return new DriverProfile(Uuid::v7(), 'owner', $this->details(), $this->location('База'));
+        $profile = $this->profile();
+        $first = $this->location($profile, 'Первая');
+        $second = $this->location($profile, 'Вторая');
+        $profile->addDestination($first, new PositiveNumber(10));
+        $profile->changeDestination(Uuid::fromString($first->getId()), $second, new PositiveNumber(20));
+
+        self::assertSame('Вторая', $profile->getDestinations()[0]->location->city?->name);
+        self::assertSame(20, $profile->getDestinations()[0]->distance);
+        self::assertSame(0, $profile->removeDestination(Uuid::fromString($second->getId())));
+        self::assertSame([], $profile->getDestinations());
     }
 
-    private function location(string $name): Location
+    public function test_destination_cannot_be_changed_to_another_profiles_location(): void
     {
-        return new Location('Россия', new Settlement($name, SettlementType::City), 'Ленина', '1');
+        $profile = $this->profile();
+        $own = $this->location($profile, 'Своя');
+        $foreignProfile = $this->profile('other');
+        $foreign = $this->location($foreignProfile, 'Чужая');
+        $profile->addDestination($own, new PositiveNumber(10));
+
+        try {
+            $profile->changeDestination(Uuid::fromString($own->getId()), $foreign, new PositiveNumber(20));
+            self::fail('Нельзя заменить направление чужим адресом.');
+        } catch (AppException) {
+            self::assertSame('Своя', $profile->getDestinations()[0]->location->city?->name);
+            self::assertSame(10, $profile->getDestinations()[0]->distance);
+            self::assertSame([], $foreignProfile->getDestinations());
+        }
+    }
+
+    public function test_ambiguous_legacy_destination_is_not_changed(): void
+    {
+        $profile = $this->profile();
+        $location = $this->location($profile, 'Точка');
+        $records = new ArrayCollection([
+            new DriverDestination(Uuid::v7(), $location, new PositiveNumber(10)),
+            new DriverDestination(Uuid::v7(), $location, new PositiveNumber(20)),
+        ]);
+        (new \ReflectionProperty($location, 'destinations'))->setValue($location, $records);
+
+        try {
+            $profile->removeDestination(Uuid::fromString($location->getId()));
+            self::fail('Неоднозначное направление нельзя удалить.');
+        } catch (DestinationSelectionOutdatedException) {
+            self::assertCount(2, $profile->getDestinations());
+        }
+    }
+
+    private function profile(string $owner = 'owner'): DriverProfile
+    {
+        return new DriverProfile(Uuid::v7(), $owner, $this->details());
+    }
+
+    private function location(DriverProfile $profile, string $name): CatalogLocation
+    {
+        $address = new Location('Россия', new Settlement($name, SettlementType::City), 'Ленина', '1');
+
+        return new CatalogLocation(Uuid::v7(), $profile, $address, new \DateTimeImmutable());
     }
 
     private function details(): DriverDetails

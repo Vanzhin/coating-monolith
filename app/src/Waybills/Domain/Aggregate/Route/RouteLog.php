@@ -21,7 +21,7 @@ final class RouteLog
         public readonly RouteLogOrigin $origin,
         ?Location $startLocation = null,
     ) {
-        $this->startLocation = $startLocation;
+        $this->startLocation = $startLocation ?? (null === $previous ? $vehicle->currentLocation() : null);
         $historyStart = $vehicle->initialAt()->setTimezone($date->getTimezone());
         if ($date->format('Y-m-d') < $historyStart->format('Y-m-d')) {
             throw new AppException('Дата поездки не может быть раньше начала истории автомобиля.');
@@ -50,7 +50,7 @@ final class RouteLog
     public function departure(): Location
     {
         if (null === $this->previous) {
-            return $this->startLocation ?? $this->vehicle->initialLocation();
+            return $this->startLocation ?? $this->vehicle->currentLocation();
         }
 
         return $this->previous->destination->location;

@@ -6,6 +6,7 @@ namespace App\Waybills\Infrastructure\Repository;
 
 use App\Shared\Domain\Repository\PaginationResult;
 use App\Shared\Infrastructure\Exception\AppException;
+use App\Waybills\Domain\Aggregate\DriverProfile\DriverDestination;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
 use App\Waybills\Domain\Repository\DriverProfileRepositoryInterface;
 use App\Waybills\Domain\Repository\ProfileFilter;
@@ -40,6 +41,8 @@ final class DriverProfileRepository extends ServiceEntityRepository implements D
                 ->setLockMode(LockMode::PESSIMISTIC_WRITE)
                 ->getOneOrNullResult();
 
+            $this->refreshLocations($profile);
+
             return $operation($profile);
         });
     }
@@ -55,8 +58,36 @@ final class DriverProfileRepository extends ServiceEntityRepository implements D
                 ->setLockMode(LockMode::PESSIMISTIC_WRITE)
                 ->getOneOrNullResult();
 
+            $this->refreshLocations($profile);
+
             return $operation($profile);
         });
+    }
+
+    private function refreshLocations(?DriverProfile $profile): void
+    {
+        if (null === $profile) {
+            return;
+        }
+
+        $this->createQueryBuilder('p')
+            ->addSelect('location')
+            ->leftJoin('p.locations', 'location')
+            ->where('p.id = :id')
+            ->setParameter('id', $profile->getId())
+            ->getQuery()
+            ->setHint(Query::HINT_REFRESH, true)
+            ->getOneOrNullResult();
+
+        $this->getEntityManager()->createQueryBuilder()
+            ->select('destination')
+            ->from(DriverDestination::class, 'destination')
+            ->join('destination.location', 'location')
+            ->where('location.profile = :profile')
+            ->setParameter('profile', $profile)
+            ->getQuery()
+            ->setHint(Query::HINT_REFRESH, true)
+            ->getResult();
     }
 
     /**

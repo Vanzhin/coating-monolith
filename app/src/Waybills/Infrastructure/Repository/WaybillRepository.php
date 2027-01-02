@@ -133,13 +133,21 @@ final readonly class WaybillRepository implements WaybillRepositoryInterface
             $waybill->setTrips(...$trips);
             $trips = $waybill->trips();
         }
-        $lastApprovedLog = $waybill->route()->predecessor();
-        $departure = $waybill->route()->first()?->departure();
-        if (null !== $departure) {
-            $waybill->freezeDeparture($departure);
+        $lastLocation = null;
+        $lastTrip = $waybill->route()->last();
+        if (null !== $lastTrip) {
+            $locationId = $lastTrip->destination->location->id;
+            $lastLocation = null === $locationId ? null : $this->em->find(CatalogLocation::class, (string) $locationId);
+            if (null === $lastLocation) {
+                throw new AppException('Последняя точка маршрута отсутствует в справочнике.');
+            }
+            $this->em->refresh($lastLocation);
         }
+        $lastApprovedLog = $waybill->route()->predecessor();
+        $departure = $waybill->route()->first()?->departure() ?? $vehicle->currentLocation();
+        $waybill->freezeDeparture($departure);
         $reconciliation = $waybill->approve(Uuid::v7(), $vehicle, ...$refuelings);
-        $vehicle->approveRoute($waybill->route(), $lastApprovedLog, BigDecimal::of((string) $waybill->fuel()->remaining()), $waybill);
+        $vehicle->approveRoute($waybill->route(), $lastApprovedLog, BigDecimal::of((string) $waybill->fuel()->remaining()), $waybill, $lastLocation);
 
         $this->em->persist($waybill);
         $this->em->persist($reconciliation);
@@ -455,7 +463,19 @@ final readonly class WaybillRepository implements WaybillRepositoryInterface
     /** @param array<string, Location>|null $snapshots */
     private function withActualLocation(RouteLog $log, ?array $snapshots = null): RouteLog
     {
-        return new RouteLog($log->id, $log->vehicle, $log->previous, $log->date, $this->withActualDestination($log->destination, $snapshots), $log->origin);
+        $departure = null;
+        if (null === $log->previous) {
+            $snapshot = $this->connection->fetchOne(<<<'SQL'
+                SELECT approved_departure FROM waybills_waybill
+                WHERE vehicle_id = ? AND locked AND approved_departure IS NOT NULL
+                  AND SUBSTRING(period_from, 1, 10) <= ? AND SUBSTRING(period_to, 1, 10) >= ?
+                SQL, [$log->vehicle->getId(), $log->date->format('Y-m-d'), $log->date->format('Y-m-d')]);
+            if (is_string($snapshot)) {
+                $departure = Location::fromArray(json_decode($snapshot, true, flags: JSON_THROW_ON_ERROR));
+            }
+        }
+
+        return new RouteLog($log->id, $log->vehicle, $log->previous, $log->date, $this->withActualDestination($log->destination, $snapshots), $log->origin, $departure);
     }
 
     /** @param array<string, Location>|null $snapshots */

@@ -42,11 +42,11 @@ final class VehicleFormMapperTest extends TestCase
         self::assertSame('Модель', $command->model);
         self::assertSame('A123BC77', $command->registrationNumber);
         self::assertSame('2026-01-02 10:30', $command->initialAt->format('Y-m-d H:i'));
-        self::assertSame('Москва', $command->initialLocation->city?->name);
-        self::assertSame(SettlementType::City, $command->initialLocation->city->type);
-        self::assertSame('street', $command->initialLocation->streetType?->value);
-        self::assertSame(0.0, $command->initialLocation->latitude);
-        self::assertSame(0.0, $command->initialLocation->longitude);
+        self::assertSame('Москва', $command->currentLocation->city?->name);
+        self::assertSame(SettlementType::City, $command->currentLocation->city->type);
+        self::assertSame('street', $command->currentLocation->streetType?->value);
+        self::assertSame(0.0, $command->currentLocation->latitude);
+        self::assertSame(0.0, $command->currentLocation->longitude);
         self::assertSame(123, $command->initialOdometer);
         self::assertSame('30.00000000000000000001', (string) $command->initialFuelRemaining);
         self::assertSame(8.5, $command->consumptionRate?->value());

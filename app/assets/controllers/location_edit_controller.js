@@ -1,4 +1,5 @@
 import { Controller } from '@hotwired/stimulus';
+import { withPending } from '../pending';
 import { showToast } from '../flash_toast.js';
 import { conflictValues } from '../location_conflict.js';
 
@@ -8,7 +9,7 @@ import { conflictValues } from '../location_conflict.js';
  * После сохранения сообщает результат вызывающему контексту.
  */
 export default class extends Controller {
-    static targets = ['form', 'addressFields', 'proof', 'errorBox', 'conflictBox', 'conflictAddress', 'conflictProposed'];
+    static targets = ['form', 'addressFields', 'proof', 'errorBox', 'conflictBox', 'conflictAddress', 'conflictProposed', 'submit'];
 
     connect() {
         this.modal = this.element.querySelector('#locationEditModal');
@@ -51,48 +52,52 @@ export default class extends Controller {
     async submit(event, confirmation = null) {
         event.preventDefault();
         if (this.busy) return;
-        this.busy = true;
-        let controls = [];
-        try {
-            const body = new FormData(this.formTarget);
-            body.set('originalLocation', JSON.stringify(this.originalLocation));
-            if (confirmation !== null) {
-                body.set('reviewProof', confirmation.proof);
-                body.set('reviewResultProof', confirmation.resultProof);
-            }
-            controls = Array.from(this.formTarget.querySelectorAll('input, select, textarea, button'), (control) => [control, control.disabled]);
-            for (const [control] of controls) control.disabled = true;
-            const response = await fetch(this.formTarget.action, {
-                method: 'POST',
-                headers: { 'X-Waybill-Async': '1', 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
-                body,
-            });
-            const envelope = await response.json().catch(() => null);
-            const payload = envelope?.data ?? envelope;
-            if (!response.ok || !payload || payload.id !== this.activeId) {
-                this.showError(envelope?.message ?? 'Не удалось сохранить точку. Попробуйте ещё раз.');
-                const current = envelope?.current ?? payload?.current;
-                const proposed = envelope?.proposed ?? payload?.proposed;
-                const resultProof = envelope?.reviewResultProof ?? payload?.reviewResultProof;
-                if (current && typeof current.id === 'string' && proposed && resultProof) this.showConflict(current, proposed, resultProof);
-                else this.hideConflict();
-                return;
-            }
-            this.hideConflict();
-            this.dispatch('saved', { detail: { location: payload } });
-            this.allowModalHide = true;
+        return withPending(this.submitTarget, async () => {
+            this.busy = true;
+            let controls = [];
             try {
-                window.bootstrap?.Modal?.getOrCreateInstance(this.element.querySelector('#locationEditModal'))?.hide();
+                const fields = this.application.getControllerForElementAndIdentifier(this.addressFieldsTarget, 'location-fields');
+                if (!await fields.ensureCoordinates()) return;
+                const body = new FormData(this.formTarget);
+                body.set('originalLocation', JSON.stringify(this.originalLocation));
+                if (confirmation !== null) {
+                    body.set('reviewProof', confirmation.proof);
+                    body.set('reviewResultProof', confirmation.resultProof);
+                }
+                controls = Array.from(this.formTarget.querySelectorAll('input, select, textarea, button'), (control) => [control, control.disabled]);
+                for (const [control] of controls) control.disabled = true;
+                const response = await fetch(this.formTarget.action, {
+                    method: 'POST',
+                    headers: { 'X-Waybill-Async': '1', 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
+                    body,
+                });
+                const envelope = await response.json().catch(() => null);
+                const payload = envelope?.data ?? envelope;
+                if (!response.ok || !payload || payload.id !== this.activeId) {
+                    this.showError(envelope?.message ?? 'Не удалось сохранить адрес. Попробуйте ещё раз.');
+                    const current = envelope?.current ?? payload?.current;
+                    const proposed = envelope?.proposed ?? payload?.proposed;
+                    const resultProof = envelope?.reviewResultProof ?? payload?.reviewResultProof;
+                    if (current && typeof current.id === 'string' && proposed && resultProof) this.showConflict(current, proposed, resultProof);
+                    else this.hideConflict();
+                    return;
+                }
+                this.hideConflict();
+                this.dispatch('saved', { detail: { location: payload } });
+                this.allowModalHide = true;
+                try {
+                    window.bootstrap?.Modal?.getOrCreateInstance(this.element.querySelector('#locationEditModal'))?.hide();
+                } finally {
+                    this.allowModalHide = false;
+                }
+                showToast('Адрес сохранён.', 'success');
+            } catch {
+                this.showError('Не удалось сохранить адрес. Проверьте связь и повторите.');
             } finally {
-                this.allowModalHide = false;
+                this.busy = false;
+                for (const [control, disabled] of controls) control.disabled = disabled;
             }
-            showToast('Точка маршрута сохранена.', 'success');
-        } catch {
-            this.showError('Не удалось сохранить точку. Проверьте связь и повторите.');
-        } finally {
-            this.busy = false;
-            for (const [control, disabled] of controls) control.disabled = disabled;
-        }
+        });
     }
 
     async retryWithCurrent(event) {

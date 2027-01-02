@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Точка маршрута — предварительный просмотр</title>
+  <link rel="stylesheet" href="../../app/assets/styles/tokens.css">
+  <link rel="stylesheet" href="../../app/assets/styles/components/waybill.css">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f0f2f5; color: var(--bs-body-color); font: 14px/1.5 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    main { max-width: 1440px; margin: auto; padding: 28px 24px 60px; }
+    h1 { margin: 0 0 5px; font-size: 22px; }
+    .intro { margin: 0 0 24px; color: var(--bs-secondary-color); }
+    .previews { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; align-items: start; }
+    .preview-label { margin: 0 0 9px; font-size: 13px; color: var(--bs-secondary-color); font-weight: 600; }
+    .modal-content { background: var(--bs-body-bg); border: 1px solid var(--bs-border-color); border-radius: var(--bs-border-radius-lg); box-shadow: 0 10px 36px #00000018; overflow: hidden; }
+    .modal-header { display: flex; align-items: center; justify-content: space-between; padding: 16px 16px 4px; }
+    .modal-title { margin: 0; font-size: 20px; font-weight: 500; }
+    .close { border: 0; background: none; color: #616b7a; font-size: 26px; line-height: 1; cursor: pointer; }
+    .modal-body { padding: 16px; }
+    .wb-hint { margin: 0 0 16px; }
+    .row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .wb-field { border: 1px solid var(--bs-border-color); }
+    .wb-field-control { font-family: inherit; line-height: 1.5; }
+    select.wb-field-control { cursor: pointer; }
+    .coordinates { margin-top: 16px; }
+    .coordinates summary { cursor: pointer; color: var(--bs-secondary-color); font-size: 13px; }
+    .coordinates .row { margin-top: 12px; }
+    .alert { margin: 0 0 16px; padding: 12px 14px; border: 1px solid #f0c7c3; border-radius: var(--bs-border-radius-sm); background: #fdeceb; color: #842029; }
+    .modal-footer { display: flex; gap: 8px; padding: 0 16px 16px; }
+    .btn { flex: 1; padding: 9px 12px; border: 1px solid transparent; border-radius: var(--bs-border-radius-sm); font: inherit; cursor: pointer; }
+    .btn-secondary { background: #6c757d; color: #fff; }
+    .btn-primary { background: var(--bs-primary); color: #fff; }
+    .notice { margin: 16px 0 0; color: var(--bs-secondary-color); font-size: 12px; }
+    @media (max-width: 900px) { .previews { grid-template-columns: 1fr; } main { max-width: 720px; } }
+    @media (max-width: 520px) { main { padding: 20px 12px 40px; } .row { grid-template-columns: 1fr; gap: 10px; } }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Точка маршрута</h1>
+  <p class="intro">Макет одной и той же модалки: обычный вид и состояние, когда координаты не удалось определить. Данные демонстрационные, кнопки ничего не сохраняют.</p>
+  <div class="previews">
+    <section aria-labelledby="normal-label">
+      <h2 class="preview-label" id="normal-label">Обычный вид</h2>
+      <div class="modal-content">
+        <div class="modal-header"><h3 class="modal-title">Точка маршрута</h3><button class="close" type="button" aria-label="Закрыть">×</button></div>
+        <div class="modal-body">
+          <p class="wb-hint">Точка сохраняется сразу и не зависит от сохранения листа. Расстояние до базы не меняется.</p>
+          <div class="row">
+            <div class="wb-field"><div class="wb-field-body"><label class="wb-field-label" for="country-1">Страна</label><input class="wb-field-control" id="country-1" value="Россия"></div></div>
+            <div class="wb-field"><div class="wb-field-body"><label class="wb-field-label" for="city-type-1">Тип населённого пункта</label><select class="wb-field-control" id="city-type-1"><option>Город</option></select></div></div>
+            <div class="wb-field"><div class="wb-field-body"><label class="wb-field-label" for="city-1">Населённый пункт</label><input class="wb-field-control" id="city-1" value="Нижний Тагил"></div></div>
+            <div class="wb-field"><div class="wb-field-body"><label class="wb-field-label" for="street-type-1">Тип улицы</label><select class="wb-field-control" id="street-type-1"><option>Улица</option></select></div></div>
+            <div class="wb-field"><div class="wb-field-body"><label class="wb-field-label" for="street-1">Улица</label><input class="wb-field-control" id="street-1" value="Шевченко"></div></div>
+            <div class="wb-field"><div class="wb-field-body"><label class="wb-field-label" for="house-1">Дом</label><input class="wb-field-control" id="house-1" value="10 а"></div></div>
+            <div class="wb-field"><div class="wb-field-body"><label class="wb-field-label" for="enterprise-1">Предприятие</label><input class="wb-field-control" id="enterprise-1" value=""></div></div>
+          </div>
+          <details class="coordinates"><summary>Координаты</summary><div class="row">
+            <div class="wb-field"><div class="wb-field-body"><label class="wb-field-label" for="lat-1">Широта</label><input class="wb-field-control" id="lat-1" inputmode="decimal" placeholder="Не указана"></div></div>
+            <div class="wb-field"><div class="wb-field-body"><label class="wb-field-label" for="lon-1">Долгота</label><input class="wb-field-control" id="lon-1" inputmode="decimal" placeholder="Не указана"></div></div>
+          </div></details>
+        </div>
+        <div class="modal-footer"><button class="btn btn-secondary" type="button">Отмена</button><button class="btn btn-primary" type="button">Сохранить точку</button></div>
+      </div>
+    </section>
+    <section aria-labelledby="error-label">
+      <h2 class="preview-label" id="error-label">Если при сохранении координаты не найдены</h2>
+      <div class="modal-content">
+        <div class="modal-header"><h3 class="modal-title">Точка маршрута</h3><button class="close" type="button" aria-label="Закрыть">×</button></div>
+        <div class="modal-body">
+          <p class="wb-hint">Точка сохраняется сразу и не зависит от сохранения листа. Расстояние до базы не меняется.</p>
+          <div class="alert" role="alert">Не удалось определить координаты по адресу. Укажите широту и долготу вручную.</div>
+          <div class="row">
+            <div class="wb-field"><div class="wb-field-body"><label class="wb-field-label" for="country-2">Страна</label><input class="wb-field-control" id="country-2" value="Россия"></div></div>
+            <div class="wb-field"><div class="wb-field-body"><label class="wb-field-label" for="city-type-2">Тип населённого пункта</label><select class="wb-field-control" id="city-type-2"><option>Город</option></select></div></div>
+            <div class="wb-field"><div class="wb-field-body"><label class="wb-field-label" for="city-2">Населённый пункт</label><input class="wb-field-control" id="city-2" value="Нижний Тагил"></div></div>
+            <div class="wb-field"><div class="wb-field-body"><label class="wb-field-label" for="street-type-2">Тип улицы</label><select class="wb-field-control" id="street-type-2"><option>Улица</option></select></div></div>
+            <div class="wb-field"><div class="wb-field-body"><label class="wb-field-label" for="street-2">Улица</label><input class="wb-field-control" id="street-2" value="Шевченко"></div></div>
+            <div class="wb-field"><div class="wb-field-body"><label class="wb-field-label" for="house-2">Дом</label><input class="wb-field-control" id="house-2" value="10 а"></div></div>
+            <div class="wb-field"><div class="wb-field-body"><label class="wb-field-label" for="enterprise-2">Предприятие</label><input class="wb-field-control" id="enterprise-2" value=""></div></div>
+          </div>
+          <details class="coordinates" open><summary>Координаты</summary><div class="row">
+            <div class="wb-field"><div class="wb-field-body"><label class="wb-field-label" for="lat-2">Широта</label><input class="wb-field-control" id="lat-2" inputmode="decimal" placeholder="Например, 57.9100"></div></div>
+            <div class="wb-field"><div class="wb-field-body"><label class="wb-field-label" for="lon-2">Долгота</label><input class="wb-field-control" id="lon-2" inputmode="decimal" placeholder="Например, 59.9700"></div></div>
+          </div></details>
+        </div>
+        <div class="modal-footer"><button class="btn btn-secondary" type="button">Отмена</button><button class="btn btn-primary" type="button">Сохранить точку</button></div>
+      </div>
+    </section>
+  </div>
+  <p class="notice">При успешном определении координат отдельное уведомление не показывается. Подсказка расстояния — отдельное поле в «Моих адресах», в этом окне её нет.</p>
+</main>
+</body>
+</html>

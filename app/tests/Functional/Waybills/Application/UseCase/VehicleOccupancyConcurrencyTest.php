@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace App\Tests\Functional\Waybills\Application\UseCase;
 
-use App\Shared\Infrastructure\Database\Migrations\Version20261121000000;
-use App\Shared\Infrastructure\Database\Migrations\Version20261121000002;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
@@ -32,23 +30,28 @@ final class VehicleOccupancyConcurrencyTest extends KernelTestCase
         try {
             $first->executeStatement('SET search_path TO '.$schema);
             $second->executeStatement('SET search_path TO '.$schema);
-            foreach ([Version20261121000000::class, Version20261121000002::class] as $migrationClass) {
+            foreach (['20261121000000', '20261121000001', '20261121000002', '20261121000003', '20261121000004', '20261121000005', '20261121000006', '20261121000007', '20261121000008', '20261121000009', '20261121000010', '20261122000000', '20261122000001', '20261130000000', '20261208000000', '20261210000000', '20261212000000', '20261224000000', '20261230000000', '20261231000000'] as $version) {
+                $migrationClass = 'App\\Shared\\Infrastructure\\Database\\Migrations\\Version'.$version;
                 $migration = new $migrationClass($first, new NullLogger());
                 $migration->up(new Schema());
-                foreach ($migration->getSql() as $query) {
-                    $first->executeQuery($query->getStatement(), $query->getParameters(), $query->getTypes());
-                }
+                $first->transactional(static function () use ($first, $migration): void {
+                    foreach ($migration->getSql() as $query) {
+                        $first->executeStatement($query->getStatement(), $query->getParameters(), $query->getTypes());
+                    }
+                });
             }
             self::assertSame($schema, $first->fetchOne('SELECT current_schema()'));
             self::assertSame($schema, $second->fetchOne('SELECT current_schema()'));
             self::assertNotNull($second->fetchOne('SELECT to_regclass(?)', [$schema.'.waybills_vehicle']));
 
             $driver = (string) Uuid::v7();
+            $base = (string) Uuid::v7();
             $carA = (string) Uuid::v7();
             $carB = (string) Uuid::v7();
-            $first->executeStatement("INSERT INTO waybills_driver_profile (id, owner_id, driver_details, route_settings) VALUES (?, 'owner', '{}', '{}')", [$driver]);
+            $first->executeStatement("INSERT INTO waybills_driver_profile (id, owner_id, driver_details) VALUES (?, 'owner', '{}')", [$driver]);
+            $first->executeStatement("INSERT INTO waybills_location (id, profile_id, country, city, city_type, street, house, created_at, updated_at) VALUES (?, ?, 'Россия', 'База', 'city', 'Транспортная', '1', now(), now())", [$base, $driver]);
             foreach ([$carA => 'a123bc77', $carB => 'a124bc77'] as $car => $number) {
-                $first->executeStatement("INSERT INTO waybills_vehicle (id, model, registration_number, fuel_types, default_fuel_type, initial_at, initial_location, initial_odometer, initial_fuel_remaining, current_odometer, fuel_remaining) VALUES (?, 'Модель', ?, '[\"АИ-95\"]', 'АИ-95', '2026-01-01T00:00:00Z', '{}', 100, 30, 100, 30)", [$car, $number]);
+                $first->executeStatement("INSERT INTO waybills_vehicle (id, model, registration_number, fuel_types, default_fuel_type, initial_at, current_location_id, initial_odometer, initial_fuel_remaining, current_odometer, fuel_remaining) VALUES (?, 'Модель', ?, '[\"АИ-95\"]', 'АИ-95', '2026-01-01T00:00:00Z', ?, 100, 30, 100, 30)", [$car, $number, $base]);
             }
 
             $first->beginTransaction();

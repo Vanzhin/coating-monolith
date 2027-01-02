@@ -8,9 +8,7 @@ use App\Shared\Application\Command\CommandHandlerInterface;
 use App\Shared\Infrastructure\Exception\AppException;
 use App\Shared\Infrastructure\Exception\ForbiddenException;
 use App\Waybills\Application\Service\AccessControl\DriverProfileAccessControl;
-use App\Waybills\Application\Service\LocationCatalog;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
-use App\Waybills\Domain\Aggregate\Route\RouteSettings;
 use App\Waybills\Domain\Repository\DriverProfileRepositoryInterface;
 
 final readonly class DeleteDriverDestinationCommandHandler implements CommandHandlerInterface
@@ -18,7 +16,6 @@ final readonly class DeleteDriverDestinationCommandHandler implements CommandHan
     public function __construct(
         private DriverProfileRepositoryInterface $profiles,
         private DriverProfileAccessControl $access,
-        private LocationCatalog $locations,
     ) {
     }
 
@@ -34,14 +31,8 @@ final readonly class DeleteDriverDestinationCommandHandler implements CommandHan
             throw new ForbiddenException();
         }
 
-        $settings = $this->locations->actualizeSettings($profile->getRouteSettings());
         $id = $command->locationId ?? throw new AppException('Укажите точку направления.');
-        [$index] = $settings->destinationPositionsById((string) $id);
-        $destinations = $settings->destinations();
-        unset($destinations[$index]);
-
-        $route = $this->locations->synchronizeSettings(new RouteSettings($settings->base, ...array_values($destinations)), $settings);
-        $profile->replaceDestinations(...$route->destinations());
+        $index = $profile->removeDestination($id);
         $this->profiles->add($profile);
 
         return $index;

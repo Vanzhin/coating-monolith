@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Waybills\Domain\Aggregate\Route;
 
 use App\Shared\Infrastructure\Exception\AppException;
+use App\Tests\Unit\Waybills\Domain\CatalogLocationFixture;
 use App\Waybills\Domain\Aggregate\Route\Destination;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
@@ -27,12 +28,12 @@ final class RouteLogTest extends TestCase
         $date = new \DateTimeImmutable('2026-01-01');
         $vehicle = $this->vehicle();
         $destination = new Destination($this->location('Б'), 1, '  Склад  ');
-        $settings = new RouteSettings($vehicle->initialLocation(), $destination);
+        $settings = new RouteSettings($vehicle->currentLocation(), $destination);
         $log = new RouteLog(Uuid::v7(), $vehicle, null, $date, $settings->destinations()[0], RouteLogOrigin::Manual);
         $next = new RouteLog(Uuid::v7(), $vehicle, $log, $date, new Destination($this->location('В'), 2), RouteLogOrigin::Manual);
 
         self::assertSame($date, $log->date);
-        self::assertSame($vehicle->initialLocation(), $log->departure());
+        self::assertTrue($vehicle->currentLocation()->hasSameSnapshot($log->departure()));
         self::assertSame($destination, $log->destination);
         self::assertSame('Склад', $log->destination->enterprise);
         self::assertSame(1, $log->distanceInKilometers());
@@ -177,18 +178,21 @@ final class RouteLogTest extends TestCase
     public function test_first_trip_departure_stays_initial_after_approvals_move_the_current_location(): void
     {
         $vehicle = $this->vehicle();
-        $first = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-01'), new Destination($this->location('Б'), 1), RouteLogOrigin::Manual);
-        $vehicle->approveRoute(new Route($vehicle, $first, $first), null, BigDecimal::of('20'));
+        $initial = $vehicle->currentLocation();
+        $destination = CatalogLocationFixture::fromSnapshot($this->location('Б'));
+        $first = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-01'), new Destination($destination->snapshot(), 1), RouteLogOrigin::Manual, $initial);
+        $vehicle->approveRoute(new Route($vehicle, $first, $first), null, BigDecimal::of('20'), lastLocation: $destination);
         self::assertSame('Б', $vehicle->currentLocation()->city?->name);
 
-        $historical = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-02'), new Destination($this->location('В'), 1), RouteLogOrigin::Manual);
+        $historical = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-02'), new Destination($this->location('В'), 1), RouteLogOrigin::Manual, $initial);
 
-        self::assertSame($vehicle->initialLocation(), $historical->departure());
+        self::assertSame($initial, $historical->departure());
+        self::assertSame($initial, (new Route($vehicle, $historical, $historical))->locationAt(new \DateTimeImmutable('2026-01-01')));
     }
 
     private function vehicle(string $initialAt = '2025-01-01'): Vehicle
     {
-        return new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable($initialAt), $this->location('А'), 100, BigDecimal::of('20'));
+        return new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable($initialAt), CatalogLocationFixture::fromSnapshot($this->location('А')), 100, BigDecimal::of('20'));
     }
 
     private function location(string $name): Location

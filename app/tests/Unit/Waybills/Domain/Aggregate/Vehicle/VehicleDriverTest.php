@@ -6,6 +6,7 @@ namespace App\Tests\Unit\Waybills\Domain\Aggregate\Vehicle;
 
 use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Exception\AppException;
+use App\Tests\Support\WaybillDriverFixture;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
 use App\Waybills\Domain\Aggregate\Route\Destination;
@@ -97,8 +98,9 @@ final class VehicleDriverTest extends TestCase
         $vehicle = $this->vehicle();
         $first = $this->driver($vehicle);
         $vehicle->enter($first);
-        $trip = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-02'), new Destination($this->location('Новое место'), 5), RouteLogOrigin::Manual);
-        $vehicle->approveRoute(new Route($vehicle, $trip, $trip), null, BigDecimal::of('30'));
+        $destination = \App\Tests\Unit\Waybills\Domain\CatalogLocationFixture::fromSnapshot($this->location('Новое место'));
+        $trip = new RouteLog(Uuid::v7(), $vehicle, null, new \DateTimeImmutable('2026-01-02'), new Destination($destination->snapshot(), 5), RouteLogOrigin::Manual);
+        $vehicle->approveRoute(new Route($vehicle, $trip, $trip), null, BigDecimal::of('30'), lastLocation: $destination);
 
         $vehicle->leave($first);
         $second = $this->driver($vehicle);
@@ -106,20 +108,20 @@ final class VehicleDriverTest extends TestCase
 
         self::assertSame($second, $vehicle->driver());
         self::assertSame('Новое место', $vehicle->currentLocation()->city?->name);
-        self::assertSame('База', $vehicle->initialLocation()->city?->name);
+        self::assertSame((string) $destination->getId(), (string) $vehicle->currentLocation()->id);
     }
 
     private function vehicle(): Vehicle
     {
         return new Vehicle(
             Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'),
-            new \DateTimeImmutable('2025-01-01'), $this->location('База'), 100, BigDecimal::of('30'),
+            new \DateTimeImmutable('2025-01-01'), \App\Tests\Unit\Waybills\Domain\CatalogLocationFixture::fromSnapshot($this->location('База')), 100, BigDecimal::of('30'),
         );
     }
 
     private function driver(Vehicle $vehicle): DriverProfile
     {
-        return new DriverProfile(
+        return WaybillDriverFixture::withBase(
             Uuid::v7(), 'owner',
             new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'),
             $this->location('База'),

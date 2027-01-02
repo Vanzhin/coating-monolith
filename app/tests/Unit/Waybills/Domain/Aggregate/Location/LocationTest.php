@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Waybills\Domain\Aggregate\Location;
 
+use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Exception\AppException;
+use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
+use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
 use App\Waybills\Domain\Aggregate\Location\Location;
 use App\Waybills\Domain\Aggregate\Route\Location as LocationSnapshot;
 use App\Waybills\Domain\Aggregate\Route\Settlement;
@@ -15,24 +18,22 @@ use Symfony\Component\Uid\Uuid;
 
 final class LocationTest extends TestCase
 {
-    public function test_owner_accepts_ulid_and_36_characters_without_uuid_validation(): void
+    public function test_ownership_is_determined_by_profile(): void
     {
         $address = new LocationSnapshot('Россия', new Settlement('Москва', SettlementType::City), 'Лесная', '1');
-        foreach (['01ARZ3NDEKTSV4RRFFQ69G5FAV', str_repeat('x', 36)] as $owner) {
-            self::assertTrue((new Location(Uuid::v7(), $owner, $address, new \DateTimeImmutable()))->isOwnedBy($owner));
-        }
-    }
+        $profile = $this->profile('owner');
+        $location = new Location(Uuid::v7(), $profile, $address, new \DateTimeImmutable());
 
-    public function test_owner_rejects_more_than_36_characters(): void
-    {
-        $this->expectException(AppException::class);
-        new Location(Uuid::v7(), str_repeat('я', 37), new LocationSnapshot('Россия', new Settlement('Москва', SettlementType::City), 'Лесная', '1'), new \DateTimeImmutable());
+        self::assertTrue($location->isOwnedBy('owner'));
+        self::assertFalse($location->isOwnedBy('other'));
+        self::assertTrue($location->belongsTo($profile));
+        self::assertFalse($location->belongsTo($this->profile('other')));
     }
 
     public function test_unchanged_address_cannot_bypass_enterprise_length_validation(): void
     {
         $address = new LocationSnapshot('Россия', new Settlement('Москва', SettlementType::City), 'Лесная', '1');
-        $location = new Location(Uuid::v7(), 'owner', $address, new \DateTimeImmutable());
+        $location = new Location(Uuid::v7(), $this->profile('owner'), $address, new \DateTimeImmutable());
         $invalid = LocationSnapshot::fromArray([...$location->snapshot()->jsonSerialize(), 'enterprise' => str_repeat('Я', 256)]);
 
         $this->expectException(AppException::class);
@@ -42,7 +43,7 @@ final class LocationTest extends TestCase
     public function test_street_type_survives_creation_and_editing(): void
     {
         $city = new Settlement('Москва', SettlementType::City);
-        $location = new Location(Uuid::v7(), 'owner', new LocationSnapshot('Россия', $city, 'Лесная', '1', 'Склад', 0.0, 0.0, streetType: StreetType::Street), new \DateTimeImmutable());
+        $location = new Location(Uuid::v7(), $this->profile('owner'), new LocationSnapshot('Россия', $city, 'Лесная', '1', 'Склад', 0.0, 0.0, streetType: StreetType::Street), new \DateTimeImmutable());
         self::assertSame(StreetType::Street, $location->snapshot()->streetType);
 
         $location->change(new LocationSnapshot('Россия', $city, 'Лесная', '1', 'Склад', 0.0, 0.0, streetType: StreetType::Avenue), new \DateTimeImmutable());
@@ -56,7 +57,7 @@ final class LocationTest extends TestCase
         $id = Uuid::v7();
         $createdAt = new \DateTimeImmutable('2026-01-01 10:00:00');
         $updatedAt = new \DateTimeImmutable('2026-01-02 11:00:00');
-        $location = new Location($id, 'owner', new LocationSnapshot('Россия', new Settlement('Екаетринбург', SettlementType::City), 'Ленина', '1', 'Склад', 56.8, 60.6), $createdAt);
+        $location = new Location($id, $this->profile('owner'), new LocationSnapshot('Россия', new Settlement('Екаетринбург', SettlementType::City), 'Ленина', '1', 'Склад', 56.8, 60.6), $createdAt);
 
         $location->change(new LocationSnapshot('Россия', new Settlement('Екатеринбург', SettlementType::City), 'Ленина', '1', 'Склад', 56.8, 60.6), $updatedAt);
         $snapshot = $location->snapshot();
@@ -73,9 +74,10 @@ final class LocationTest extends TestCase
         self::assertSame(60.6, $snapshot->longitude);
     }
 
-    public function test_rejects_blank_owner(): void
+    private function profile(string $owner): DriverProfile
     {
-        $this->expectException(AppException::class);
-        new Location(Uuid::v7(), ' ', new LocationSnapshot('Россия', new Settlement('База', SettlementType::City), 'Ленина', '1'), new \DateTimeImmutable());
+        $details = new DriverDetails(FullName::of('Иванов', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595');
+
+        return new DriverProfile(Uuid::v7(), $owner, $details);
     }
 }

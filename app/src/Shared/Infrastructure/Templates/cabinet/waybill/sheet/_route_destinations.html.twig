@@ -4,8 +4,10 @@
 {% for destination in routeDestinations %}
     {% set routeTitle = destination.enterprise ?: (destination.location.city ?: destination.location.street) %}
     {% set canEditPoint = canEditRoutes and not locked and destination.location.id is not null and locationPermissions[destination.location.id]|default(false) %}
-    <div class="wb-route-row"{% if canEditPoint %} role="button" tabindex="0"
-         data-action="click->route-destination-modal#rowEdit keydown.enter->route-destination-modal#rowEdit keydown.space->route-destination-modal#rowEdit"{% endif %}
+    {% embed 'components/address_card.html.twig' with {address_title: routeTitle, address_text: destination.location.address} %}
+    {% block address_card_class %} wb-route-row{% endblock %}
+    {% block address_card_attributes %}{% if canEditPoint %} role="button" tabindex="0"
+         data-action="click->route-destination-modal#rowEdit keydown.enter->route-destination-modal#rowEdit:self keydown.space->route-destination-modal#rowEdit:self"{% endif %}
          data-route-index="{{ loop.index0 }}"
          data-route-id="{{ destination.location.id }}"
          data-route-proof="{{ locationProofs[destination.location.id]|default('') }}"
@@ -19,20 +21,17 @@
          data-route-latitude="{{ destination.location.latitude ?? '' }}"
          data-route-longitude="{{ destination.location.longitude ?? '' }}"
          data-route-distance="{{ destination.distance }}"
-         {% if canEditPoint %}title="Редактировать точку"{% endif %}>
-        {% include 'cabinet/waybill/location/_route_card.html.twig' with {routeTitle: routeTitle, address: destination.location.address, distance: destination.distance} only %}
+         {% if canEditPoint %}title="Редактировать точку"{% endif %}{% endblock %}
+        {% block address_card_meta %}<small class="wb-route-km">{{ destination.distance }} км</small>{% endblock %}
+        {% block address_card_actions %}
         {% if canEditPoint %}<noscript><a href="{{ path('app_cabinet_waybill_location_edit_page', {id: destination.location.id}) }}" target="_blank" rel="noopener">Изменить точку в новой вкладке</a></noscript>{% endif %}
         {% if canEditRoutes and not locked %}
-            <div class="dropdown wb-route-menu">
-                <button type="button" class="btn btn-sm btn-link text-body-secondary p-1" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Действия с точкой «{{ routeTitle }}»" title="Действия с точкой"><i class="bi bi-three-dots-vertical"></i></button>
-                <ul class="dropdown-menu dropdown-menu-end">
+            {% embed 'components/address_card_actions.html.twig' %}
+                {% block address_card_action_items %}
                     {% if canEditPoint %}
-                    <li>
-                        <button type="button" class="dropdown-item" data-action="route-destination-modal#editLocation"><i class="bi bi-pencil me-2"></i>Изменить точку</button>
-                    </li>
+                        <button type="button" class="btn btn-sm btn-outline-secondary address-card__action" data-action="route-destination-modal#editLocation" aria-label="Изменить адрес" title="Изменить адрес"><i class="bi bi-pencil" aria-hidden="true"></i><span class="address-card__action-label">Изменить адрес</span></button>
                     {% endif %}
-                    <li>
-                        <button type="button" class="dropdown-item" data-action="route-destination-modal#edit"
+                        <button type="button" class="btn btn-sm btn-outline-secondary address-card__action" data-action="route-destination-modal#edit" aria-label="Изменить расстояние" title="Изменить расстояние"
                                 data-route-index="{{ loop.index0 }}"
                                 data-route-id="{{ destination.location.id }}"
                                 data-route-proof="{{ locationProofs[destination.location.id]|default('') }}"
@@ -45,18 +44,18 @@
                                 data-route-enterprise="{{ destination.enterprise ?? '' }}"
                                 data-route-latitude="{{ destination.location.latitude ?? '' }}"
                                 data-route-longitude="{{ destination.location.longitude ?? '' }}"
-                                data-route-distance="{{ destination.distance }}"><i class="bi bi-pencil me-2"></i>Изменить расстояние</button>
-                    </li>
-                    {% if destination.location.id %}<li>
-                        <button type="button" class="dropdown-item text-danger" data-bs-toggle="modal" data-bs-target="#deleteModal"
+                                 data-route-distance="{{ destination.distance }}"><i class="bi bi-signpost-split" aria-hidden="true"></i><span class="address-card__action-label">Изменить расстояние</span></button>
+                    {% if destination.location.id %}
+                        <button type="button" class="btn btn-sm btn-outline-secondary address-card__action text-danger" aria-label="Удалить направление" title="Удалить направление" data-bs-toggle="modal" data-bs-target="#deleteModal"
                                 data-bs-title="точку «{{ routeTitle }}»"
                                 data-bs-location-id="{{ destination.location.id }}"
-                                data-bs-url="{{ path('app_cabinet_waybills_profile_destination_delete_by_location', {locationId: destination.location.id}) }}"><i class="bi bi-trash me-2"></i>Удалить</button>
-                    </li>{% endif %}
-                </ul>
-            </div>
+                                 data-bs-url="{{ path('app_cabinet_waybills_profile_destination_delete_by_location', {locationId: destination.location.id}) }}"><i class="bi bi-trash" aria-hidden="true"></i><span class="address-card__action-label">Удалить</span></button>
+                    {% endif %}
+                {% endblock %}
+            {% endembed %}
         {% endif %}
-    </div>
+        {% endblock %}
+    {% endembed %}
 {% else %}
     <div class="wb-empty">
         <div class="wb-empty-title">Пока нет точек</div>

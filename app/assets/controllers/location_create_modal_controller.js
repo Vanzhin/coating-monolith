@@ -1,4 +1,5 @@
 import { Controller } from '@hotwired/stimulus';
+import { withPending } from '../pending';
 
 export default class extends Controller {
     static targets = ['country', 'city', 'cityType', 'streetType', 'street', 'house', 'enterprise', 'latitude', 'longitude', 'addressFields', 'errorBox', 'title', 'searchPanel', 'formPanel', 'searchInput', 'createButton', 'backButton', 'submitButton'];
@@ -14,6 +15,7 @@ export default class extends Controller {
             this._openPickerSearch();
         };
         this._onHide = () => {
+            this._generation = (this._generation || 0) + 1;
             this._pickerOpening = false;
             this.application?.getControllerForElementAndIdentifier(this.searchInputTarget, 'typeahead')?.cancelSearch();
         };
@@ -96,38 +98,39 @@ export default class extends Controller {
             this._showError('Не удалось определить адрес создания.');
             return;
         }
-        const body = { _token: this.element?.dataset?.quickToken ?? '' };
         const requester = this._requester;
         const generation = this._generation;
-        for (const [field, value] of Object.entries(this.addressFields().read())) body[field] = value.trim();
 
-        this._submitting = true;
-        this.submitButtonTarget.disabled = true;
-        try {
-            const response = await fetch(this._requester.createUrlValue, {
-                method: 'POST', credentials: 'same-origin',
-                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-                body: JSON.stringify(body),
-            });
-            const json = await response.json();
-            if (generation !== this._generation || requester.element?.isConnected === false) return;
-            if (response.status === 201) {
-                if (Object.entries(this.addressFields().read()).some(([field, value]) => value.trim() !== body[field])) {
-                    this._showError('Данные изменились во время сохранения. Найдите созданную точку или повторите ввод.');
+        return withPending(this.submitButtonTarget, async () => {
+            this._submitting = true;
+            try {
+                if (!await this.addressFields().ensureCoordinates() || generation !== this._generation || requester.element?.isConnected === false) return;
+                const body = { _token: this.element?.dataset?.quickToken ?? '' };
+                for (const [field, value] of Object.entries(this.addressFields().read())) body[field] = value.trim();
+                const response = await fetch(this._requester.createUrlValue, {
+                    method: 'POST', credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                    body: JSON.stringify(body),
+                });
+                const json = await response.json();
+                if (generation !== this._generation || requester.element?.isConnected === false) return;
+                if (response.status === 201) {
+                    if (Object.entries(this.addressFields().read()).some(([field, value]) => value.trim() !== body[field])) {
+                        this._showError('Данные изменились во время сохранения. Найдите созданную точку или повторите ввод.');
+                        return;
+                    }
+                    requester.addCreated(json.data ?? json);
+                    this._modal().hide();
                     return;
                 }
-                requester.addCreated(json.data ?? json);
-                this._modal().hide();
-                return;
+                this._showError(json.message || 'Не удалось создать адрес.');
+            } catch (error) {
+                if (generation !== this._generation) return;
+                this._showError('Сетевая ошибка. Попробуйте ещё раз.');
+            } finally {
+                this._submitting = false;
             }
-            this._showError(json.message || 'Не удалось создать точку маршрута.');
-        } catch (error) {
-            if (generation !== this._generation) return;
-            this._showError('Сетевая ошибка. Попробуйте ещё раз.');
-        } finally {
-            this._submitting = false;
-            this.submitButtonTarget.disabled = false;
-        }
+        });
     }
 
     _resetForm() {
@@ -137,7 +140,7 @@ export default class extends Controller {
 
     _showSearchPanel() {
         this._hideError();
-        this.titleTarget.textContent = 'Найти или создать точку';
+        this.titleTarget.textContent = 'Найти или создать адрес';
         this.searchPanelTarget.hidden = false;
         this.formPanelTarget.hidden = true;
         this.createButtonTarget.hidden = false;
@@ -147,7 +150,7 @@ export default class extends Controller {
 
     _showCreatePanel(withBack) {
         this._pickerOpening = false;
-        this.titleTarget.textContent = 'Новая точка маршрута';
+        this.titleTarget.textContent = 'Новый адрес';
         this.searchPanelTarget.hidden = true;
         this.formPanelTarget.hidden = false;
         this.createButtonTarget.hidden = true;

@@ -7,8 +7,8 @@ namespace App\Tests\Unit\Waybills\Domain\Aggregate\Waybill;
 use App\Shared\Domain\ValueObject\DateTimeInterval;
 use App\Shared\Domain\ValueObject\FullName;
 use App\Shared\Infrastructure\Exception\AppException;
+use App\Tests\Support\WaybillDriverFixture;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverDetails;
-use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
 use App\Waybills\Domain\Aggregate\Route\Location;
 use App\Waybills\Domain\Aggregate\Route\Route;
 use App\Waybills\Domain\Aggregate\Vehicle\FuelOperation;
@@ -225,16 +225,16 @@ final class WaybillFuelReconciliationTest extends TestCase
     {
         return new Vehicle(
             Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'),
-            new \DateTimeImmutable('2025-01-01 00:00:00+00:00'), new Location('Россия', \App\Waybills\Domain\Aggregate\Route\Settlement::fromArray(['name' => 'Москва', 'type' => 'city']), 'Ленина', '1'), 100, BigDecimal::of($initialFuel),
+            new \DateTimeImmutable('2025-01-01 00:00:00+00:00'), \App\Tests\Unit\Waybills\Domain\CatalogLocationFixture::fromSnapshot(new Location('Россия', \App\Waybills\Domain\Aggregate\Route\Settlement::fromArray(['name' => 'Москва', 'type' => 'city']), 'Ленина', '1')), 100, BigDecimal::of($initialFuel),
         );
     }
 
     private function draft(Vehicle $vehicle): Waybill
     {
-        $driver = new DriverProfile(
+        $driver = WaybillDriverFixture::withBase(
             Uuid::v7(), 'owner',
             new DriverDetails(FullName::of('Водитель', 'Иван'), '1234567890', new \DateTimeImmutable('2020-01-01'), '11223344595'),
-            $vehicle->initialLocation(),
+            $vehicle->currentLocation(),
         );
         $vehicle->enter($driver);
 

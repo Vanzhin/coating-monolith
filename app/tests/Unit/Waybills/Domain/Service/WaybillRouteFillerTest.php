@@ -288,7 +288,7 @@ final class WaybillRouteFillerTest extends TestCase
         $updatedBase = new Location('Россия', new Settlement('Москва', SettlementType::City), 'Новая', '2', 'Новый склад', 55.8, 37.7, $id);
         $settings = new RouteSettings($updatedBase, new Destination($this->location('Направление'), 10));
         $vehicle = $this->vehicle($original);
-        $original = $vehicle->initialLocation();
+        $original = $vehicle->currentLocation();
         $manual = $this->trip($vehicle, null, '2026-02-04', 'Командировка', 5);
         $route = $this->route($vehicle, null, $manual);
 
@@ -296,12 +296,12 @@ final class WaybillRouteFillerTest extends TestCase
         $logs = $this->logs($filled);
 
         self::assertCount(5, $logs);
-        self::assertSame($original, $logs[1]->destination->location);
-        self::assertSame($original, $logs[3]->destination->location);
+        self::assertTrue($original->hasSameSnapshot($logs[1]->destination->location));
+        self::assertTrue($original->hasSameSnapshot($logs[3]->destination->location));
         self::assertSame($manual->id, $logs[4]->id);
         self::assertSame($manual->date, $logs[4]->date);
         self::assertSame($manual->destination, $logs[4]->destination);
-        self::assertSame($original, $logs[4]->departure());
+        self::assertTrue($original->hasSameSnapshot($logs[4]->departure()));
         self::assertSame([$manual], $this->logs($route));
         self::assertSame(45, $filled->distance());
     }
@@ -389,16 +389,24 @@ final class WaybillRouteFillerTest extends TestCase
         self::assertStringContainsString('Нет доступных рабочих дат', $this->assertFailure($result));
     }
 
-    public function test_zero_remainder_returns_fixed_route_without_directions(): void
+    public function test_directions_are_required_even_when_remainder_is_zero(): void
     {
         $settings = $this->settings();
         $route = $this->route($this->vehicle());
 
         $zeroResult = $this->fill($settings, $route, 1000);
-        self::assertSame($route, $this->assertFilled($zeroResult));
+        self::assertSame('Выберите хотя бы одно направление для автоматических поездок.', $this->assertFailure($zeroResult));
 
         $positiveResult = $this->fill($settings, $route, 1020);
         self::assertSame('Выберите хотя бы одно направление для автоматических поездок.', $this->assertFailure($positiveResult));
+    }
+
+    public function test_base_is_required_for_automatic_routing(): void
+    {
+        $settings = new RouteSettings(null, new Destination($this->location('Направление'), 10));
+        $result = $this->fill($settings, $this->route($this->vehicle()), 1020);
+
+        self::assertSame('Для автоподбора укажите базовый адрес водителя.', $this->assertFailure($result));
     }
 
     public function test_empty_pool_is_checked_before_base_windows(): void
@@ -587,7 +595,7 @@ final class WaybillRouteFillerTest extends TestCase
     {
         $initialLocation = is_string($initialLocation) ? $this->location($initialLocation) : $initialLocation;
 
-        return new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable($initialAt), $initialLocation, 1000, BigDecimal::zero());
+        return new Vehicle(Uuid::v7(), 'Модель', new RegistrationNumber('A123BC77'), new \DateTimeImmutable($initialAt), \App\Tests\Unit\Waybills\Domain\CatalogLocationFixture::fromSnapshot($initialLocation), 1000, BigDecimal::zero());
     }
 
     private function route(Vehicle $vehicle, ?RouteLog $predecessor = null, RouteLog ...$trips): Route

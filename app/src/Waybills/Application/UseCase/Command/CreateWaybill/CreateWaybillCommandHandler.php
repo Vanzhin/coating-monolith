@@ -55,7 +55,7 @@ final readonly class CreateWaybillCommandHandler implements CommandHandlerInterf
         $number = $input->number ?? $this->waybills->nextNumber($this->access->currentUserId());
         $waybill = Waybill::createDraft(Uuid::v7(), $number, $vehicle, new DateTimeInterval($values->period->from(), $values->period->to()));
         $previous = $this->waybills->findPredecessor($waybill);
-        $departure = null === $previous ? $this->locations->actualize($vehicle->initialLocation()) : null;
+        $departure = null === $previous ? $vehicle->currentLocation() : null;
         $trips = $this->locations->resolveTrips($waybill, $previous, ...$values->trips);
         $route = $this->routes->buildWithDeparture($waybill, $values->period, $previous, $input->routePresent, $departure, ...$trips);
         $operations = $this->refuelings->build($waybill, $values->refuelings);

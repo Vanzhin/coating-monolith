@@ -6,7 +6,6 @@ namespace App\Waybills\Application\UseCase\Command\CreateDriverProfile;
 
 use App\Shared\Application\Command\CommandHandlerInterface;
 use App\Waybills\Application\Service\AccessControl\DriverProfileAccessControl;
-use App\Waybills\Application\Service\LocationCatalog;
 use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
 use App\Waybills\Domain\Repository\DriverProfileRepositoryInterface;
 use Symfony\Component\Uid\Uuid;
@@ -16,18 +15,13 @@ final readonly class CreateDriverProfileCommandHandler implements CommandHandler
     public function __construct(
         private DriverProfileRepositoryInterface $profiles,
         private DriverProfileAccessControl $access,
-        private LocationCatalog $locations,
     ) {
     }
 
     public function __invoke(CreateDriverProfileCommand $command): CreateDriverProfileCommandResult
     {
         return $this->profiles->withLockedOwner($this->access->currentUserId(), function () use ($command): CreateDriverProfileCommandResult {
-            $route = $this->locations->synchronizeSettings(DriverProfile::routeWithLocationReferences($command->routeSettings));
-            $profile = new DriverProfile(
-                Uuid::v7(), $this->access->currentUserId(), $command->driverDetails,
-                $route->base, ...$route->destinations(),
-            );
+            $profile = new DriverProfile(Uuid::v7(), $this->access->currentUserId(), $command->driverDetails);
             $this->profiles->add($profile);
 
             return new CreateDriverProfileCommandResult($profile->getId());

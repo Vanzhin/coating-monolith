@@ -101,6 +101,18 @@ final class LocationTest extends TestCase
         yield [StreetType::Tract, 'тракт'];
     }
 
+    public function test_legacy_address_does_not_invent_missing_types(): void
+    {
+        $data = ['country' => 'Россия', 'city' => 'Омск', 'street' => 'Мира', 'house' => '1', 'enterprise' => 'Склад'];
+        $legacy = Location::fromArray($data);
+        self::assertSame('Россия, Омск, Мира, 1', $legacy->toString());
+        self::assertSame('Россия, Омск, Мира, 1, Склад', $legacy->title());
+
+        $withStreetType = Location::fromArray($data + ['streetType' => 'avenue']);
+        self::assertSame('Россия, Омск, просп. Мира, д. 1', $withStreetType->toString());
+        self::assertNull($withStreetType->city?->type);
+    }
+
     public function test_street_type_changes_address_identity_and_does_not_restore_coordinates(): void
     {
         $city = new Settlement('Москва', SettlementType::City);

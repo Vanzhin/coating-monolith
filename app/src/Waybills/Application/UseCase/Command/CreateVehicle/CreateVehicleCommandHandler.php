@@ -26,7 +26,7 @@ final readonly class CreateVehicleCommandHandler implements CommandHandlerInterf
         }
         $vehicle = Vehicle::create(
             Uuid::v7(), $command->model, new RegistrationNumber($command->registrationNumber),
-            $command->initialAt, $this->locations->resolve($command->initialLocation), $command->initialOdometer,
+            $command->initialAt, $this->locations->resolveAddress($command->currentLocation), $command->initialOdometer,
             $command->initialFuelRemaining, $command->vehicleType, $command->consumptionRate, $command->defaultFuelType,
             ...$command->fuelTypes,
         );

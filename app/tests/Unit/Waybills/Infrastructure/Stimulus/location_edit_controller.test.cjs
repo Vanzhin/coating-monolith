@@ -7,6 +7,7 @@ const addressFields = require('./location_fields_fixture.cjs');
 
 const source = fs.readFileSync(path.resolve(__dirname, '../../../../../assets/controllers/location_edit_controller.js'), 'utf8')
     .replace("import { Controller } from '@hotwired/stimulus';", 'class Controller {}')
+    .replace("import { withPending } from '../pending';", fs.readFileSync(path.resolve(__dirname, '../../../../../assets/pending.js'), 'utf8').replace('export async function', 'async function'))
     .replace("import { conflictValues } from '../location_conflict.js';", fs.readFileSync(path.resolve(__dirname, '../../../../../assets/location_conflict.js'), 'utf8').replaceAll('export ', ''))
     .replace(/import \{[^}]+\} from '\.\.\/location_address\.js';/, fs.readFileSync(path.resolve(__dirname, '../../../../../assets/location_address.js'), 'utf8').replaceAll('export ', ''))
     .replace("import { showToast } from '../flash_toast.js';", 'function showToast(message, type) { toasts.push({ message, type }); }')
@@ -41,6 +42,7 @@ function fixture(refreshResult = true, fetchImpl = null) {
         controller[`has${field.charAt(0).toUpperCase() + field.slice(1)}Target`] = true;
     }
     controller.proofTarget = { value: '' };
+    controller.submitTarget = addressFields.pendingButton();
     controller.hasProofTarget = true;
     const box = (hidden) => {
         const element = { hidden, textContent: '' };
@@ -100,6 +102,53 @@ test('отказ сервера и ответ с другим ID не сообщ
     }
 });
 
+test('редактор не отправляет точку, пока компонент не подтвердил координаты', async () => {
+    const { controller, calls } = fixture();
+    const fields = addressFields(controller);
+    fields.ensureCoordinates = async () => false;
+    controller.application = { getControllerForElementAndIdentifier: () => fields };
+
+    await controller.submit({ preventDefault() {} });
+
+    assert.deepEqual(calls, []);
+    assert.equal(controller.busy, false);
+});
+
+test('редактор показывает ожидание во время проверки и восстанавливает кнопку при отказе', async () => {
+    const { controller, calls } = fixture();
+    const fields = addressFields(controller);
+    let finish;
+    fields.ensureCoordinates = () => new Promise((resolve) => { finish = resolve; });
+    controller.application = { getControllerForElementAndIdentifier: () => fields };
+    const pending = controller.submit({ preventDefault() {} });
+
+    assert.equal(controller.submitTarget.disabled, true);
+    assert.equal(controller.submitTarget.classList.contains('is-pending'), true);
+    assert.equal(controller.submitTarget.attributes['aria-busy'], 'true');
+    finish(false);
+    await pending;
+    assert.deepEqual(calls, []);
+    assert.equal(controller.submitTarget.disabled, false);
+    assert.equal(controller.submitTarget.classList.contains('is-pending'), false);
+    assert.equal(controller.submitTarget.attributes['aria-busy'], undefined);
+});
+
+test('редактор отправляет координаты, полученные перед сохранением', async () => {
+    const { controller, calls } = fixture();
+    const fields = addressFields(controller);
+    fields.ensureCoordinates = async () => {
+        controller.latitudeTarget.value = '57.9';
+        controller.longitudeTarget.value = '59.9';
+        return true;
+    };
+    controller.application = { getControllerForElementAndIdentifier: () => fields };
+
+    await controller.submit({ preventDefault() {} });
+
+    assert.equal(calls[0].options.body.values['location[latitude]'], '57.9');
+    assert.equal(calls[0].options.body.values['location[longitude]'], '59.9');
+});
+
 test('поля и закрытие модалки заблокированы до завершения отложенного запроса', async () => {
     let resolveFetch;
     const { controller, calls } = fixture(true, () => new Promise((resolve) => { resolveFetch = resolve; }));
@@ -116,6 +165,7 @@ test('поля и закрытие модалки заблокированы д�
     controller.connect();
 
     const saving = controller.submit({ preventDefault() {} });
+    await new Promise(setImmediate);
     assert.equal(calls[0].options.body.values['location[street]'], 'Лесная');
     assert.ok(controls.every((control) => control.disabled));
     let prevented = false;
@@ -141,6 +191,7 @@ test('ошибка отложенного запроса разблокируе�
     street.disabled = false;
     controller.formTarget.querySelectorAll = () => [street];
     const saving = controller.submit({ preventDefault() {} });
+    await new Promise(setImmediate);
     assert.equal(street.disabled, true);
     resolveFetch({ ok: false, json: async () => ({ message: 'Ошибка' }) });
     await saving;
@@ -210,7 +261,7 @@ test('изменение только предприятия сохраняет 
     assert.equal(calls[0].options.body.values['location[latitude]'], '55');
     assert.equal(calls[0].options.body.values['location[longitude]'], '37');
     assert.equal(calls.length, 1);
-    assert.match(toasts[0].message, /Точка маршрута сохранена/);
+    assert.match(toasts[0].message, /Адрес сохранён/);
 });
 
 test('конфликт показывает актуальную версию, сохраняет ввод и не повторяет запись сам', async () => {
@@ -243,7 +294,7 @@ test('конфликт показывает актуальную версию, �
     assert.equal(requests[1].options.body.values.reviewResultProof, 'result-proof');
     assert.equal(controller.lastEvent.detail.location.id, 'one');
     assert.equal(controller.cityTarget.value, 'Мой введённый город');
-    assert.match(toasts[0].message, /Точка маршрута сохранена/);
+    assert.match(toasts[0].message, /Адрес сохранён/);
 });
 
 test('повторный конфликт не подменяет исходный proof и показывает новые координаты', async () => {

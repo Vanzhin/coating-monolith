@@ -5,16 +5,18 @@ declare(strict_types=1);
 namespace App\Waybills\Domain\Aggregate\Location;
 
 use App\Shared\Domain\Aggregate\Aggregate;
-use App\Shared\Infrastructure\Exception\AppException;
+use App\Shared\Domain\Aggregate\ValueObject\PositiveNumber;
+use App\Waybills\Domain\Aggregate\DriverProfile\DriverDestination;
+use App\Waybills\Domain\Aggregate\DriverProfile\DriverProfile;
 use App\Waybills\Domain\Aggregate\Route\Location as LocationSnapshot;
 use App\Waybills\Domain\Aggregate\Route\SettlementType;
 use App\Waybills\Domain\Aggregate\Route\StreetType;
+use Doctrine\Common\Collections\ArrayCollection;
+use Doctrine\Common\Collections\Collection;
 use Symfony\Component\Uid\Uuid;
 
 class Location extends Aggregate
 {
-    private const int MAX_OWNER_ID_LENGTH = 36;
-
     private string $country;
     private string $city;
     private ?SettlementType $cityType = null;
@@ -27,21 +29,20 @@ class Location extends Aggregate
     private \DateTimeImmutable $createdAt;
     private \DateTimeImmutable $updatedAt;
 
+    /** @var Collection<int, DriverDestination> */
+    private Collection $destinations;
+
     public function __construct(
-        private readonly Uuid $id,
-        private readonly string $ownerId,
+        private Uuid $id,
+        private DriverProfile $profile,
         LocationSnapshot $address,
         \DateTimeImmutable $now,
     ) {
-        if ('' === trim($ownerId)) {
-            throw new AppException('Укажите владельца точки маршрута.');
-        }
-        if (mb_strlen($ownerId) > self::MAX_OWNER_ID_LENGTH) {
-            throw new AppException('Идентификатор владельца точки маршрута не должен превышать 36 символов.');
-        }
         $this->apply($address->validated());
         $this->createdAt = $now;
         $this->updatedAt = $now;
+        $this->destinations = new ArrayCollection();
+        $this->profile->registerLocation($this);
     }
 
     public function change(LocationSnapshot $address, \DateTimeImmutable $now): void
@@ -71,7 +72,29 @@ class Location extends Aggregate
 
     public function isOwnedBy(string $ownerId): bool
     {
-        return $this->ownerId === $ownerId;
+        return $this->profile->isOwnedBy($ownerId);
+    }
+
+    public function belongsTo(DriverProfile $profile): bool
+    {
+        return $this->profile->getId() === $profile->getId();
+    }
+
+    public function addDestination(PositiveNumber $distance, ?DriverDestination $replaced = null): void
+    {
+        $this->profile->assertCanAddDestination($this, $replaced);
+        $this->destinations->add(new DriverDestination(Uuid::v7(), $this, $distance));
+    }
+
+    public function removeDestination(DriverDestination $destination): void
+    {
+        $this->destinations->removeElement($destination);
+    }
+
+    /** @return list<DriverDestination> */
+    public function destinations(): array
+    {
+        return array_values($this->destinations->toArray());
     }
 
     public function getId(): string

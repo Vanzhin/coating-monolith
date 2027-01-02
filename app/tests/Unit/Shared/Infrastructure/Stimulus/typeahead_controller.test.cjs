@@ -165,6 +165,17 @@ test('ordinary typeaheads keep their existing result and auxiliary layout', () =
     controller.disconnect();
 });
 
+test('address main field keeps the server address and falls back to the suggestion label', () => {
+    const controller = connectedTypeahead('trips[0][locationId]', '', '');
+    controller.mainFieldValue = 'address';
+    controller._choose({ id: '1', address: 'Россия, г. Омск, ул. Мира, д. 1', title: 'Россия, г. Омск, ул. Мира, д. 1, Склад' });
+    assert.equal(controller.element.value, 'Россия, г. Омск, ул. Мира, д. 1');
+    assert.equal(controller._hiddenTitle.value, controller.element.value);
+    controller._choose({ source: 'dadata', label: 'Омск, Мира, 1' });
+    assert.equal(controller.element.value, 'Омск, Мира, 1');
+    controller.disconnect();
+});
+
 test('selection without an id never writes undefined to the hidden input', () => {
     const controller = connectedTypeahead('locationId', 'old-id', 'Old');
     controller.requireSelectionValue = true;
@@ -599,7 +610,7 @@ test('location sources are independent in both orders, preserve rows and paginat
         assert.equal(controller._partyGroup.children.length, 5);
         assert.equal(controller._partyGroup.children[0].children[0].children[1].textContent, '<Завод>');
         assert.match(controller._localGroup.children[0].children[1].className, /bi-star-fill/);
-        assert.equal(controller._localGroup.children[0].children[1].attributes['aria-label'], 'В моих маршрутах');
+        assert.equal(controller._localGroup.children[0].children[1].attributes['aria-label'], 'В моих адресах');
         assert.equal(controller._menu.children[0], controller._localGroup);
         await controller._fetchLocationLocal('Москва', 2);
         assert.equal(controller._localGroup.children.length, 2);
